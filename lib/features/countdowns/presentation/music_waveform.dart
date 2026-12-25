@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// A compact, low-cost spectrum-style visualizer used by countdown cards and
@@ -14,6 +15,7 @@ class MusicWaveform extends StatefulWidget {
     required this.isPlaying,
     this.height = 26,
     this.progress = 0,
+    this.progressListenable,
     super.key,
   });
 
@@ -23,6 +25,11 @@ class MusicWaveform extends StatefulWidget {
   final double height;
   final double progress;
 
+  /// Optional high-frequency progress source. When provided (and playing), the
+  /// painter listens to it directly so playback position updates repaint only
+  /// the waveform instead of rebuilding parent cards or screens.
+  final ValueListenable<double>? progressListenable;
+
   @override
   State<MusicWaveform> createState() => _MusicWaveformState();
 }
@@ -30,7 +37,9 @@ class MusicWaveform extends StatefulWidget {
 class _MusicWaveformState extends State<MusicWaveform>
     with WidgetsBindingObserver {
   Timer? _animationTimer;
-  double _phase = 0;
+  // Phase is published through a notifier consumed by the painter's `repaint`
+  // listenable: each tick invalidates paint only, never the widget tree.
+  final ValueNotifier<double> _phase = ValueNotifier<double>(0);
   bool _applicationActive = true;
   bool _tickerModeEnabled = true;
 
@@ -67,12 +76,10 @@ class _MusicWaveformState extends State<MusicWaveform>
         if (!mounted) {
           return;
         }
-        setState(() {
-          _phase = (_phase + (0.05 / 1.32)) % 1;
-        });
+        _phase.value = (_phase.value + (0.05 / 1.32)) % 1;
       });
-    } else {
-      _phase = 0;
+    } else if (_phase.value != 0) {
+      _phase.value = 0;
     }
   }
 
@@ -90,6 +97,7 @@ class _MusicWaveformState extends State<MusicWaveform>
   void dispose() {
     _animationTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    _phase.dispose();
     super.dispose();
   }
 
@@ -108,6 +116,7 @@ class _MusicWaveformState extends State<MusicWaveform>
               color: widget.color,
               isPlaying: widget.isPlaying,
               progress: widget.progress,
+              progressListenable: widget.progressListenable,
             ),
           ),
         ),
@@ -117,28 +126,60 @@ class _MusicWaveformState extends State<MusicWaveform>
 }
 
 class _MusicWaveformPainter extends CustomPainter {
-  const _MusicWaveformPainter({
-    required this.phase,
+  _MusicWaveformPainter({
+    required ValueNotifier<double> phase,
     required this.seed,
     required this.color,
     required this.isPlaying,
     required this.progress,
-  });
+    this.progressListenable,
+  }) : _phase = phase,
+       super(
+         // High-frequency progress only drives the active waveform. Idle
+         // waveforms stay subscribed to the phase notifier alone (which only
+         // changes while they are actually animating).
+         repaint: isPlaying
+             ? Listenable.merge(<Listenable?>[phase, progressListenable])
+             : phase,
+       ) {
+    final seedPrimary = seed * 0.0007;
+    final seedSecondary = seed * 0.0013;
+    for (var index = 0; index < _barCount; index++) {
+      final mirroredIndex = math.min(index, _barCount - 1 - index);
+      _envelopes[index] = 1 - mirroredIndex / (_barCount / 2);
+      _primaryRates[index] = math.pi * 2 * (1.2 + (index % 5) * 0.18);
+      _primaryOffsets[index] = index * 0.53 + seedPrimary;
+      _secondaryOffsets[index] = index * 0.31 + seedSecondary;
+    }
+  }
 
-  final double phase;
+  static const int _barCount = 40;
+  static const double _gap = 2.4;
+  static const double _secondaryRate = math.pi * 2 * 0.55;
+
+  final ValueNotifier<double> _phase;
   final int seed;
   final Color color;
   final bool isPlaying;
   final double progress;
+  final ValueListenable<double>? progressListenable;
+
+  // Static per-bar terms are computed once per configuration change instead of
+  // on every animation frame.
+  final List<double> _envelopes = List<double>.filled(_barCount, 0);
+  final List<double> _primaryRates = List<double>.filled(_barCount, 0);
+  final List<double> _primaryOffsets = List<double>.filled(_barCount, 0);
+  final List<double> _secondaryOffsets = List<double>.filled(_barCount, 0);
 
   @override
   void paint(Canvas canvas, Size size) {
-    const barCount = 40;
-    const gap = 2.4;
-    final barWidth = (size.width - gap * (barCount - 1)) / barCount;
-    final normalizedProgress = progress.clamp(0.0, 1.0).toDouble();
+    final phase = _phase.value;
+    final normalizedProgress = (progressListenable?.value ?? progress)
+        .clamp(0.0, 1.0)
+        .toDouble();
+    final barWidth = (size.width - _gap * (_barCount - 1)) / _barCount;
     final activeBars = isPlaying
-        ? (normalizedProgress * barCount).ceil().clamp(2, barCount)
+        ? (normalizedProgress * _barCount).ceil().clamp(2, _barCount)
         : 0;
     final idleHeight = math.min(3.0, size.height * 0.12);
     final trackPaint = Paint()..color = color.withValues(alpha: 0.10);
@@ -149,52 +190,53 @@ class _MusicWaveformPainter extends CustomPainter {
       ),
       trackPaint,
     );
-    for (var index = 0; index < barCount; index++) {
+    // Two shared paints replace forty per-bar Paint allocations and color
+    // interpolations on every frame.
+    final inactiveColor = color.withValues(alpha: isPlaying ? 0.27 : 0.22);
+    final activeColor = Color.lerp(
+      inactiveColor,
+      Colors.white.withValues(alpha: 0.96),
+      0.34,
+    )!;
+    final barPaint = Paint();
+    final peakPaint = Paint()..color = Colors.white.withValues(alpha: 0.82);
+    final radius = Radius.circular(barWidth);
+    for (var index = 0; index < _barCount; index++) {
       // Mirroring around the center gives the strip a recognizable spectrum
       // silhouette instead of 28 unrelated random bars.
-      final mirroredIndex = math.min(index, barCount - 1 - index);
-      final centerEnvelope = 1 - mirroredIndex / (barCount / 2);
+      final envelope = _envelopes[index];
       final harmonic = math.sin(
-        phase * math.pi * 2 * (1.2 + (index % 5) * 0.18) +
-            index * 0.53 +
-            seed * 0.0007,
+        phase * _primaryRates[index] + _primaryOffsets[index],
       );
       final secondary = math.sin(
-        phase * math.pi * 2 * 0.55 + index * 0.31 + seed * 0.0013,
+        phase * _secondaryRate + _secondaryOffsets[index],
       );
       final pulse = (harmonic * 0.58 + secondary * 0.42 + 1) / 2;
       final amount = isPlaying
-          ? 0.18 + centerEnvelope.clamp(0.0, 1.0) * 0.38 + pulse * 0.44
-          : 0.18 + centerEnvelope.clamp(0.0, 1.0) * 0.14;
+          ? 0.18 + envelope * 0.38 + pulse * 0.44
+          : 0.18 + envelope * 0.14;
       final height = idleHeight + (size.height - idleHeight) * amount;
       final isActive = index < activeBars;
-      final barColor = Color.lerp(
-        color.withValues(alpha: isPlaying ? 0.27 : 0.22),
-        Colors.white.withValues(alpha: 0.96),
-        isActive ? 0.34 : 0,
-      )!;
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          index * (barWidth + gap),
-          (size.height - height) / 2,
-          barWidth,
-          height,
+      final left = index * (barWidth + _gap);
+      barPaint.color = isActive ? activeColor : inactiveColor;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(left, (size.height - height) / 2, barWidth, height),
+          radius,
         ),
-        Radius.circular(barWidth),
+        barPaint,
       );
-      canvas.drawRRect(rect, Paint()..color = barColor);
 
       if (isActive && index == activeBars - 1) {
-        final peakPaint = Paint()..color = Colors.white.withValues(alpha: 0.82);
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromLTWH(
-              index * (barWidth + gap),
+              left,
               (size.height - height) / 2 - 1,
               barWidth,
               2,
             ),
-            Radius.circular(barWidth),
+            radius,
           ),
           peakPaint,
         );
@@ -204,10 +246,11 @@ class _MusicWaveformPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MusicWaveformPainter oldDelegate) {
-    return phase != oldDelegate.phase ||
+    return _phase != oldDelegate._phase ||
         color != oldDelegate.color ||
         isPlaying != oldDelegate.isPlaying ||
         progress != oldDelegate.progress ||
+        progressListenable != oldDelegate.progressListenable ||
         seed != oldDelegate.seed;
   }
 }

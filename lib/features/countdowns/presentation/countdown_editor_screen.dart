@@ -304,6 +304,8 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
                         color: theme.colorScheme.primary,
                         isPlaying: sessionPlaying,
                         progress: widget.audioSession.progress,
+                        progressListenable:
+                            widget.audioSession.progressListenable,
                         height: 28,
                       ),
                     ),
@@ -1726,6 +1728,8 @@ class _SoundSelectionSheetState extends State<_SoundSelectionSheet> {
                                 color: theme.colorScheme.primary,
                                 isPlaying: isPreviewing,
                                 progress: widget.audioSession.progress,
+                                progressListenable:
+                                    widget.audioSession.progressListenable,
                                 height: 22,
                               ),
                             ],

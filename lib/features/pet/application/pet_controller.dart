@@ -112,6 +112,9 @@ class PetController extends ChangeNotifier {
   }
 
   Future<bool> rewardForCountdownCompletion(String eventId) async {
+    if (_companion.completedCountdownIds.contains(eventId)) {
+      return false;
+    }
     var awarded = false;
     await _mutate((pet) {
       if (pet.completedCountdownIds.contains(eventId)) {
@@ -133,7 +136,14 @@ class PetController extends ChangeNotifier {
 
   Future<void> _mutate(PetCompanion Function(PetCompanion) mutation) {
     final operation = _writeQueue.then((_) async {
-      _companion = mutation(_companion);
+      final next = mutation(_companion);
+      // No-op mutations (duplicate check-in/reward, replayed completion) must
+      // not notify listeners or rewrite the persisted JSON file. Previously a
+      // rebuild that re-queued a completion caused a disk write every time.
+      if (identical(next, _companion)) {
+        return;
+      }
+      _companion = next;
       _notifySafely();
       await repository.save(_companion);
     });

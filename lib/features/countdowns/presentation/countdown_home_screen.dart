@@ -94,7 +94,10 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   late DateTime _lastStructuralMinute;
   late DateTime _lastCompletionCheckAt;
   final Set<String> _playedCompletionOccurrences = <String>{};
+  final Set<String> _queuedCompletionRewardIds = <String>{};
   int _heroLensIndex = 0;
+  int _eventCount = 0;
+  List<CountdownEvent>? _tickEvents;
   bool _glassSettingsOpen = false;
 
   @override
@@ -215,6 +218,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
             }
 
             final events = widget.controller.events;
+            _eventCount = events.length;
             _queueCompletedCountdownRewards(events);
             return Column(
               children: [
@@ -270,6 +274,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                                 isSoundPlaying: widget.audioSession
                                     .isPlayingFor(event.id),
                                 audioProgress: widget.audioSession.progress,
+                                audioProgressListenable:
+                                    widget.audioSession.progressListenable,
                                 showMusicVisualizer:
                                     widget.musicVisualizerEnabled,
                               ),
@@ -349,6 +355,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                     color: theme.colorScheme.primary,
                     isPlaying: true,
                     progress: widget.audioSession.progress,
+                    progressListenable: widget.audioSession.progressListenable,
                     height: 30,
                   ),
                 ),
@@ -443,14 +450,14 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     if (!_listScrollController.hasClients || !mounted) {
       return;
     }
-    final events = widget.controller.events;
-    if (events.isEmpty) {
+    final count = _eventCount;
+    if (count == 0) {
       return;
     }
     final nextIndex =
         (_listScrollController.offset / _estimatedCountdownCardExtent)
             .floor()
-            .clamp(0, events.length - 1)
+            .clamp(0, count - 1)
             .toInt();
     if (nextIndex != _heroLensIndex) {
       setState(() => _heroLensIndex = nextIndex);
@@ -501,9 +508,11 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     if (_nowTicker.value != current) {
       _nowTicker.value = current;
     }
-    final needsSecondUpdates = widget.controller.events.any(
-      (event) => !event.allDay,
-    );
+    // A second tick already computed the ordered snapshot; reuse it instead
+    // of sorting the list a second time for the same frame.
+    final events = _tickEvents ?? widget.controller.events;
+    _tickEvents = null;
+    final needsSecondUpdates = events.any((event) => !event.allDay);
     _refreshTimer = Timer(
       needsSecondUpdates
           ? const Duration(seconds: 1)
@@ -517,10 +526,13 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       return;
     }
     final current = widget.controller.now;
-    _checkForCountdownCompletionSounds(current);
+    final events = widget.controller.events;
+    _tickEvents = events;
+    _checkForCountdownCompletionSounds(current, events);
     final minute = _minuteOf(current);
     if (minute != _lastStructuralMinute) {
       _lastStructuralMinute = minute;
+      _tickEvents = null;
       widget.controller.refreshTime();
       return;
     }
@@ -541,7 +553,10 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   /// crossed. The marker is in-memory on purpose: opening the app after an
   /// old event has elapsed must not replay stale alerts, while a running
   /// desktop/tray session still catches every live countdown completion.
-  void _checkForCountdownCompletionSounds(DateTime now) {
+  void _checkForCountdownCompletionSounds(
+    DateTime now, [
+    List<CountdownEvent>? events,
+  ]) {
     final previous = _lastCompletionCheckAt;
     _lastCompletionCheckAt = now;
     if (now.isBefore(previous)) {
@@ -550,7 +565,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       return;
     }
 
-    for (final event in widget.controller.events) {
+    for (final event in events ?? widget.controller.events) {
       final path = event.soundPath;
       if (path == null) {
         continue;
@@ -631,11 +646,26 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   }
 
   void _queueCompletedCountdownRewards(List<CountdownEvent> events) {
+    final now = widget.controller.now;
+    Set<String>? pastIds;
     for (final event in events) {
-      if (event.statusAt(widget.controller.now).isPast) {
+      if (!event.statusAt(now).isPast) {
+        continue;
+      }
+      pastIds ??= <String>{};
+      pastIds.add(event.id);
+      // Build can run again for minute ticks, audio state changes and glass
+      // settings. Queue each completed event once instead of writing the pet
+      // save file again on every rebuild.
+      if (_queuedCompletionRewardIds.add(event.id)) {
         unawaited(widget.petController.rewardForCountdownCompletion(event.id));
       }
     }
+    if (_queuedCompletionRewardIds.isEmpty) {
+      return;
+    }
+    final currentPastIds = pastIds ?? const <String>{};
+    _queuedCompletionRewardIds.retainAll(currentPastIds);
   }
 
   Future<void> _edit(CountdownEvent event) async {
@@ -801,6 +831,7 @@ class CountdownCard extends StatelessWidget {
     required this.onPlaySound,
     required this.isSoundPlaying,
     this.audioProgress = 0,
+    this.audioProgressListenable,
     required this.showMusicVisualizer,
     super.key,
   });
@@ -815,6 +846,7 @@ class CountdownCard extends StatelessWidget {
   final VoidCallback? onPlaySound;
   final bool isSoundPlaying;
   final double audioProgress;
+  final ValueListenable<double>? audioProgressListenable;
   final bool showMusicVisualizer;
 
   @override
@@ -1062,6 +1094,7 @@ class CountdownCard extends StatelessWidget {
                       color: accent,
                       isPlaying: isSoundPlaying,
                       progress: audioProgress,
+                      progressListenable: audioProgressListenable,
                     ),
                   ],
                   const SizedBox(height: 20),

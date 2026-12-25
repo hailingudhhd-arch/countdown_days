@@ -25,23 +25,24 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
   String? _path;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
+  double _progress = 0;
   bool _isPlaying = false;
   bool _operationInFlight = false;
   int _generation = 0;
+
+  /// Position/progress updates are high-frequency playback telemetry. They are
+  /// published here so only the waveform painters repaint; [ChangeNotifier]
+  /// listeners (whole screens) are notified only when the discrete playback
+  /// state changes (start, stop, source switch).
+  final ValueNotifier<double> progressListenable =
+      ValueNotifier<double>(0);
 
   bool get isPlaying => _isPlaying;
   String? get currentSourceId => _sourceId;
   String? get currentPath => _path;
   Duration get position => _position;
   Duration get duration => _duration;
-  double get progress {
-    if (_duration <= Duration.zero) {
-      return 0;
-    }
-    return (_position.inMicroseconds / _duration.inMicroseconds)
-        .clamp(0.0, 1.0)
-        .toDouble();
-  }
+  double get progress => _progress;
 
   bool isPlayingFor(String sourceId) => _isPlaying && _sourceId == sourceId;
 
@@ -94,16 +95,17 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
       });
       _position = Duration.zero;
       _duration = Duration.zero;
+      _publishProgress(0);
       _positionSubscription = player.position.listen((value) {
         if (generation == _generation) {
           _position = value;
-          notifyListeners();
+          _publishProgressForPosition();
         }
       });
       _durationSubscription = player.duration.listen((value) {
         if (generation == _generation) {
           _duration = value;
-          notifyListeners();
+          _publishProgressForPosition();
         }
       });
       await player.playFile(path, volume: volume);
@@ -156,6 +158,7 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
     _path = null;
     _position = Duration.zero;
     _duration = Duration.zero;
+    _publishProgress(0);
     final positionSubscription = _positionSubscription;
     final durationSubscription = _durationSubscription;
     final completedSubscription = _completedSubscription;
@@ -170,8 +173,27 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
     }
   }
 
+  void _publishProgressForPosition() {
+    final duration = _duration;
+    _publishProgress(
+      duration <= Duration.zero
+          ? 0
+          : (_position.inMicroseconds / duration.inMicroseconds)
+                .clamp(0.0, 1.0)
+                .toDouble(),
+    );
+  }
+
+  void _publishProgress(double value) {
+    _progress = value;
+    if (progressListenable.value != value) {
+      progressListenable.value = value;
+    }
+  }
+
   @override
   void dispose() {
+    _progress = 0;
     final subscription = _completedSubscription;
     _completedSubscription = null;
     unawaited(subscription?.cancel());
@@ -187,6 +209,7 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
       unawaited(player.stop());
       unawaited(player.dispose());
     }
+    progressListenable.dispose();
     super.dispose();
   }
 }
