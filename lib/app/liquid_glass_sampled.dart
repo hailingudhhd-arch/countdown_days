@@ -404,6 +404,50 @@ class SampledGlassLayer extends StatefulWidget {
   State<SampledGlassLayer> createState() => _SampledGlassLayerState();
 }
 
+/// One post-frame callback per frame for every mounted sampled layer.
+///
+/// Each layer used to schedule its own post-frame callback forever, so a screen
+/// with thirty glass surfaces queued thirty closures and thirty binding entries
+/// on every frame. The shared observer keeps a single entry and reschedules it
+/// only while at least one layer is mounted.
+abstract final class _SamplingTransformObserver {
+  static final Set<_SampledGlassLayerState> _layers =
+      <_SampledGlassLayerState>{};
+  static bool _scheduled = false;
+
+  static void add(_SampledGlassLayerState layer) {
+    _layers.add(layer);
+    _schedule();
+  }
+
+  static void remove(_SampledGlassLayerState layer) {
+    _layers.remove(layer);
+  }
+
+  static void _schedule() {
+    if (_scheduled || _layers.isEmpty) {
+      return;
+    }
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback(_onFrame);
+  }
+
+  static void _onFrame(Duration _) {
+    _scheduled = false;
+    if (_layers.isEmpty) {
+      return;
+    }
+    for (final layer in _layers.toList(growable: false)) {
+      if (!layer.mounted) {
+        _layers.remove(layer);
+        continue;
+      }
+      layer._checkSamplingTransform();
+    }
+    _schedule();
+  }
+}
+
 class _SampledGlassLayerState extends State<SampledGlassLayer> {
   final GlobalKey _paintKey = GlobalKey();
   // Upstream moving thumbs provide pressure/morph state. This lightweight
@@ -425,7 +469,7 @@ class _SampledGlassLayerState extends State<SampledGlassLayer> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(_observeSamplingTransform);
+    _SamplingTransformObserver.add(this);
     unawaited(_load());
   }
 
@@ -459,6 +503,7 @@ class _SampledGlassLayerState extends State<SampledGlassLayer> {
 
   @override
   void dispose() {
+    _SamplingTransformObserver.remove(this);
     if (_shader != null) {
       _shader!.dispose();
       _geometryShader?.dispose();
@@ -544,12 +589,10 @@ class _SampledGlassLayerState extends State<SampledGlassLayer> {
 
   // RepaintBoundary isolates cards, but a parent may animate only its layer
   // transform. Observe naturally scheduled frames so cached sampling uniforms
-  // follow those transforms too. This never runs an idle animation loop and
-  // never captures a new source/geometry texture.
-  void _observeSamplingTransform(Duration _) {
-    if (!mounted) {
-      return;
-    }
+  // follow those transforms too. The shared observer runs this check once per
+  // frame; it never runs an idle animation loop and never captures a new
+  // source/geometry texture.
+  void _checkSamplingTransform() {
     final sourceBox = _texture?.boundaryKey.currentContext?.findRenderObject();
     final box = _paintKey.currentContext?.findRenderObject();
     if (sourceBox is RenderBox &&
@@ -571,7 +614,6 @@ class _SampledGlassLayerState extends State<SampledGlassLayer> {
         _samplingRevision.value += 1;
       }
     }
-    WidgetsBinding.instance.addPostFrameCallback(_observeSamplingTransform);
   }
 
   void _onPaint(bool success) {
@@ -728,6 +770,11 @@ class _SampledPainter extends CustomPainter {
   // corners in a transparent desktop window. Source-over preserves the real
   // background there; fully opaque sampled pixels inside the shape are equal.
   final Paint _paint = Paint()..blendMode = BlendMode.srcOver;
+  // Track uniforms (slots 67..88) stay at their zero default for ordinary
+  // cards and capsules. Clearing them on every paint used to cost 22 extra
+  // native setFloat calls per glass layer per frame; only clear them again
+  // after a real track-binding has written non-zero values into the shader.
+  bool _trackBound = false;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -865,11 +912,17 @@ class _SampledPainter extends CustomPainter {
   void _bindTrack(RenderBox sourceBox) {
     final data = track;
     final box = data?.geometryKey.currentContext?.findRenderObject();
-    // Reset all slots so a retained shader cannot retain a removed track.
-    for (var index = 67; index <= 88; index++) {
-      shader.setFloat(index, 0);
+    if (data == null || box is! RenderBox || !box.hasSize) {
+      if (_trackBound) {
+        // Reset all slots once so a retained shader cannot keep a removed track.
+        for (var index = 67; index <= 88; index++) {
+          shader.setFloat(index, 0);
+        }
+        _trackBound = false;
+      }
+      return;
     }
-    if (data == null || box is! RenderBox || !box.hasSize) return;
+    _trackBound = true;
     final origin = box.globalToLocal(sourceBox.localToGlobal(Offset.zero));
     final x =
         box.globalToLocal(sourceBox.localToGlobal(const Offset(1, 0))) - origin;

@@ -1309,7 +1309,7 @@ class _DefaultCoverOrb extends StatelessWidget {
   }
 }
 
-class _CountdownValue extends StatelessWidget {
+class _CountdownValue extends StatefulWidget {
   const _CountdownValue({
     required this.event,
     required this.nowListenable,
@@ -1321,12 +1321,77 @@ class _CountdownValue extends StatelessWidget {
   final Color color;
 
   @override
+  State<_CountdownValue> createState() => _CountdownValueState();
+}
+
+class _CountdownValueState extends State<_CountdownValue> {
+  late DateTime _now;
+  late String _signature;
+
+  @override
+  void initState() {
+    super.initState();
+    _now = widget.nowListenable.value;
+    _signature = _signatureAt(_now);
+    widget.nowListenable.addListener(_handleTick);
+  }
+
+  @override
+  void didUpdateWidget(_CountdownValue oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.nowListenable != widget.nowListenable) {
+      oldWidget.nowListenable.removeListener(_handleTick);
+      widget.nowListenable.addListener(_handleTick);
+    }
+    if (oldWidget.nowListenable != widget.nowListenable ||
+        oldWidget.event != widget.event) {
+      _now = widget.nowListenable.value;
+      _signature = _signatureAt(_now);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.nowListenable.removeListener(_handleTick);
+    super.dispose();
+  }
+
+  /// The second tick fires for every visible card. All-day cards only change
+  /// once a day, so compare the rendered signature and skip rebuilding (and
+  /// re-laying out) their countdown text while the label is unchanged.
+  String _signatureAt(DateTime now) {
+    final status = widget.event.statusAt(now);
+    if (widget.event.allDay && status.isToday) {
+      return 'today|${status.prefix}';
+    }
+    if (!widget.event.allDay) {
+      final isNow = status.target.isAtSameMomentAs(now);
+      return 'clock|${status.prefix}|$isNow|'
+          '${isNow ? status.prefix : _formatClockStatus(status)}';
+    }
+    return 'day|${status.prefix}|${status.value}|${status.unit}';
+  }
+
+  void _handleTick() {
+    final next = widget.nowListenable.value;
+    final nextSignature = _signatureAt(next);
+    if (nextSignature == _signature) {
+      _now = next;
+      return;
+    }
+    setState(() {
+      _now = next;
+      _signature = nextSignature;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: ValueListenableBuilder<DateTime>(
-        valueListenable: nowListenable,
-        builder: (context, now, _) =>
-            _buildValue(context, status: event.statusAt(now), now: now),
+      child: _buildValue(
+        context,
+        status: widget.event.statusAt(_now),
+        now: _now,
       ),
     );
   }
@@ -1337,6 +1402,8 @@ class _CountdownValue extends StatelessWidget {
     required DateTime now,
   }) {
     final theme = Theme.of(context);
+    final event = widget.event;
+    final color = widget.color;
     if (event.allDay && status.isToday) {
       return SmoothCountdownText(
         status.prefix,

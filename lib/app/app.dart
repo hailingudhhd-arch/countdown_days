@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:countdown_days/app/app_background_store.dart';
-import 'package:countdown_days/app/glass_motion.dart';
+import 'package:countdown_days/app/app_theme.dart';
 import 'package:countdown_days/app/glass_settings.dart';
 import 'package:countdown_days/app/launch_at_startup_service.dart';
 import 'package:countdown_days/app/liquid_glass.dart';
@@ -18,7 +18,6 @@ import 'package:countdown_days/features/pet/application/pet_controller.dart';
 import 'package:countdown_days/features/pet/data/pet_repository.dart';
 import 'package:countdown_days/platform/android_countdown_alarm_bridge.dart';
 import 'package:countdown_days/platform/platform_io.dart';
-import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -301,9 +300,6 @@ class _AppState extends State<App> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF65558F),
-    );
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: _scaffoldMessengerKey,
@@ -339,149 +335,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       locale: const Locale('zh', 'CN'),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en')],
-      theme: ThemeData(
-        pageTransitionsTheme: const PageTransitionsTheme(
-          builders: {
-            TargetPlatform.windows: GlassPageTransitionsBuilder(),
-            TargetPlatform.linux: GlassPageTransitionsBuilder(),
-            TargetPlatform.fuchsia: GlassPageTransitionsBuilder(),
-            // 保留手机系统的预测返回和 iOS 侧滑返回手势。
-            TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
-            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-            TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-          },
-        ),
-        appBarTheme: AppBarTheme(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          surfaceTintColor: Colors.transparent,
-        ),
-        bottomSheetTheme: BottomSheetThemeData(
-          backgroundColor: Colors.transparent,
-          modalBackgroundColor: Colors.transparent,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
-          ),
-        ),
-        cardTheme: CardThemeData(
-          color: Colors.transparent,
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
-        ),
-        colorScheme: colorScheme,
-        dialogTheme: DialogThemeData(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-          ),
-        ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            backgroundColor: Colors.transparent,
-            foregroundColor: colorScheme.onSurface,
-            disabledBackgroundColor: Colors.transparent,
-            side: BorderSide.none,
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(999),
-            ),
-          ),
-        ),
-        elevatedButtonTheme: ElevatedButtonThemeData(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(999),
-            ),
-          ),
-        ),
-        outlinedButtonTheme: OutlinedButtonThemeData(
-          style: OutlinedButton.styleFrom(
-            side: BorderSide.none,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(999),
-            ),
-          ),
-        ),
-        textButtonTheme: TextButtonThemeData(
-          style: TextButton.styleFrom(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(999),
-            ),
-          ),
-        ),
-        iconButtonTheme: IconButtonThemeData(
-          style: IconButton.styleFrom(
-            backgroundColor: Colors.transparent,
-            side: BorderSide.none,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(999),
-            ),
-          ),
-        ),
-        floatingActionButtonTheme: FloatingActionButtonThemeData(
-          backgroundColor: Colors.transparent,
-          foregroundColor: colorScheme.onSurface,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(999),
-          ),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(999),
-            borderSide: BorderSide.none,
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(999),
-            borderSide: BorderSide.none,
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(999),
-            borderSide: BorderSide(
-              color: colorScheme.primary.withValues(alpha: 0.32),
-              width: 0.75,
-            ),
-          ),
-          filled: true,
-          fillColor: Colors.transparent,
-        ),
-        listTileTheme: ListTileThemeData(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-        ),
-        popupMenuTheme: PopupMenuThemeData(
-          color: Colors.transparent,
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-        ),
-        scaffoldBackgroundColor: Colors.transparent,
-        snackBarTheme: SnackBarThemeData(
-          backgroundColor: colorScheme.inverseSurface.withValues(alpha: 0.88),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-        ),
-        sliderTheme: SliderThemeData(
-          activeTrackColor: colorScheme.primary.withValues(alpha: 0.88),
-          inactiveTrackColor: colorScheme.onSurface.withValues(alpha: 0.16),
-          thumbColor: colorScheme.primary,
-        ),
-        useMaterial3: true,
-      ),
+      theme: glassAppTheme,
       title: '倒数日',
       builder: (context, child) {
         final nativeDwmActive = _windowsDwmState?.nativeBackdropActive ?? false;
