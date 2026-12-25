@@ -129,9 +129,6 @@ class PetCompanion {
 
   int get experienceForNextLevel => level * 24;
 
-  double get experienceProgress =>
-      (experience / experienceForNextLevel).clamp(0.0, 1.0);
-
   PetCompanion withTimeDecay(DateTime now) {
     final elapsed = now.difference(lastCaredAt);
     final steps = elapsed.isNegative ? 0 : elapsed.inMinutes ~/ 45;

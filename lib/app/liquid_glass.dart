@@ -145,13 +145,6 @@ class LiquidGlassScope extends InheritedWidget {
     };
   }
 
-  static ImageProvider<Object> backgroundImageOf(BuildContext context) {
-    return context
-            .dependOnInheritedWidgetOfExactType<LiquidGlassScope>()
-            ?.backgroundImage ??
-        _defaultLiquidGlassBackground;
-  }
-
   static bool nativeDwmBackdropEnabledOf(BuildContext context) {
     return context
             .dependOnInheritedWidgetOfExactType<LiquidGlassScope>()
@@ -724,7 +717,6 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface>
                   controller: _environment,
                   borderRadius: widget.borderRadius,
                   reflectionStrength: 0.07 + (0.12 * paintOnlyOptics),
-                  chromaticStrength: 0.04 + (0.16 * paintOnlyOptics),
                 ),
               ),
             // Optical layers above can appear or disappear as transparency

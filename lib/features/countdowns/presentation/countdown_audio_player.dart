@@ -34,11 +34,9 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
   /// published here so only the waveform painters repaint; [ChangeNotifier]
   /// listeners (whole screens) are notified only when the discrete playback
   /// state changes (start, stop, source switch).
-  final ValueNotifier<double> progressListenable =
-      ValueNotifier<double>(0);
+  final ValueNotifier<double> progressListenable = ValueNotifier<double>(0);
 
   bool get isPlaying => _isPlaying;
-  String? get currentSourceId => _sourceId;
   String? get currentPath => _path;
   Duration get position => _position;
   Duration get duration => _duration;

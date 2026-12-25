@@ -158,14 +158,11 @@ class GlassOpticsOverlay extends StatelessWidget {
     required this.controller,
     required this.borderRadius,
     this.reflectionStrength = .18,
-    this.chromaticStrength = 0,
     super.key,
   });
   final GlassEnvironmentController controller;
   final BorderRadius borderRadius;
   final double reflectionStrength;
-  // Retained constructor compatibility; no fake dispersion is rendered.
-  final double chromaticStrength;
   @override
   Widget build(BuildContext context) => IgnorePointer(
     child: RepaintBoundary(
