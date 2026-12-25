@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:countdown_days/app/glass_settings.dart';
+import 'package:countdown_days/app/liquid_glass_design.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -21,6 +22,10 @@ void main() {
     expect(await store.loadLensShaderEnabled(), isTrue);
     expect(await store.loadHighPerformanceGpuEnabled(), isFalse);
     expect(await store.loadLensIntensity(), 1);
+    expect(await store.loadVisualTheme(), GlassVisualTheme.aurora);
+    expect(await store.loadCardToneMode(), CardToneMode.vivid);
+    expect(await store.loadCardDensity(), GlassCardDensity.comfortable);
+    expect(await store.loadButtonBounceEnabled(), isTrue);
 
     await store.saveTransparency(0.4375);
     expect(await store.loadTransparency(), closeTo(0.4375, 0.0001));
@@ -36,11 +41,19 @@ void main() {
     await store.saveLensShaderEnabled(false);
     await store.saveHighPerformanceGpuEnabled(true);
     await store.saveLensIntensity(0.42);
+    await store.saveVisualTheme(GlassVisualTheme.ocean);
+    await store.saveCardToneMode(CardToneMode.clear);
+    await store.saveCardDensity(GlassCardDensity.compact);
+    await store.saveButtonBounceEnabled(false);
     expect(await store.loadBackgroundPath(), r'C:\photos\lake.png');
     expect(await store.loadMusicVisualizerEnabled(), isFalse);
     expect(await store.loadLensShaderEnabled(), isFalse);
     expect(await store.loadHighPerformanceGpuEnabled(), isTrue);
     expect(await store.loadLensIntensity(), closeTo(0.42, 0.0001));
+    expect(await store.loadVisualTheme(), GlassVisualTheme.ocean);
+    expect(await store.loadCardToneMode(), CardToneMode.clear);
+    expect(await store.loadCardDensity(), GlassCardDensity.compact);
+    expect(await store.loadButtonBounceEnabled(), isFalse);
     // Saving one preference must retain the other settings in the same
     // small preferences document.
     expect(await store.loadTransparency(), 0);
@@ -50,6 +63,10 @@ void main() {
     expect(await store.loadLensShaderEnabled(), isFalse);
     expect(await store.loadHighPerformanceGpuEnabled(), isTrue);
     expect(await store.loadLensIntensity(), closeTo(0.42, 0.0001));
+    expect(await store.loadVisualTheme(), GlassVisualTheme.ocean);
+    expect(await store.loadCardToneMode(), CardToneMode.clear);
+    expect(await store.loadCardDensity(), GlassCardDensity.compact);
+    expect(await store.loadButtonBounceEnabled(), isFalse);
   });
 
   test(
@@ -60,20 +77,43 @@ void main() {
       expect(await store.loadLensShaderEnabled(), isTrue);
       expect(await store.loadHighPerformanceGpuEnabled(), isFalse);
       expect(await store.loadLensIntensity(), 1);
+      expect(await store.loadVisualTheme(), GlassVisualTheme.aurora);
+      expect(await store.loadCardToneMode(), CardToneMode.vivid);
+      expect(await store.loadCardDensity(), GlassCardDensity.comfortable);
+      expect(await store.loadButtonBounceEnabled(), isTrue);
 
       await store.saveLensShaderEnabled(false);
       await store.saveHighPerformanceGpuEnabled(true);
       await store.saveLensIntensity(0.28);
+      await store.saveVisualTheme(GlassVisualTheme.sunset);
+      await store.saveCardToneMode(CardToneMode.clear);
+      await store.saveCardDensity(GlassCardDensity.compact);
+      await store.saveButtonBounceEnabled(false);
       expect(await store.loadLensShaderEnabled(), isFalse);
       expect(await store.loadHighPerformanceGpuEnabled(), isTrue);
       expect(await store.loadLensIntensity(), closeTo(0.28, 0.0001));
+      expect(await store.loadVisualTheme(), GlassVisualTheme.sunset);
+      expect(await store.loadCardToneMode(), CardToneMode.clear);
+      expect(await store.loadCardDensity(), GlassCardDensity.compact);
+      expect(await store.loadButtonBounceEnabled(), isFalse);
 
       final initiallyDisabled = MemoryGlassSettingsStore(
         initialLensShaderEnabled: false,
         initialHighPerformanceGpuEnabled: true,
+        initialVisualTheme: GlassVisualTheme.mint,
+        initialCardToneMode: CardToneMode.clear,
+        initialCardDensity: GlassCardDensity.compact,
+        initialButtonBounceEnabled: false,
       );
       expect(await initiallyDisabled.loadLensShaderEnabled(), isFalse);
       expect(await initiallyDisabled.loadHighPerformanceGpuEnabled(), isTrue);
+      expect(await initiallyDisabled.loadVisualTheme(), GlassVisualTheme.mint);
+      expect(await initiallyDisabled.loadCardToneMode(), CardToneMode.clear);
+      expect(
+        await initiallyDisabled.loadCardDensity(),
+        GlassCardDensity.compact,
+      );
+      expect(await initiallyDisabled.loadButtonBounceEnabled(), isFalse);
       await initiallyDisabled.saveLensIntensity(2);
       expect(await initiallyDisabled.loadLensIntensity(), 1);
     },

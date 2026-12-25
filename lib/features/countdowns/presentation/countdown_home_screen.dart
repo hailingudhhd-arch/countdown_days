@@ -6,6 +6,7 @@ import 'package:countdown_days/app/jelly_button.dart';
 import 'package:countdown_days/app/launch_at_startup_service.dart';
 import 'package:countdown_days/app/liquid_glass.dart';
 import 'package:countdown_days/app/liquid_glass_controls.dart';
+import 'package:countdown_days/app/liquid_glass_design.dart';
 import 'package:countdown_days/app/memory_safe_image.dart';
 import 'package:countdown_days/app/platform_file_image.dart';
 import 'package:countdown_days/features/countdowns/application/countdown_controller.dart';
@@ -43,6 +44,14 @@ class CountdownHomeScreen extends StatefulWidget {
     required this.onLensIntensityChangeStart,
     required this.onLensIntensityChangeEnd,
     required this.onLensShaderMemoryPressure,
+    required this.visualTheme,
+    required this.onVisualThemeChanged,
+    required this.cardToneMode,
+    required this.onCardToneModeChanged,
+    required this.cardDensity,
+    required this.onCardDensityChanged,
+    required this.buttonBounceEnabled,
+    required this.onButtonBounceEnabledChanged,
     required this.launchAtStartupService,
     required this.petController,
     required this.audioSession,
@@ -73,6 +82,14 @@ class CountdownHomeScreen extends StatefulWidget {
   final VoidCallback onLensIntensityChangeStart;
   final ValueChanged<double> onLensIntensityChangeEnd;
   final VoidCallback onLensShaderMemoryPressure;
+  final GlassVisualTheme visualTheme;
+  final ValueChanged<GlassVisualTheme> onVisualThemeChanged;
+  final CardToneMode cardToneMode;
+  final ValueChanged<CardToneMode> onCardToneModeChanged;
+  final GlassCardDensity cardDensity;
+  final ValueChanged<GlassCardDensity> onCardDensityChanged;
+  final bool buttonBounceEnabled;
+  final ValueChanged<bool> onButtonBounceEnabledChanged;
   final LaunchAtStartupService launchAtStartupService;
   final PetController petController;
   final GlobalCountdownAudioSession audioSession;
@@ -173,128 +190,168 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
 
   @override
   Widget build(BuildContext context) {
+    final densityGap = widget.cardDensity == GlassCardDensity.compact
+        ? 10.0
+        : 14.0;
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('倒数日'),
-        centerTitle: false,
-        actions: [
-          Row(
-            key: const ValueKey('top-glass-control-group'),
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              JellyButton(
-                child: LiquidGlassCapsule(
-                  child: IconButton(
-                    key: const ValueKey('pet-companion'),
-                    tooltip: '电子宠物',
-                    onPressed: _showPetCompanion,
-                    icon: const Icon(Icons.pets_rounded),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 7),
-              JellyButton(
-                child: LiquidGlassCapsule(
-                  child: IconButton(
-                    key: const ValueKey('liquid-glass-settings'),
-                    tooltip: '液态玻璃设置',
-                    onPressed: _showGlassSettings,
-                    icon: const Icon(Icons.blur_on_rounded),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
       body: SafeArea(
-        child: AnimatedBuilder(
-          animation: widget.controller,
-          builder: (context, _) {
-            if (widget.controller.isLoading) {
-              return const Center(child: CircularProgressIndicator());
-            }
-
-            final events = widget.controller.events;
-            _eventCount = events.length;
-            _queueCompletedCountdownRewards(events);
-            return Column(
-              children: [
-                if (widget.controller.errorMessage case final message?)
-                  _ErrorNotice(
-                    message: message,
-                    onDismiss: widget.controller.hasReadError
-                        ? null
-                        : widget.controller.clearError,
-                    onRetry: widget.controller.hasReadError
-                        ? widget.controller.retryLoad
-                        : null,
-                  ),
-                Expanded(
-                  child: events.isEmpty
-                      ? _EmptyState(
-                          onCreate: widget.controller.canMutate
-                              ? _create
-                              : null,
-                        )
-                      : ListView.separated(
-                          key: const ValueKey('countdown-list'),
-                          controller: _listScrollController,
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 104),
-                          itemBuilder: (context, index) {
-                            final event = events[index];
-                            return MouseRegion(
-                              key: ValueKey('countdown-hover-${event.id}'),
-                              // 只在进入另一张卡片时切换预算，移动鼠标不重建列表。
-                              onEnter: (_) {
-                                if (_heroLensIndex != index) {
-                                  setState(() => _heroLensIndex = index);
-                                }
-                              },
-                              child: CountdownCard(
-                                event: event,
-                                now: widget.controller.now,
-                                nowListenable: _nowTicker,
-                                // Exactly one visible card owns the runtime
-                                // lens. As the user scrolls, the budget follows
-                                // the leading card instead of disappearing on
-                                // every card after index zero.
-                                enableLensShader:
-                                    !_glassSettingsOpen &&
-                                    !widget.audioSession.isPlaying &&
-                                    index == _heroLensIndex,
-                                onDelete: () => _confirmDelete(event),
-                                onEdit: () => _edit(event),
-                                onTogglePinned: () => _togglePinned(event),
-                                onPlaySound: event.soundPath == null
-                                    ? null
-                                    : () => _playSound(event),
-                                isSoundPlaying: widget.audioSession
-                                    .isPlayingFor(event.id),
-                                audioProgress: widget.audioSession.progress,
-                                audioProgressListenable:
-                                    widget.audioSession.progressListenable,
-                                showMusicVisualizer:
-                                    widget.musicVisualizerEnabled,
-                              ),
-                            );
-                          },
-                          itemCount: events.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 12),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final contentWidth = math.min(
+              constraints.maxWidth,
+              GlassDesign.pageMaxWidth,
+            );
+            final compactHeader = contentWidth < 360;
+            return Center(
+              child: SizedBox(
+                width: contentWidth,
+                child: Column(
+                  children: [
+                    _HomeHeader(
+                      visualTheme: widget.visualTheme,
+                      compact: compactHeader,
+                      eventCount: _eventCount,
+                      actions: [
+                        JellyButton(
+                          child: LiquidGlassCapsule(
+                            child: IconButton(
+                              key: const ValueKey('pet-companion'),
+                              tooltip: '电子宠物',
+                              onPressed: _showPetCompanion,
+                              icon: const Icon(Icons.pets_rounded),
+                            ),
+                          ),
                         ),
+                        const SizedBox(width: 7),
+                        JellyButton(
+                          child: LiquidGlassCapsule(
+                            child: IconButton(
+                              key: const ValueKey('liquid-glass-settings'),
+                              tooltip: '液态玻璃设置',
+                              onPressed: _showGlassSettings,
+                              icon: const Icon(Icons.blur_on_rounded),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    AnimatedBuilder(
+                      animation: widget.controller,
+                      builder: (context, _) {
+                        if (widget.controller.isLoading) {
+                          return const Expanded(
+                            child: Center(child: CircularProgressIndicator()),
+                          );
+                        }
+
+                        final events = widget.controller.events;
+                        _eventCount = events.length;
+                        _queueCompletedCountdownRewards(events);
+                        return Expanded(
+                          child: Column(
+                            children: [
+                              if (widget.controller.errorMessage
+                                  case final message?)
+                                _ErrorNotice(
+                                  message: message,
+                                  onDismiss: widget.controller.hasReadError
+                                      ? null
+                                      : widget.controller.clearError,
+                                  onRetry: widget.controller.hasReadError
+                                      ? widget.controller.retryLoad
+                                      : null,
+                                ),
+                              Expanded(
+                                child: events.isEmpty
+                                    ? _EmptyState(
+                                        visualTheme: widget.visualTheme,
+                                        onCreate: widget.controller.canMutate
+                                            ? _create
+                                            : null,
+                                      )
+                                    : ListView.separated(
+                                        key: const ValueKey('countdown-list'),
+                                        controller: _listScrollController,
+                                        padding: const EdgeInsets.fromLTRB(
+                                          16,
+                                          6,
+                                          16,
+                                          124,
+                                        ),
+                                        itemBuilder: (context, index) {
+                                          final event = events[index];
+                                          return MouseRegion(
+                                            key: ValueKey(
+                                              'countdown-hover-${event.id}',
+                                            ),
+                                            // 只在进入另一张卡片时切换预算，移动鼠标不重建列表。
+                                            onEnter: (_) {
+                                              if (_heroLensIndex != index) {
+                                                setState(
+                                                  () => _heroLensIndex = index,
+                                                );
+                                              }
+                                            },
+                                            child: CountdownCard(
+                                              event: event,
+                                              now: widget.controller.now,
+                                              nowListenable: _nowTicker,
+                                              // Exactly one visible card owns the runtime
+                                              // lens. As the user scrolls, the budget follows
+                                              // the leading card instead of disappearing on
+                                              // every card after index zero.
+                                              enableLensShader:
+                                                  !_glassSettingsOpen &&
+                                                  !widget.audioSession
+                                                      .isPlaying &&
+                                                  index == _heroLensIndex,
+                                              cardToneMode: widget.cardToneMode,
+                                              compact:
+                                                  widget.cardDensity ==
+                                                  GlassCardDensity.compact,
+                                              onDelete: () =>
+                                                  _confirmDelete(event),
+                                              onEdit: () => _edit(event),
+                                              onTogglePinned: () =>
+                                                  _togglePinned(event),
+                                              onPlaySound:
+                                                  event.soundPath == null
+                                                  ? null
+                                                  : () => _playSound(event),
+                                              isSoundPlaying: widget.audioSession
+                                                  .isPlayingFor(event.id),
+                                              audioProgress:
+                                                  widget.audioSession.progress,
+                                              audioProgressListenable:
+                                                  widget
+                                                      .audioSession
+                                                      .progressListenable,
+                                              showMusicVisualizer:
+                                                  widget.musicVisualizerEnabled,
+                                            ),
+                                          );
+                                        },
+                                        itemCount: events.length,
+                                        separatorBuilder: (_, _) =>
+                                            SizedBox(height: densityGap),
+                                      ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                 ),
-              ],
+              ),
             );
           },
         ),
       ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       floatingActionButton: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           if (widget.musicVisualizerEnabled && widget.audioSession.isPlaying)
             Padding(
@@ -304,15 +361,44 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
           AnimatedBuilder(
             animation: widget.controller,
             builder: (context, _) => JellyButton(
-              child: LiquidGlassSurface(
-                borderRadius: BorderRadius.circular(28),
-                tintColor: Theme.of(context).colorScheme.primary,
-                elevation: 0.8,
+              pressedScale: 0.94,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: widget.visualTheme.gradient,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.42),
+                    width: 0.9,
+                  ),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: widget.visualTheme.seedColor.withValues(
+                        alpha: 0.38,
+                      ),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
+                    ),
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.16),
+                      blurRadius: 5,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
                 child: FloatingActionButton.extended(
                   key: const ValueKey('create-countdown'),
+                  heroTag: 'create-countdown',
+                  elevation: 0,
+                  highlightElevation: 0,
+                  disabledElevation: 0,
+                  backgroundColor: Colors.transparent,
+                  foregroundColor: Colors.white,
                   onPressed: widget.controller.canMutate ? _create : null,
-                  icon: const Icon(Icons.add),
-                  label: const Text('新建倒数日'),
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text(
+                    '新建倒数日',
+                    style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 0.2),
+                  ),
                 ),
               ),
             ),
@@ -432,6 +518,15 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                 onLensIntensityChanged: widget.onLensIntensityChanged,
                 onLensIntensityChangeStart: widget.onLensIntensityChangeStart,
                 onLensIntensityChangeEnd: widget.onLensIntensityChangeEnd,
+                visualTheme: widget.visualTheme,
+                onVisualThemeChanged: widget.onVisualThemeChanged,
+                cardToneMode: widget.cardToneMode,
+                onCardToneModeChanged: widget.onCardToneModeChanged,
+                cardDensity: widget.cardDensity,
+                onCardDensityChanged: widget.onCardDensityChanged,
+                buttonBounceEnabled: widget.buttonBounceEnabled,
+                onButtonBounceEnabledChanged:
+                    widget.onButtonBounceEnabledChanged,
                 launchAtStartupService: widget.launchAtStartupService,
                 onClose: () => Navigator.of(sheetContext).maybePop(),
               ),
@@ -819,12 +914,86 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   }
 }
 
+class _HomeHeader extends StatelessWidget {
+  const _HomeHeader({
+    required this.visualTheme,
+    required this.compact,
+    required this.eventCount,
+    required this.actions,
+  });
+
+  final GlassVisualTheme visualTheme;
+  final bool compact;
+  final int eventCount;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final subtitle = compact
+        ? (eventCount == 0 ? '记录每一个期待' : '$eventCount 个期待在计时')
+        : (eventCount == 0 ? '把值得期待的日子，放在手边' : '$eventCount 个期待，正在悄悄靠近');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 14, 8),
+      child: Row(
+        key: const ValueKey('top-glass-control-group'),
+        children: [
+          GlassBrandBadge(
+            size: 42,
+            gradient: visualTheme.gradient,
+            glowColor: visualTheme.seedColor,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.2,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '倒数日',
+                    style: TextStyle(
+                      color: colors.onSurface,
+                      fontSize: compact ? 21 : 23,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.9,
+                      height: 1.12,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.onSurfaceVariant.withValues(alpha: 0.82),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: 0.05,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          ...actions,
+        ],
+      ),
+    );
+  }
+}
+
 class CountdownCard extends StatelessWidget {
   const CountdownCard({
     required this.event,
     required this.now,
     required this.nowListenable,
     this.enableLensShader = true,
+    this.cardToneMode = CardToneMode.vivid,
+    this.compact = false,
     required this.onEdit,
     required this.onDelete,
     required this.onTogglePinned,
@@ -840,6 +1009,8 @@ class CountdownCard extends StatelessWidget {
   final DateTime now;
   final ValueListenable<DateTime> nowListenable;
   final bool enableLensShader;
+  final CardToneMode cardToneMode;
+  final bool compact;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   final VoidCallback onTogglePinned;
@@ -870,9 +1041,15 @@ class CountdownCard extends StatelessWidget {
     final mutedForeground = hasCover
         ? (solidCoverGlass
               ? theme.colorScheme.onSurfaceVariant
-              : Colors.white.withValues(alpha: 0.82))
+              : Colors.white.withValues(alpha: 0.86))
         : theme.colorScheme.onSurfaceVariant;
     final accent = hasCover && !solidCoverGlass ? Colors.white : color;
+    // Large numerals use a slightly deepened ink so they stay crisp on the
+    // clear glass body instead of washing out into the pastel backdrop.
+    final valueInk = hasCover && !solidCoverGlass
+        ? Colors.white
+        : GlassDesign.accentInk(color, theme.colorScheme);
+    final toneStrength = cardToneMode == CardToneMode.vivid ? 1.0 : 0.34;
     final coverTintOpacity = (0.018 + (0.982 * math.pow(glassOpacity, 4)))
         .clamp(0.018, 1.0)
         .toDouble();
@@ -884,7 +1061,7 @@ class CountdownCard extends StatelessWidget {
         : coverTintOpacity;
     return LiquidGlassSurface(
       key: ValueKey('countdown-liquid-glass-${event.id}'),
-      borderRadius: BorderRadius.circular(28),
+      borderRadius: GlassDesign.cardRadius,
       enableBlur: !hasCover,
       enableLensShader: enableLensShader && !hasCover,
       // Keep one expensive viewport-backed lens in the scrolling list. Other
@@ -893,7 +1070,7 @@ class CountdownCard extends StatelessWidget {
       enableSharedLens: enableLensShader && !hasCover,
       enableHoverLens: enableLensShader,
       interactive: true,
-      elevation: 0.9,
+      elevation: compact ? 0.74 : 0.94,
       child: Stack(
         key: ValueKey('countdown-${event.id}'),
         children: [
@@ -902,7 +1079,8 @@ class CountdownCard extends StatelessWidget {
               child: _DefaultCoverBackdrop(
                 key: ValueKey('countdown-default-cover-${event.id}'),
                 color: color,
-                opacity: math.pow(glassOpacity, 0.55).toDouble(),
+                opacity:
+                    math.pow(glassOpacity, 0.55).toDouble() * toneStrength,
               ),
             ),
           if (event.coverImagePath case final path?)
@@ -935,208 +1113,142 @@ class CountdownCard extends StatelessWidget {
               color: coverGlassColor.withValues(
                 alpha: hasCover
                     ? heroCoverTintOpacity
-                    : coverTintOpacity * 0.16,
+                    : coverTintOpacity * 0.16 * toneStrength,
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: GlassDesign.cardRadius,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: <Color>[
+                      Colors.white.withValues(alpha: hasCover ? 0.14 : 0.26),
+                      Colors.white.withValues(alpha: 0.0),
+                    ],
+                    stops: const <double>[0, 0.46],
+                  ),
+                ),
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
+            padding: compact
+                ? const EdgeInsets.fromLTRB(14, 12, 14, 14)
+                : const EdgeInsets.fromLTRB(15, 15, 15, 17),
             child: DefaultTextStyle.merge(
               style: TextStyle(color: foreground),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  JellyButton(
-                    child: LiquidGlassCapsule(
-                      radius: 24,
-                      elevation: 0.18,
-                      tintColor: hasCover ? Colors.black : color,
-                      child: InkWell(
-                        onTap: onEdit,
-                        borderRadius: BorderRadius.circular(24),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final wideHeader = constraints.maxWidth >= 430;
+                      final actions = _buildActions(
+                        context,
+                        foreground: foreground,
+                        accent: accent,
+                      );
+                      final titleColumn = Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          JellyButton(
+                            pressedScale: 0.97,
+                            child: InkWell(
+                              onTap: onEdit,
+                              borderRadius: BorderRadius.circular(12),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 2,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        event.title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.titleMedium
+                                            ?.copyWith(
+                                              color: foreground,
+                                              fontSize: compact ? 15.5 : 16.5,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: -0.15,
+                                              height: 1.2,
+                                            ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 19,
+                                      color: mutedForeground,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
-                          child: Row(
+                          const SizedBox(height: 5),
+                          _buildMeta(theme, status, foreground, mutedForeground),
+                        ],
+                      );
+                      final badge = _EventEmojiBadge(
+                        emoji: event.emoji,
+                        color: color,
+                        size: compact ? 42 : 46,
+                      );
+                      if (wideHeader) {
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            badge,
+                            const SizedBox(width: 12),
+                            Expanded(child: titleColumn),
+                            const SizedBox(width: 8),
+                            actions,
+                          ],
+                        );
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              SizedBox.square(
-                                dimension: 36,
-                                child: Center(
-                                  child: Text(
-                                    event.emoji,
-                                    style: theme.textTheme.titleLarge,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  event.title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    color: foreground,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              Icon(
-                                Icons.chevron_right_rounded,
-                                size: 20,
-                                color: mutedForeground,
-                              ),
+                              badge,
+                              const SizedBox(width: 10),
+                              Expanded(child: titleColumn),
                             ],
                           ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Wrap(
-                      spacing: 7,
-                      runSpacing: 7,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (event.isPinned)
-                          LiquidGlassCapsule(
-                            elevation: 0.12,
-                            child: Semantics(
-                              key: ValueKey('countdown-pinned-${event.id}'),
-                              label: '已置顶',
-                              child: ExcludeSemantics(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 13,
-                                  ),
-                                  child: Icon(
-                                    Icons.push_pin,
-                                    size: 18,
-                                    color: accent,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        if (onPlaySound != null)
-                          JellyButton(
-                            glowColor: accent,
-                            child: LiquidGlassCapsule(
-                              elevation: 0.18,
-                              child: IconButton(
-                                key: ValueKey(
-                                  'countdown-play-sound-${event.id}',
-                                ),
-                                tooltip: isSoundPlaying ? '停止声音效果' : '播放声音效果',
-                                onPressed: onPlaySound,
-                                icon: Icon(
-                                  isSoundPlaying
-                                      ? Icons.stop_circle_outlined
-                                      : Icons.volume_up_outlined,
-                                  color: accent,
-                                ),
-                              ),
-                            ),
-                          ),
-                        JellyButton(
-                          child: LiquidGlassCapsule(
-                            elevation: 0.18,
-                            child: PopupMenuButton<_EventAction>(
-                              key: ValueKey(
-                                'countdown-more-actions-${event.id}',
-                              ),
-                              tooltip: '更多操作',
-                              icon: Icon(Icons.more_horiz, color: foreground),
-                              onSelected: (action) {
-                                switch (action) {
-                                  case _EventAction.edit:
-                                    onEdit();
-                                  case _EventAction.pin:
-                                    onTogglePinned();
-                                  case _EventAction.delete:
-                                    onDelete();
-                                }
-                              },
-                              itemBuilder: (context) => [
-                                _glassMenuItem(
-                                  value: _EventAction.edit,
-                                  icon: Icons.edit_outlined,
-                                  label: '编辑',
-                                ),
-                                _glassMenuItem(
-                                  value: _EventAction.pin,
-                                  icon: event.isPinned
-                                      ? Icons.push_pin_outlined
-                                      : Icons.push_pin,
-                                  label: event.isPinned ? '取消置顶' : '置顶',
-                                ),
-                                _glassMenuItem(
-                                  value: _EventAction.delete,
-                                  icon: Icons.delete_outline,
-                                  label: '删除',
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                          const SizedBox(height: 8),
+                          Align(alignment: Alignment.centerRight, child: actions),
+                        ],
+                      );
+                    },
                   ),
                   if (onPlaySound != null && showMusicVisualizer) ...[
-                    const SizedBox(height: 12),
+                    SizedBox(height: compact ? 9 : 12),
                     MusicWaveform(
                       key: ValueKey('countdown-music-waveform-${event.id}'),
                       seed: event.id.hashCode,
-                      color: accent,
+                      color: hasCover ? Colors.white : accent,
                       isPlaying: isSoundPlaying,
                       progress: audioProgress,
                       progressListenable: audioProgressListenable,
+                      height: compact ? 28 : 34,
                     ),
                   ],
-                  const SizedBox(height: 20),
+                  SizedBox(height: compact ? 9 : 12),
                   _CountdownValue(
                     event: event,
                     nowListenable: nowListenable,
-                    color: accent,
-                  ),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.event_outlined,
-                        color: mutedForeground,
-                        size: 16,
-                      ),
-                      Text(
-                        _formatTarget(status.target, event.allDay),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: mutedForeground,
-                        ),
-                      ),
-                      if (event.repeatRule != RepeatRule.none)
-                        LiquidGlassCapsule(
-                          elevation: 0,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            child: Text(
-                              repeatRuleLabel(event.repeatRule),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: foreground,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
+                    color: valueInk,
                   ),
                 ],
               ),
@@ -1144,6 +1256,152 @@ class CountdownCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildMeta(
+    ThemeData theme,
+    CountdownStatus status,
+    Color foreground,
+    Color mutedForeground,
+  ) {
+    final target = _formatTarget(status.target, event.allDay);
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        DecoratedBox(
+          decoration: GlassDesign.softPill(foreground: foreground),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.event_outlined, color: mutedForeground, size: 14),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    target,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: mutedForeground,
+                      fontWeight: FontWeight.w600,
+                      height: 1.1,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (event.repeatRule != RepeatRule.none)
+          DecoratedBox(
+            decoration: GlassDesign.softPill(
+              foreground: foreground,
+              tint: foreground,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              child: Text(
+                repeatRuleLabel(event.repeatRule),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: mutedForeground,
+                  fontWeight: FontWeight.w600,
+                  height: 1.1,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildActions(
+    BuildContext context, {
+    required Color foreground,
+    required Color accent,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (event.isPinned) ...[
+          LiquidGlassCapsule(
+            elevation: 0.12,
+            child: Semantics(
+              key: ValueKey('countdown-pinned-${event.id}'),
+              label: '已置顶',
+              child: ExcludeSemantics(
+                child: SizedBox.square(
+                  dimension: 40,
+                  child: Icon(Icons.push_pin, size: 18, color: accent),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
+        if (onPlaySound != null) ...[
+          JellyButton(
+            glowColor: accent,
+            child: LiquidGlassCapsule(
+              elevation: 0.18,
+              child: IconButton(
+                key: ValueKey('countdown-play-sound-${event.id}'),
+                tooltip: isSoundPlaying ? '停止声音效果' : '播放声音效果',
+                onPressed: onPlaySound,
+                icon: Icon(
+                  isSoundPlaying
+                      ? Icons.stop_circle_outlined
+                      : Icons.volume_up_outlined,
+                  color: accent,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
+        JellyButton(
+          child: LiquidGlassCapsule(
+            elevation: 0.18,
+            child: PopupMenuButton<_EventAction>(
+              key: ValueKey('countdown-more-actions-${event.id}'),
+              tooltip: '更多操作',
+              icon: Icon(Icons.more_horiz, color: foreground),
+              onSelected: (action) {
+                switch (action) {
+                  case _EventAction.edit:
+                    onEdit();
+                  case _EventAction.pin:
+                    onTogglePinned();
+                  case _EventAction.delete:
+                    onDelete();
+                }
+              },
+              itemBuilder: (context) => [
+                _glassMenuItem(
+                  value: _EventAction.edit,
+                  icon: Icons.edit_outlined,
+                  label: '编辑',
+                ),
+                _glassMenuItem(
+                  value: _EventAction.pin,
+                  icon: event.isPinned
+                      ? Icons.push_pin_outlined
+                      : Icons.push_pin,
+                  label: event.isPinned ? '取消置顶' : '置顶',
+                ),
+                _glassMenuItem(
+                  value: _EventAction.delete,
+                  icon: Icons.delete_outline,
+                  label: '删除',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1167,6 +1425,55 @@ class CountdownCard extends StatelessWidget {
                 Text(label),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EventEmojiBadge extends StatelessWidget {
+  const _EventEmojiBadge({
+    required this.emoji,
+    required this.color,
+    required this.size,
+  });
+
+  final String emoji;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(size * 0.34),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            Color.lerp(color, Colors.white, 0.64)!,
+            Color.lerp(color, Colors.white, 0.22)!,
+          ],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.58),
+          width: 0.8,
+        ),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: color.withValues(alpha: 0.22),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: SizedBox.square(
+        dimension: size,
+        child: Center(
+          child: Text(
+            emoji,
+            style: TextStyle(fontSize: size * 0.48, height: 1.0),
           ),
         ),
       ),
@@ -1232,18 +1539,18 @@ class _DefaultCoverBackdrop extends StatelessWidget {
     final base = Color.lerp(
       scheme.surface,
       color,
-      0.22,
-    )!.withValues(alpha: 0.08 * decorationOpacity);
+      0.24,
+    )!.withValues(alpha: 0.12 * decorationOpacity);
     final primary = Color.lerp(
       scheme.primaryContainer,
       color,
-      0.34,
-    )!.withValues(alpha: 0.10 * decorationOpacity);
+      0.42,
+    )!.withValues(alpha: 0.18 * decorationOpacity);
     final tertiary = Color.lerp(
       scheme.tertiaryContainer,
       color,
-      0.28,
-    )!.withValues(alpha: 0.08 * decorationOpacity);
+      0.34,
+    )!.withValues(alpha: 0.13 * decorationOpacity);
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -1256,21 +1563,30 @@ class _DefaultCoverBackdrop extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           Positioned(
-            top: -44,
-            right: -28,
+            top: -46,
+            right: -30,
             child: _DefaultCoverOrb(
               color: color,
-              size: 156,
+              size: 172,
               opacity: decorationOpacity,
             ),
           ),
           Positioned(
-            bottom: -84,
-            left: -52,
+            bottom: -86,
+            left: -54,
             child: _DefaultCoverOrb(
               color: scheme.tertiary,
-              size: 214,
+              size: 228,
               opacity: decorationOpacity,
+            ),
+          ),
+          Positioned(
+            bottom: -36,
+            right: -42,
+            child: _DefaultCoverOrb(
+              color: scheme.primary,
+              size: 156,
+              opacity: decorationOpacity * 0.6,
             ),
           ),
         ],
@@ -1299,7 +1615,7 @@ class _DefaultCoverOrb extends StatelessWidget {
           shape: BoxShape.circle,
           gradient: RadialGradient(
             colors: [
-              color.withValues(alpha: 0.18 * opacity),
+              color.withValues(alpha: 0.30 * opacity),
               color.withValues(alpha: 0),
             ],
           ),
@@ -1479,46 +1795,93 @@ class _CountdownValueState extends State<_CountdownValue> {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.onCreate});
+  const _EmptyState({required this.onCreate, this.visualTheme = GlassVisualTheme.aurora});
 
   final VoidCallback? onCreate;
+  final GlassVisualTheme visualTheme;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.hourglass_empty_rounded,
-              color: theme.colorScheme.primary,
-              size: 72,
-            ),
-            const SizedBox(height: 20),
-            Text('还没有倒数日', style: theme.textTheme.headlineSmall),
-            const SizedBox(height: 8),
-            Text(
-              '记录生日、旅行、纪念日，重要时刻一眼就能看到。',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 120),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: LiquidGlassSurface(
+            borderRadius: GlassDesign.cardRadius,
+            interactive: false,
+            elevation: 0.82,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(26, 30, 26, 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GlassBrandBadge(
+                    size: 66,
+                    icon: Icons.hourglass_empty_rounded,
+                    gradient: visualTheme.gradient,
+                    glowColor: visualTheme.seedColor,
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    '还没有倒数日',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.5,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '记录生日、旅行、纪念日，重要时刻一眼就能看到。',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  JellyButton(
+                    pressedScale: 0.94,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        gradient: visualTheme.gradient,
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.42),
+                          width: 0.8,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: visualTheme.seedColor.withValues(alpha: 0.32),
+                            blurRadius: 20,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: FilledButton.icon(
+                        onPressed: onCreate,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 14,
+                          ),
+                        ),
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text(
+                          '创建第一个倒数日',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 20),
-            JellyButton(
-              child: LiquidGlassCapsule(
-                tintColor: theme.colorScheme.primary,
-                child: FilledButton.icon(
-                  onPressed: onCreate,
-                  icon: const Icon(Icons.add),
-                  label: const Text('创建第一个倒数日'),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1591,6 +1954,14 @@ class _GlassSettingsSheet extends StatefulWidget {
     required this.onLensIntensityChanged,
     required this.onLensIntensityChangeStart,
     required this.onLensIntensityChangeEnd,
+    required this.visualTheme,
+    required this.onVisualThemeChanged,
+    required this.cardToneMode,
+    required this.onCardToneModeChanged,
+    required this.cardDensity,
+    required this.onCardDensityChanged,
+    required this.buttonBounceEnabled,
+    required this.onButtonBounceEnabledChanged,
     required this.launchAtStartupService,
     required this.onClose,
     super.key,
@@ -1615,6 +1986,14 @@ class _GlassSettingsSheet extends StatefulWidget {
   final ValueChanged<double> onLensIntensityChanged;
   final VoidCallback onLensIntensityChangeStart;
   final ValueChanged<double> onLensIntensityChangeEnd;
+  final GlassVisualTheme visualTheme;
+  final ValueChanged<GlassVisualTheme> onVisualThemeChanged;
+  final CardToneMode cardToneMode;
+  final ValueChanged<CardToneMode> onCardToneModeChanged;
+  final GlassCardDensity cardDensity;
+  final ValueChanged<GlassCardDensity> onCardDensityChanged;
+  final bool buttonBounceEnabled;
+  final ValueChanged<bool> onButtonBounceEnabledChanged;
   final LaunchAtStartupService launchAtStartupService;
   final VoidCallback onClose;
 
@@ -1630,6 +2009,10 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
   late bool _highPerformanceGpuEnabledAtLaunch;
   late bool _highPerformanceGpuRestartRequired;
   late double _lensIntensity;
+  late GlassVisualTheme _visualTheme;
+  late CardToneMode _cardToneMode;
+  late GlassCardDensity _cardDensity;
+  late bool _buttonBounceEnabled;
   String? _backgroundPath;
   bool _isPickingBackground = false;
   bool _isLaunchAtStartupEnabled = false;
@@ -1651,6 +2034,10 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
     _highPerformanceGpuRestartRequired =
         widget.highPerformanceGpuRestartRequired;
     _lensIntensity = widget.initialLensIntensity.clamp(0.0, 1.0).toDouble();
+    _visualTheme = widget.visualTheme;
+    _cardToneMode = widget.cardToneMode;
+    _cardDensity = widget.cardDensity;
+    _buttonBounceEnabled = widget.buttonBounceEnabled;
     if (widget.launchAtStartupService.isSupported) {
       _loadLaunchAtStartup();
     }
@@ -1884,6 +2271,126 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
                   children: [Text('0% 无透镜'), Spacer(), Text('100% 完整透镜')],
                 ),
               ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Icon(
+                    Icons.palette_outlined,
+                    size: 20,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '界面风格',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '4 套液态玻璃主题、卡片色调与排版密度，点一下立即切换。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 10),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns = constraints.maxWidth >= 430 ? 2 : 1;
+                  final tileWidth =
+                      (constraints.maxWidth - (columns - 1) * 8) / columns;
+                  return Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final option in GlassVisualTheme.values)
+                        SizedBox(
+                          width: tileWidth,
+                          child: _ThemePresetTile(
+                            key: ValueKey('visual-theme-${option.name}'),
+                            visualTheme: option,
+                            selected: _visualTheme == option,
+                            onTap: () {
+                              setState(() => _visualTheme = option);
+                              widget.onVisualThemeChanged(option);
+                            },
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+              Text(
+                '卡片色调',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final mode in CardToneMode.values)
+                    _AppearanceOptionPill(
+                      key: ValueKey('card-tone-${mode.name}'),
+                      label: mode.label,
+                      caption: mode.caption,
+                      accent: _visualTheme.seedColor,
+                      selected: _cardToneMode == mode,
+                      onTap: () {
+                        setState(() => _cardToneMode = mode);
+                        widget.onCardToneModeChanged(mode);
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                '卡片密度',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final density in GlassCardDensity.values)
+                    _AppearanceOptionPill(
+                      key: ValueKey('card-density-${density.name}'),
+                      label: density.label,
+                      caption: density.caption,
+                      accent: _visualTheme.seedColor,
+                      selected: _cardDensity == density,
+                      onTap: () {
+                        setState(() => _cardDensity = density);
+                        widget.onCardDensityChanged(density);
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              JellyButton(
+                child: LiquidGlassCapsule(
+                  radius: 26,
+                  child: LiquidGlassSwitchTile(
+                    key: const ValueKey('button-bounce-switch'),
+                    secondary: const Icon(Icons.touch_app_rounded),
+                    title: const Text('按钮回弹动效'),
+                    subtitle: const Text('按下略微收缩，松开后以弹簧回弹；关闭后按钮保持静止。'),
+                    value: _buttonBounceEnabled,
+                    onChanged: (enabled) {
+                      setState(() => _buttonBounceEnabled = enabled);
+                      widget.onButtonBounceEnabledChanged(enabled);
+                    },
+                  ),
+                ),
+              ),
               const SizedBox(height: 6),
               if (Platform.isWindows) ...[
                 JellyButton(
@@ -2043,6 +2550,189 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ThemePresetTile extends StatelessWidget {
+  const _ThemePresetTile({
+    required this.visualTheme,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
+
+  final GlassVisualTheme visualTheme;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '界面主题：${visualTheme.label}，${visualTheme.caption}',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              color: selected
+                  ? visualTheme.seedColor.withValues(alpha: 0.16)
+                  : Colors.white.withValues(alpha: 0.24),
+              border: Border.all(
+                color: selected
+                    ? visualTheme.seedColor.withValues(alpha: 0.86)
+                    : colors.outlineVariant.withValues(alpha: 0.38),
+                width: selected ? 1.4 : 0.8,
+              ),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: visualTheme.seedColor.withValues(alpha: 0.20),
+                        blurRadius: 14,
+                        offset: const Offset(0, 5),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(9),
+                    gradient: visualTheme.gradient,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.55),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: selected
+                      ? const Icon(
+                          Icons.check_rounded,
+                          size: 16,
+                          color: Colors.white,
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        visualTheme.label,
+                        style: TextStyle(
+                          color: colors.onSurface,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          height: 1.15,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        visualTheme.caption,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.onSurfaceVariant,
+                          fontSize: 11,
+                          height: 1.15,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AppearanceOptionPill extends StatelessWidget {
+  const _AppearanceOptionPill({
+    required this.label,
+    required this.caption,
+    required this.accent,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
+
+  final String label;
+  final String caption;
+  final Color accent;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$label：$caption',
+      child: JellyButton(
+        pressedScale: 0.95,
+        child: LiquidGlassCapsule(
+          radius: 18,
+          elevation: selected ? 0.3 : 0.1,
+          tintColor: selected ? accent : null,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(18),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (selected) ...[
+                    Icon(Icons.check_rounded, size: 16, color: accent),
+                    const SizedBox(width: 5),
+                  ],
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: colors.onSurface,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          height: 1.15,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        caption,
+                        style: TextStyle(
+                          color: colors.onSurfaceVariant,
+                          fontSize: 10.5,
+                          height: 1.15,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

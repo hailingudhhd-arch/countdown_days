@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:countdown_days/app/liquid_glass_design.dart';
 import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
 import 'package:countdown_days/platform/platform_io.dart';
 
@@ -28,6 +29,22 @@ abstract interface class GlassSettingsStore {
   Future<double> loadLensIntensity();
 
   Future<void> saveLensIntensity(double intensity);
+
+  Future<GlassVisualTheme> loadVisualTheme();
+
+  Future<void> saveVisualTheme(GlassVisualTheme theme);
+
+  Future<CardToneMode> loadCardToneMode();
+
+  Future<void> saveCardToneMode(CardToneMode mode);
+
+  Future<GlassCardDensity> loadCardDensity();
+
+  Future<void> saveCardDensity(GlassCardDensity density);
+
+  Future<bool> loadButtonBounceEnabled();
+
+  Future<void> saveButtonBounceEnabled(bool enabled);
 }
 
 class JsonFileGlassSettingsStore implements GlassSettingsStore {
@@ -124,6 +141,50 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
     });
   }
 
+  @override
+  Future<GlassVisualTheme> loadVisualTheme() async {
+    final settings = await _readSettings();
+    return GlassVisualTheme.fromName(settings['visualTheme']);
+  }
+
+  @override
+  Future<void> saveVisualTheme(GlassVisualTheme theme) {
+    return _update(<String, Object>{'visualTheme': theme.name});
+  }
+
+  @override
+  Future<CardToneMode> loadCardToneMode() async {
+    final settings = await _readSettings();
+    return CardToneMode.fromName(settings['cardToneMode']);
+  }
+
+  @override
+  Future<void> saveCardToneMode(CardToneMode mode) {
+    return _update(<String, Object>{'cardToneMode': mode.name});
+  }
+
+  @override
+  Future<GlassCardDensity> loadCardDensity() async {
+    final settings = await _readSettings();
+    return GlassCardDensity.fromName(settings['cardDensity']);
+  }
+
+  @override
+  Future<void> saveCardDensity(GlassCardDensity density) {
+    return _update(<String, Object>{'cardDensity': density.name});
+  }
+
+  @override
+  Future<bool> loadButtonBounceEnabled() async {
+    final rawValue = (await _readSettings())['buttonBounceEnabled'];
+    return rawValue is bool ? rawValue : true;
+  }
+
+  @override
+  Future<void> saveButtonBounceEnabled(bool enabled) {
+    return _update(<String, Object>{'buttonBounceEnabled': enabled});
+  }
+
   Future<Map<String, dynamic>> _readSettings() async {
     await _writeQueue;
     return _readSettingsFile();
@@ -180,12 +241,20 @@ class MemoryGlassSettingsStore implements GlassSettingsStore {
     bool initialLensShaderEnabled = true,
     bool initialHighPerformanceGpuEnabled = false,
     double initialLensIntensity = 1,
+    GlassVisualTheme initialVisualTheme = GlassVisualTheme.aurora,
+    CardToneMode initialCardToneMode = CardToneMode.vivid,
+    GlassCardDensity initialCardDensity = GlassCardDensity.comfortable,
+    bool initialButtonBounceEnabled = true,
   }) : _transparency = initialTransparency,
        _backgroundPath = initialBackgroundPath,
        _musicVisualizerEnabled = initialMusicVisualizerEnabled,
        _lensShaderEnabled = initialLensShaderEnabled,
        _highPerformanceGpuEnabled = initialHighPerformanceGpuEnabled,
-       _lensIntensity = initialLensIntensity.clamp(0.0, 1.0).toDouble();
+       _lensIntensity = initialLensIntensity.clamp(0.0, 1.0).toDouble(),
+       _visualTheme = initialVisualTheme,
+       _cardToneMode = initialCardToneMode,
+       _cardDensity = initialCardDensity,
+       _buttonBounceEnabled = initialButtonBounceEnabled;
 
   double? _transparency;
   String? _backgroundPath;
@@ -193,6 +262,10 @@ class MemoryGlassSettingsStore implements GlassSettingsStore {
   bool _lensShaderEnabled;
   bool _highPerformanceGpuEnabled;
   double _lensIntensity;
+  GlassVisualTheme _visualTheme;
+  CardToneMode _cardToneMode;
+  GlassCardDensity _cardDensity;
+  bool _buttonBounceEnabled;
 
   @override
   Future<double?> loadTransparency() async => _transparency;
@@ -241,5 +314,37 @@ class MemoryGlassSettingsStore implements GlassSettingsStore {
   @override
   Future<void> saveLensIntensity(double intensity) async {
     _lensIntensity = intensity.clamp(0.0, 1.0).toDouble();
+  }
+
+  @override
+  Future<GlassVisualTheme> loadVisualTheme() async => _visualTheme;
+
+  @override
+  Future<void> saveVisualTheme(GlassVisualTheme theme) async {
+    _visualTheme = theme;
+  }
+
+  @override
+  Future<CardToneMode> loadCardToneMode() async => _cardToneMode;
+
+  @override
+  Future<void> saveCardToneMode(CardToneMode mode) async {
+    _cardToneMode = mode;
+  }
+
+  @override
+  Future<GlassCardDensity> loadCardDensity() async => _cardDensity;
+
+  @override
+  Future<void> saveCardDensity(GlassCardDensity density) async {
+    _cardDensity = density;
+  }
+
+  @override
+  Future<bool> loadButtonBounceEnabled() async => _buttonBounceEnabled;
+
+  @override
+  Future<void> saveButtonBounceEnabled(bool enabled) async {
+    _buttonBounceEnabled = enabled;
   }
 }

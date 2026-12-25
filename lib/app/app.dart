@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:countdown_days/app/app_background_store.dart';
 import 'package:countdown_days/app/app_theme.dart';
 import 'package:countdown_days/app/glass_settings.dart';
+import 'package:countdown_days/app/jelly_button.dart';
 import 'package:countdown_days/app/launch_at_startup_service.dart';
 import 'package:countdown_days/app/liquid_glass.dart';
+import 'package:countdown_days/app/liquid_glass_design.dart';
 import 'package:countdown_days/app/memory_safe_image.dart';
 import 'package:countdown_days/app/windows_background_bridge.dart';
 import 'package:countdown_days/features/countdowns/application/countdown_controller.dart';
@@ -81,6 +83,10 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   bool _highPerformanceGpuEnabledAtLaunch = false;
   bool _highPerformanceGpuRestartRequired = false;
   double _lensIntensity = 1;
+  GlassVisualTheme _visualTheme = GlassVisualTheme.aurora;
+  CardToneMode _cardToneMode = CardToneMode.vivid;
+  GlassCardDensity _cardDensity = GlassCardDensity.comfortable;
+  bool _buttonBounceEnabled = true;
   bool _lensCompatibilityWarningShown = false;
   bool _lensMemoryWarningShown = false;
   Timer? _androidAlarmSyncTimer;
@@ -329,13 +335,21 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         onLensIntensityChangeStart: _beginGlassTransparencyChange,
         onLensIntensityChangeEnd: _persistLensIntensity,
         onLensShaderMemoryPressure: _handleLensShaderMemoryRisk,
+        visualTheme: _visualTheme,
+        onVisualThemeChanged: _changeVisualTheme,
+        cardToneMode: _cardToneMode,
+        onCardToneModeChanged: _changeCardToneMode,
+        cardDensity: _cardDensity,
+        onCardDensityChanged: _changeCardDensity,
+        buttonBounceEnabled: _buttonBounceEnabled,
+        onButtonBounceEnabledChanged: _changeButtonBounceEnabled,
         launchAtStartupService: _launchAtStartupService,
         petController: _petController,
       ),
       locale: const Locale('zh', 'CN'),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en')],
-      theme: glassAppTheme,
+      theme: glassAppThemeFor(_visualTheme),
       title: '倒数日',
       builder: (context, child) {
         final nativeDwmActive = _windowsDwmState?.nativeBackdropActive ?? false;
@@ -350,7 +364,10 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         );
         // The Win32 runner keeps the real Windows caption and system buttons;
         // Flutter owns only the client area below that native title bar.
-        return content;
+        return GlassMotionScope(
+          buttonBounceEnabled: _buttonBounceEnabled,
+          child: content,
+        );
       },
     );
   }
@@ -393,6 +410,10 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         _glassSettingsStore.loadLensShaderEnabled(),
         _glassSettingsStore.loadLensIntensity(),
         _glassSettingsStore.loadHighPerformanceGpuEnabled(),
+        _glassSettingsStore.loadVisualTheme(),
+        _glassSettingsStore.loadCardToneMode(),
+        _glassSettingsStore.loadCardDensity(),
+        _glassSettingsStore.loadButtonBounceEnabled(),
       ]);
       if (mounted) {
         final transparency = values[0] as double?;
@@ -401,6 +422,10 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         final lensShaderEnabled = values[3] as bool;
         final lensIntensity = values[4] as double;
         final highPerformanceGpuEnabled = values[5] as bool;
+        final visualTheme = values[6] as GlassVisualTheme;
+        final cardToneMode = values[7] as CardToneMode;
+        final cardDensity = values[8] as GlassCardDensity;
+        final buttonBounceEnabled = values[9] as bool;
         setState(() {
           if (transparency != null) {
             _glassTransparency = transparency.clamp(0.0, 1.0).toDouble();
@@ -409,6 +434,10 @@ class _AppState extends State<App> with WidgetsBindingObserver {
           _musicVisualizerEnabled = visualizerEnabled ?? true;
           _lensShaderEnabled = lensShaderEnabled;
           _lensIntensity = lensIntensity.clamp(0.0, 1.0).toDouble();
+          _visualTheme = visualTheme;
+          _cardToneMode = cardToneMode;
+          _cardDensity = cardDensity;
+          _buttonBounceEnabled = buttonBounceEnabled;
           _highPerformanceGpuEnabled = highPerformanceGpuEnabled;
           _highPerformanceGpuEnabledAtLaunch = highPerformanceGpuEnabled;
           _highPerformanceGpuRestartRequired = false;
@@ -474,6 +503,70 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       await _glassSettingsStore.saveLensIntensity(value);
     } on Object {
       // A failed visual preference write must not alter the current lens.
+    }
+  }
+
+  void _changeVisualTheme(GlassVisualTheme theme) {
+    if (_visualTheme == theme) {
+      return;
+    }
+    setState(() => _visualTheme = theme);
+    unawaited(_saveVisualTheme(theme));
+  }
+
+  Future<void> _saveVisualTheme(GlassVisualTheme theme) async {
+    try {
+      await _glassSettingsStore.saveVisualTheme(theme);
+    } on Object {
+      // A failed appearance write must not interrupt countdowns.
+    }
+  }
+
+  void _changeCardToneMode(CardToneMode mode) {
+    if (_cardToneMode == mode) {
+      return;
+    }
+    setState(() => _cardToneMode = mode);
+    unawaited(_saveCardToneMode(mode));
+  }
+
+  Future<void> _saveCardToneMode(CardToneMode mode) async {
+    try {
+      await _glassSettingsStore.saveCardToneMode(mode);
+    } on Object {
+      // Keep the live appearance even if persistence is unavailable.
+    }
+  }
+
+  void _changeCardDensity(GlassCardDensity density) {
+    if (_cardDensity == density) {
+      return;
+    }
+    setState(() => _cardDensity = density);
+    unawaited(_saveCardDensity(density));
+  }
+
+  Future<void> _saveCardDensity(GlassCardDensity density) async {
+    try {
+      await _glassSettingsStore.saveCardDensity(density);
+    } on Object {
+      // Keep the live appearance even if persistence is unavailable.
+    }
+  }
+
+  void _changeButtonBounceEnabled(bool enabled) {
+    if (_buttonBounceEnabled == enabled) {
+      return;
+    }
+    setState(() => _buttonBounceEnabled = enabled);
+    unawaited(_saveButtonBounceEnabled(enabled));
+  }
+
+  Future<void> _saveButtonBounceEnabled(bool enabled) async {
+    try {
+      await _glassSettingsStore.saveButtonBounceEnabled(enabled);
+    } on Object {
+      // A failed preference write must not interrupt interactions.
     }
   }
 
