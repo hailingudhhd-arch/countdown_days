@@ -12,7 +12,7 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  launch_at_startup: ^0.5.1
+  launch_at_startup: ^0.6.0
   liquid_glass_widgets:
     path: third_party/liquid_glass_widgets
   media_kit: ^1.2.6
