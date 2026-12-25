@@ -1,0 +1,862 @@
+import 'dart:async';
+
+import 'package:countdown_days/app/app_background_store.dart';
+import 'package:countdown_days/app/glass_motion.dart';
+import 'package:countdown_days/app/glass_settings.dart';
+import 'package:countdown_days/app/launch_at_startup_service.dart';
+import 'package:countdown_days/app/liquid_glass.dart';
+import 'package:countdown_days/app/memory_safe_image.dart';
+import 'package:countdown_days/app/windows_background_bridge.dart';
+import 'package:countdown_days/features/countdowns/application/countdown_controller.dart';
+import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
+import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
+import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
+import 'package:countdown_days/features/countdowns/presentation/countdown_audio_player.dart';
+import 'package:countdown_days/features/countdowns/presentation/countdown_editor_screen.dart';
+import 'package:countdown_days/features/countdowns/presentation/countdown_home_screen.dart';
+import 'package:countdown_days/features/pet/application/pet_controller.dart';
+import 'package:countdown_days/features/pet/data/pet_repository.dart';
+import 'package:countdown_days/platform/android_countdown_alarm_bridge.dart';
+import 'package:countdown_days/platform/platform_io.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
+class App extends StatefulWidget {
+  const App({
+    this.now,
+    this.clock,
+    this.repository,
+    this.coverImageStore,
+    this.backgroundStore,
+    this.audioFileStore,
+    this.glassSettingsStore,
+    this.launchAtStartupService,
+    this.petRepository,
+    this.coverPicker = pickCountdownCover,
+    this.soundPicker = pickCountdownSound,
+    this.audioPlayerFactory = createCountdownAudioPlayer,
+    this.lensShaderSupportedOverride,
+    super.key,
+  });
+
+  final DateTime? now;
+  final DateTime Function()? clock;
+  final CountdownRepository? repository;
+  final CoverImageStore? coverImageStore;
+  final AppBackgroundStore? backgroundStore;
+  final AudioFileStore? audioFileStore;
+  final GlassSettingsStore? glassSettingsStore;
+  final LaunchAtStartupService? launchAtStartupService;
+  final PetRepository? petRepository;
+  final CountdownCoverPicker coverPicker;
+  final CountdownSoundPicker soundPicker;
+  final CountdownAudioPlayerFactory audioPlayerFactory;
+  final bool? lensShaderSupportedOverride;
+
+  @override
+  State<App> createState() => _AppState();
+}
+
+class _AppState extends State<App> with WidgetsBindingObserver {
+  static const _defaultGlassTransparency = 0.35;
+
+  final GlobalKey<ScaffoldMessengerState> _scaffoldMessengerKey =
+      GlobalKey<ScaffoldMessengerState>();
+  late final CountdownController _controller;
+  late final GlassSettingsStore _glassSettingsStore;
+  late final AppBackgroundStore _backgroundStore;
+  late final LaunchAtStartupService _launchAtStartupService;
+  late final PetController _petController;
+  late final GlobalCountdownAudioSession _audioSession;
+  final AndroidCountdownAlarmBridge _androidAlarmBridge =
+      const AndroidCountdownAlarmBridge();
+  double _glassTransparency = _defaultGlassTransparency;
+  String? _backgroundPath;
+  bool _musicVisualizerEnabled = true;
+  bool _lensShaderEnabled = true;
+  // The native Windows runner follows the same low-memory first-run default.
+  // Users can explicitly opt into the heavy GPU renderer and restart.
+  bool _highPerformanceGpuEnabled = false;
+  bool _highPerformanceGpuEnabledAtLaunch = false;
+  bool _highPerformanceGpuRestartRequired = false;
+  double _lensIntensity = 1;
+  bool _lensCompatibilityWarningShown = false;
+  bool _lensMemoryWarningShown = false;
+  Timer? _androidAlarmSyncTimer;
+  String? _androidAlarmFingerprint;
+  bool _androidAlarmSyncInFlight = false;
+  bool _androidAlarmSyncPending = false;
+  bool _androidNotificationPermissionRequested = false;
+  bool _androidExactAlarmWarningShown = false;
+  WindowsDwmState? _windowsDwmState;
+  bool _windowsDwmWarningShown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final fixedNow = widget.now;
+    final clock = widget.clock ?? (fixedNow == null ? null : () => fixedNow);
+    _glassSettingsStore =
+        widget.glassSettingsStore ??
+        (widget.repository == null
+            ? JsonFileGlassSettingsStore()
+            : MemoryGlassSettingsStore());
+    _launchAtStartupService =
+        widget.launchAtStartupService ?? SystemLaunchAtStartupService();
+    _backgroundStore =
+        widget.backgroundStore ??
+        (widget.repository == null
+            ? FileAppBackgroundStore()
+            : MemoryAppBackgroundStore());
+    _petController = PetController(
+      repository:
+          widget.petRepository ??
+          (widget.repository == null
+              ? JsonFilePetRepository()
+              : MemoryPetRepository()),
+      clock: clock,
+    );
+    _controller = CountdownController(
+      repository: widget.repository ?? JsonFileCountdownRepository(),
+      coverImageStore: widget.coverImageStore,
+      audioFileStore: widget.audioFileStore,
+      clock: clock,
+    );
+    _audioSession = GlobalCountdownAudioSession(
+      playerFactory: widget.audioPlayerFactory,
+    );
+    if (Platform.isAndroid && widget.repository == null) {
+      _controller.addListener(_queueAndroidAlarmSync);
+    }
+    LiquidGlassScope.runtimeCapabilityChanges.addListener(
+      _handleLensRuntimeCapabilityChange,
+    );
+    WindowsBackgroundBridge.initialize(
+      onWindowHidden: _prepareForBackground,
+      onRenderStateChanged: _loadWindowsDwmState,
+    );
+    if (Platform.isWindows && widget.repository == null) {
+      unawaited(_loadWindowsDwmState());
+    }
+    unawaited(_initializeCountdowns());
+    unawaited(_petController.initialize());
+    unawaited(_loadGlassPreferences());
+  }
+
+  @override
+  void dispose() {
+    _androidAlarmSyncTimer?.cancel();
+    if (Platform.isAndroid && widget.repository == null) {
+      _controller.removeListener(_queueAndroidAlarmSync);
+    }
+    WidgetsBinding.instance.removeObserver(this);
+    LiquidGlassScope.runtimeCapabilityChanges.removeListener(
+      _handleLensRuntimeCapabilityChange,
+    );
+    _controller.dispose();
+    _petController.dispose();
+    _audioSession.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initializeCountdowns() async {
+    await _controller.initialize();
+    if (!mounted || !Platform.isAndroid || widget.repository != null) {
+      return;
+    }
+    await _synchronizeAndroidAlarms(force: true);
+    if (!mounted || _androidNotificationPermissionRequested) {
+      return;
+    }
+    _androidNotificationPermissionRequested = true;
+    try {
+      await _androidAlarmBridge.requestNotificationPermission();
+      await _synchronizeAndroidAlarms(force: true);
+    } on PlatformException catch (error) {
+      debugPrint('Android notification permission request failed: $error');
+    }
+  }
+
+  void _queueAndroidAlarmSync() {
+    if (!Platform.isAndroid || widget.repository != null) {
+      return;
+    }
+    _androidAlarmSyncTimer?.cancel();
+    _androidAlarmSyncTimer = Timer(
+      const Duration(milliseconds: 180),
+      () => unawaited(_synchronizeAndroidAlarms()),
+    );
+  }
+
+  String _androidAlarmStateFingerprint() {
+    return _controller.events
+        .map((event) {
+          return <Object?>[
+            event.id,
+            event.title,
+            event.emoji,
+            event.targetAt.microsecondsSinceEpoch,
+            event.allDay,
+            event.repeatRule.name,
+            event.soundPath,
+            event.soundName,
+          ].join('\u001f');
+        })
+        .join('\u001e');
+  }
+
+  Future<void> _synchronizeAndroidAlarms({bool force = false}) async {
+    if (!mounted ||
+        !Platform.isAndroid ||
+        widget.repository != null ||
+        _controller.isLoading ||
+        _controller.hasReadError) {
+      return;
+    }
+    final fingerprint = _androidAlarmStateFingerprint();
+    if (!force && fingerprint == _androidAlarmFingerprint) {
+      return;
+    }
+    if (_androidAlarmSyncInFlight) {
+      _androidAlarmSyncPending = true;
+      return;
+    }
+    _androidAlarmSyncInFlight = true;
+    try {
+      final result = await _androidAlarmBridge.synchronize(_controller.events);
+      _androidAlarmFingerprint = fingerprint;
+      if (!result.exactAlarmAllowed) {
+        _showAndroidExactAlarmWarning();
+      }
+    } on PlatformException catch (error) {
+      debugPrint('Android alarm synchronization failed: $error');
+    } finally {
+      _androidAlarmSyncInFlight = false;
+      if (_androidAlarmSyncPending) {
+        _androidAlarmSyncPending = false;
+        unawaited(_synchronizeAndroidAlarms(force: true));
+      }
+    }
+  }
+
+  void _showAndroidExactAlarmWarning() {
+    if (!mounted || _androidExactAlarmWarningShown) {
+      return;
+    }
+    _androidExactAlarmWarningShown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      _scaffoldMessengerKey.currentState?.showSnackBar(
+        SnackBar(
+          content: const Text('系统尚未允许精确闹钟，提醒可能会延迟'),
+          duration: const Duration(seconds: 8),
+          action: SnackBarAction(
+            label: '去授权',
+            onPressed: () =>
+                unawaited(_androidAlarmBridge.openExactAlarmSettings()),
+          ),
+        ),
+      );
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!Platform.isAndroid || widget.repository != null) {
+      return;
+    }
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_synchronizeAndroidAlarms(force: true));
+      return;
+    }
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      releaseCachedImagesUnderMemoryPressure();
+      unawaited(_audioSession.stop());
+    }
+  }
+
+  Future<void> _prepareForBackground() async {
+    // The timers and persisted countdown state stay alive in the tray; sound
+    // previews and decoded photos do not need to keep a background working set.
+    releaseCachedImagesUnderMemoryPressure();
+    await _audioSession.stop();
+  }
+
+  void _handleLensShaderMemoryRisk() {
+    releaseCachedImagesUnderMemoryPressure();
+    if (!mounted || !_lensShaderEnabled) {
+      return;
+    }
+    // Memory pressure is not proof of missing GPU capability. Keep the user's
+    // rendering choice active and offer an explicit opt-out instead.
+    _showLensMemoryWarning();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF65558F),
+    );
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: _scaffoldMessengerKey,
+      home: CountdownHomeScreen(
+        controller: _controller,
+        coverPicker: widget.coverPicker,
+        soundPicker: widget.soundPicker,
+        audioPlayerFactory: widget.audioPlayerFactory,
+        audioSession: _audioSession,
+        glassTransparency: _glassTransparency,
+        onGlassTransparencyChanged: _changeGlassTransparency,
+        onGlassTransparencyChangeStart: _beginGlassTransparencyChange,
+        onGlassTransparencyChangeEnd: _persistGlassTransparency,
+        backgroundPath: _backgroundPath,
+        onPickBackground: _pickBackground,
+        onResetBackground: _resetBackground,
+        musicVisualizerEnabled: _musicVisualizerEnabled,
+        onMusicVisualizerChanged: _changeMusicVisualizerEnabled,
+        lensShaderEnabled: _lensShaderEnabled,
+        onLensShaderEnabledChanged: _changeLensShaderEnabled,
+        highPerformanceGpuEnabled: _highPerformanceGpuEnabled,
+        actualHighPerformanceGpuEnabled: _windowsDwmState?.impellerActive,
+        highPerformanceGpuRestartRequired: _highPerformanceGpuRestartRequired,
+        onHighPerformanceGpuEnabledChanged: _changeHighPerformanceGpuEnabled,
+        lensIntensity: _lensIntensity,
+        onLensIntensityChanged: _changeLensIntensity,
+        onLensIntensityChangeStart: _beginGlassTransparencyChange,
+        onLensIntensityChangeEnd: _persistLensIntensity,
+        onLensShaderMemoryPressure: _handleLensShaderMemoryRisk,
+        launchAtStartupService: _launchAtStartupService,
+        petController: _petController,
+      ),
+      locale: const Locale('zh', 'CN'),
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en')],
+      theme: ThemeData(
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {
+            TargetPlatform.windows: GlassPageTransitionsBuilder(),
+            TargetPlatform.linux: GlassPageTransitionsBuilder(),
+            TargetPlatform.fuchsia: GlassPageTransitionsBuilder(),
+            // 保留手机系统的预测返回和 iOS 侧滑返回手势。
+            TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+          },
+        ),
+        appBarTheme: AppBarTheme(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          surfaceTintColor: Colors.transparent,
+        ),
+        bottomSheetTheme: BottomSheetThemeData(
+          backgroundColor: Colors.transparent,
+          modalBackgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+          ),
+        ),
+        cardTheme: CardThemeData(
+          color: Colors.transparent,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+        ),
+        colorScheme: colorScheme,
+        dialogTheme: DialogThemeData(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            foregroundColor: colorScheme.onSurface,
+            disabledBackgroundColor: Colors.transparent,
+            side: BorderSide.none,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            side: BorderSide.none,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+        ),
+        iconButtonTheme: IconButtonThemeData(
+          style: IconButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            side: BorderSide.none,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+        ),
+        floatingActionButtonTheme: FloatingActionButtonThemeData(
+          backgroundColor: Colors.transparent,
+          foregroundColor: colorScheme.onSurface,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(999),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(999),
+            borderSide: BorderSide.none,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(999),
+            borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(999),
+            borderSide: BorderSide(
+              color: colorScheme.primary.withValues(alpha: 0.32),
+              width: 0.75,
+            ),
+          ),
+          filled: true,
+          fillColor: Colors.transparent,
+        ),
+        listTileTheme: ListTileThemeData(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+        ),
+        popupMenuTheme: PopupMenuThemeData(
+          color: Colors.transparent,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+        ),
+        scaffoldBackgroundColor: Colors.transparent,
+        snackBarTheme: SnackBarThemeData(
+          backgroundColor: colorScheme.inverseSurface.withValues(alpha: 0.88),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+        ),
+        sliderTheme: SliderThemeData(
+          activeTrackColor: colorScheme.primary.withValues(alpha: 0.88),
+          inactiveTrackColor: colorScheme.onSurface.withValues(alpha: 0.16),
+          thumbColor: colorScheme.primary,
+        ),
+        useMaterial3: true,
+      ),
+      title: '倒数日',
+      builder: (context, child) {
+        final nativeDwmActive = _windowsDwmState?.nativeBackdropActive ?? false;
+        final content = LiquidGlassBackdrop(
+          transparency: _glassTransparency,
+          lensShaderEnabled: _lensShaderEnabled,
+          lensIntensity: _lensIntensity,
+          lensShaderSupportedOverride: widget.lensShaderSupportedOverride,
+          backgroundPath: _backgroundPath,
+          nativeDwmBackdropEnabled: nativeDwmActive,
+          child: child ?? const SizedBox.shrink(),
+        );
+        // The Win32 runner keeps the real Windows caption and system buttons;
+        // Flutter owns only the client area below that native title bar.
+        return content;
+      },
+    );
+  }
+
+  Future<void> _loadWindowsDwmState() async {
+    final state = await WindowsBackgroundBridge.loadDwmState();
+    if (!mounted || state == null) {
+      return;
+    }
+    setState(() => _windowsDwmState = state);
+    if (!state.nativeBackdropActive && !_windowsDwmWarningShown) {
+      _windowsDwmWarningShown = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final messenger = _scaffoldMessengerKey.currentState;
+        if (!mounted || messenger == null) {
+          return;
+        }
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                '系统 DWM 全客户区透明路径不可用，已保留照片背景。'
+                '建议 Windows 11 Build 26100 或更高版本。'
+                ' (${state.failureSummary})',
+              ),
+              duration: const Duration(seconds: 8),
+            ),
+          );
+      });
+    }
+  }
+
+  Future<void> _loadGlassPreferences() async {
+    try {
+      final values = await Future.wait<Object?>(<Future<Object?>>[
+        _glassSettingsStore.loadTransparency(),
+        _glassSettingsStore.loadBackgroundPath(),
+        _glassSettingsStore.loadMusicVisualizerEnabled(),
+        _glassSettingsStore.loadLensShaderEnabled(),
+        _glassSettingsStore.loadLensIntensity(),
+        _glassSettingsStore.loadHighPerformanceGpuEnabled(),
+      ]);
+      if (mounted) {
+        final transparency = values[0] as double?;
+        final backgroundPath = values[1] as String?;
+        final visualizerEnabled = values[2] as bool?;
+        final lensShaderEnabled = values[3] as bool;
+        final lensIntensity = values[4] as double;
+        final highPerformanceGpuEnabled = values[5] as bool;
+        setState(() {
+          if (transparency != null) {
+            _glassTransparency = transparency.clamp(0.0, 1.0).toDouble();
+          }
+          _backgroundPath = backgroundPath;
+          _musicVisualizerEnabled = visualizerEnabled ?? true;
+          _lensShaderEnabled = lensShaderEnabled;
+          _lensIntensity = lensIntensity.clamp(0.0, 1.0).toDouble();
+          _highPerformanceGpuEnabled = highPerformanceGpuEnabled;
+          _highPerformanceGpuEnabledAtLaunch = highPerformanceGpuEnabled;
+          _highPerformanceGpuRestartRequired = false;
+        });
+        if (lensShaderEnabled && _lensShaderFallbackReason != null) {
+          _showLensCompatibilityWarning();
+        }
+      }
+    } on Object {
+      // Keep the default appearance if a settings file cannot be read.
+      if (_lensShaderEnabled && _lensShaderFallbackReason != null) {
+        _showLensCompatibilityWarning();
+      }
+    }
+  }
+
+  void _changeGlassTransparency(double value) {
+    final normalized = value.clamp(0.0, 1.0).toDouble();
+    if (_glassTransparency == normalized) {
+      return;
+    }
+    setState(() => _glassTransparency = normalized);
+  }
+
+  void _beginGlassTransparencyChange() {
+    // The slider is itself a user control. Dragging it must not silently pause
+    // the heavy GPU path; each intermediate value is rendered as selected.
+  }
+
+  void _persistGlassTransparency(double value) {
+    final normalized = value.clamp(0.0, 1.0).toDouble();
+    if (_glassTransparency != normalized) {
+      setState(() => _glassTransparency = normalized);
+    }
+    unawaited(_saveGlassTransparency(value));
+  }
+
+  Future<void> _saveGlassTransparency(double value) async {
+    try {
+      await _glassSettingsStore.saveTransparency(value);
+    } on Object {
+      // A visual preference failing to save must not interrupt countdowns.
+    }
+  }
+
+  void _changeLensIntensity(double value) {
+    final normalized = value.clamp(0.0, 1.0).toDouble();
+    if (_lensIntensity != normalized) {
+      setState(() => _lensIntensity = normalized);
+    }
+  }
+
+  void _persistLensIntensity(double value) {
+    final normalized = value.clamp(0.0, 1.0).toDouble();
+    if (_lensIntensity != normalized) {
+      setState(() => _lensIntensity = normalized);
+    }
+    unawaited(_saveLensIntensity(normalized));
+  }
+
+  Future<void> _saveLensIntensity(double value) async {
+    try {
+      await _glassSettingsStore.saveLensIntensity(value);
+    } on Object {
+      // A failed visual preference write must not alter the current lens.
+    }
+  }
+
+  Future<String?> _pickBackground() async {
+    try {
+      final selection = await widget.coverPicker();
+      if (selection == null) {
+        return _backgroundPath;
+      }
+      final path = await _backgroundStore.save(
+        bytes: selection.bytes,
+        extension: selection.extension,
+      );
+      await _glassSettingsStore.saveBackgroundPath(path);
+      if (mounted) {
+        setState(() => _backgroundPath = path);
+      }
+      return path;
+    } on FormatException {
+      return _backgroundPath;
+    } on Object {
+      return _backgroundPath;
+    }
+  }
+
+  Future<void> _resetBackground() async {
+    final previousPath = _backgroundPath;
+    try {
+      await _glassSettingsStore.saveBackgroundPath(null);
+      if (previousPath != null) {
+        await _backgroundStore.delete(previousPath);
+      }
+      if (mounted) {
+        setState(() => _backgroundPath = null);
+      }
+    } on Object {
+      // The default photo remains usable even if an obsolete file cannot be
+      // cleaned up; do not make a visual preference disruptive.
+      if (mounted) {
+        setState(() => _backgroundPath = null);
+      }
+    }
+  }
+
+  void _changeMusicVisualizerEnabled(bool enabled) {
+    if (_musicVisualizerEnabled == enabled) {
+      return;
+    }
+    setState(() => _musicVisualizerEnabled = enabled);
+    unawaited(_saveMusicVisualizerEnabled(enabled));
+  }
+
+  Future<void> _saveMusicVisualizerEnabled(bool enabled) async {
+    try {
+      await _glassSettingsStore.saveMusicVisualizerEnabled(enabled);
+    } on Object {
+      // A failed preference write should never interrupt sound playback.
+    }
+  }
+
+  void _changeLensShaderEnabled(bool enabled) {
+    if (enabled) {
+      LiquidGlassScope.allowRuntimeShaderRetryForSession();
+    }
+    final needsCompatibilityWarning =
+        enabled && _lensShaderFallbackReason != null;
+    if (_lensShaderEnabled == enabled) {
+      if (needsCompatibilityWarning) {
+        _showLensCompatibilityWarning(force: true);
+      }
+      return;
+    }
+    setState(() => _lensShaderEnabled = enabled);
+    unawaited(_saveLensShaderEnabled(enabled));
+    if (needsCompatibilityWarning) {
+      _showLensCompatibilityWarning(force: true);
+    }
+  }
+
+  void _changeHighPerformanceGpuEnabled(bool enabled) {
+    if (_highPerformanceGpuEnabled == enabled) {
+      return;
+    }
+    setState(() {
+      _highPerformanceGpuEnabled = enabled;
+      _highPerformanceGpuRestartRequired =
+          enabled != _highPerformanceGpuEnabledAtLaunch;
+    });
+    unawaited(_saveHighPerformanceGpuEnabled(enabled));
+  }
+
+  LensShaderFallbackReason? get _lensShaderFallbackReason {
+    if (Platform.isWindows &&
+        (!_highPerformanceGpuEnabled || _highPerformanceGpuRestartRequired)) {
+      return null;
+    }
+    final backendSupported =
+        widget.lensShaderSupportedOverride ??
+        LiquidGlassScope.runtimeShaderReportedSupported;
+    if (!backendSupported) {
+      return LensShaderFallbackReason.backendUnsupported;
+    }
+    return LiquidGlassScope.runtimeShaderFailureReason;
+  }
+
+  void _handleLensRuntimeCapabilityChange() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {});
+      if (_lensShaderFallbackReason == null && _lensCompatibilityWarningShown) {
+        // A Canvas paint can establish support even on a Skia backend that
+        // rejects ImageFilter.shader. Remove only our obsolete warning.
+        _scaffoldMessengerKey.currentState?.hideCurrentMaterialBanner();
+        _lensCompatibilityWarningShown = false;
+      } else if (_lensShaderEnabled && _lensShaderFallbackReason != null) {
+        _showLensCompatibilityWarning(force: true);
+      }
+    });
+  }
+
+  void _showLensCompatibilityWarning({bool force = false}) {
+    if (!mounted || (!force && _lensCompatibilityWarningShown)) {
+      return;
+    }
+    final reason = _lensShaderFallbackReason;
+    if (reason == null) {
+      return;
+    }
+    _lensCompatibilityWarningShown = true;
+    final reasonText = LiquidGlassScope.fallbackReasonDescription(reason);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final messenger = _scaffoldMessengerKey.currentState;
+      if (messenger == null) {
+        return;
+      }
+      messenger
+        ..hideCurrentMaterialBanner()
+        ..showMaterialBanner(
+          MaterialBanner(
+            key: const ValueKey('lens-compatibility-warning'),
+            leading: const Icon(
+              Icons.warning_amber_rounded,
+              color: Color(0xFF7A4D00),
+            ),
+            backgroundColor: const Color(0xFFFFE8B2),
+            content: Text(
+              '$reasonText。只有在这类明确的能力失败下才会强制降级；你的“开启”偏好仍会保留，轻量透镜继续随滑块生效。',
+              style: const TextStyle(color: Color(0xFF4D3100)),
+            ),
+            actions: [
+              TextButton(
+                key: const ValueKey('dismiss-lens-compatibility-warning'),
+                onPressed: messenger.hideCurrentMaterialBanner,
+                child: const Text('知道了'),
+              ),
+            ],
+          ),
+        );
+    });
+  }
+
+  void _showLensMemoryWarning() {
+    if (_lensMemoryWarningShown) {
+      return;
+    }
+    _lensMemoryWarningShown = true;
+    void present(ScaffoldMessengerState messenger) {
+      messenger
+        ..hideCurrentMaterialBanner()
+        ..showMaterialBanner(
+          MaterialBanner(
+            key: const ValueKey('lens-memory-warning'),
+            leading: const Icon(Icons.memory_rounded, color: Color(0xFF7A1F1F)),
+            backgroundColor: const Color(0xFFFFDAD6),
+            content: const Text(
+              '检测到内存压力，但这不代表 GPU 不兼容，因此重型透镜仍保持开启。是否关闭由你决定。',
+              style: TextStyle(color: Color(0xFF5F1414)),
+            ),
+            actions: [
+              TextButton(
+                key: const ValueKey('continue-lens-after-memory-warning'),
+                onPressed: messenger.hideCurrentMaterialBanner,
+                child: const Text('继续使用'),
+              ),
+              TextButton(
+                key: const ValueKey('disable-lens-after-memory-warning'),
+                onPressed: () {
+                  messenger.hideCurrentMaterialBanner();
+                  if (!mounted) {
+                    return;
+                  }
+                  _changeLensShaderEnabled(false);
+                  if (Platform.isWindows) {
+                    _changeHighPerformanceGpuEnabled(false);
+                  }
+                },
+                child: Text(Platform.isWindows ? '关闭并在重启后降内存' : '关闭重型 GPU'),
+              ),
+            ],
+          ),
+        );
+    }
+
+    final messenger = _scaffoldMessengerKey.currentState;
+    if (messenger != null) {
+      present(messenger);
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final deferredMessenger = _scaffoldMessengerKey.currentState;
+      if (deferredMessenger != null) {
+        present(deferredMessenger);
+      }
+    });
+  }
+
+  Future<void> _saveLensShaderEnabled(bool enabled) async {
+    try {
+      await _glassSettingsStore.saveLensShaderEnabled(enabled);
+    } on Object {
+      // The low-cost fallback remains available if persistence fails.
+    }
+  }
+
+  Future<void> _saveHighPerformanceGpuEnabled(bool enabled) async {
+    try {
+      await _glassSettingsStore.saveHighPerformanceGpuEnabled(enabled);
+    } on Object {
+      // A renderer preference write failure keeps the current process intact.
+    }
+  }
+}

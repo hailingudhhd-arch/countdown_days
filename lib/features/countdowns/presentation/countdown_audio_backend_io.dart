@@ -1,0 +1,222 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:countdown_days/features/countdowns/presentation/countdown_audio_player.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:media_kit/media_kit.dart';
+
+Future<void> cleanupStaleCountdownAudioPreviews() async {
+  final directory = Directory(
+    '${Directory.systemTemp.path}${Platform.pathSeparator}countdown_days'
+    '${Platform.pathSeparator}preview',
+  );
+  try {
+    if (!await directory.exists()) {
+      return;
+    }
+    await for (final entity in directory.list(followLinks: false)) {
+      if (entity is File &&
+          entity.uri.pathSegments.last.startsWith('preview_')) {
+        try {
+          await entity.delete();
+        } on Object {
+          // Another process can still own an obsolete decoder handle.
+        }
+      }
+    }
+  } on Object {
+    // Temporary-file maintenance must never prevent app startup.
+  }
+}
+
+CountdownAudioPlayer createPlatformCountdownAudioPlayer() {
+  if (Platform.isAndroid) {
+    return AndroidFrameworkCountdownAudioPlayer();
+  }
+  MediaKit.ensureInitialized();
+  return MediaKitCountdownAudioPlayer();
+}
+
+/// Android preview player backed by the framework MediaPlayer.
+///
+/// This avoids loading libmpv into the Android UI process and makes a clean APK
+/// build independent of network-fetched native jars. Desktop platforms keep
+/// the existing media_kit backend unchanged.
+class AndroidFrameworkCountdownAudioPlayer implements CountdownAudioPlayer {
+  AndroidFrameworkCountdownAudioPlayer() {
+    _channel.setMethodCallHandler(_handleNativeEvent);
+  }
+
+  static const MethodChannel _channel = MethodChannel(
+    'countdown_days/android_audio',
+  );
+
+  final StreamController<void> _completedController =
+      StreamController<void>.broadcast();
+  final StreamController<Duration> _positionController =
+      StreamController<Duration>.broadcast();
+  final StreamController<Duration> _durationController =
+      StreamController<Duration>.broadcast();
+  bool _disposed = false;
+
+  @override
+  Stream<void> get completed => _completedController.stream;
+
+  @override
+  Stream<Duration> get position => _positionController.stream;
+
+  @override
+  Stream<Duration> get duration => _durationController.stream;
+
+  @override
+  Future<void> playFile(String path, {double volume = 0.8}) async {
+    if (_disposed) {
+      throw const AudioPlaybackException('Android 播放器已释放');
+    }
+    final file = File(path).absolute;
+    if (!await file.exists() || await file.length() == 0) {
+      throw const AudioPlaybackException('声音文件不存在或为空');
+    }
+    await _channel.invokeMethod<void>('play', <String, Object>{
+      'path': file.path,
+      'volume': volume.clamp(0.0, 1.0),
+    });
+  }
+
+  @override
+  Future<void> stop() async {
+    if (_disposed) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<void>('stop');
+    } on PlatformException catch (error) {
+      debugPrint('Android audio stop failed: $error');
+    }
+  }
+
+  Future<void> _handleNativeEvent(MethodCall call) async {
+    if (_disposed) {
+      return;
+    }
+    switch (call.method) {
+      case 'onStarted':
+        final arguments = _arguments(call);
+        _durationController.add(
+          Duration(milliseconds: _milliseconds(arguments['durationMillis'])),
+        );
+      case 'onPosition':
+        final arguments = _arguments(call);
+        _positionController.add(
+          Duration(milliseconds: _milliseconds(arguments['positionMillis'])),
+        );
+        _durationController.add(
+          Duration(milliseconds: _milliseconds(arguments['durationMillis'])),
+        );
+      case 'onCompleted':
+        _completedController.add(null);
+      case 'onPlaybackError':
+        debugPrint('Android audio playback failed: ${call.arguments}');
+        _completedController.add(null);
+    }
+  }
+
+  static Map<Object?, Object?> _arguments(MethodCall call) {
+    return call.arguments as Map<Object?, Object?>? ?? const {};
+  }
+
+  static int _milliseconds(Object? value) => (value as num?)?.toInt() ?? 0;
+
+  @override
+  Future<void> dispose() async {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    try {
+      await _channel.invokeMethod<void>('dispose');
+    } on PlatformException {
+      // Activity teardown may remove the native handler first.
+    }
+    _channel.setMethodCallHandler(null);
+    await _completedController.close();
+    await _positionController.close();
+    await _durationController.close();
+  }
+}
+
+class MediaKitCountdownAudioPlayer implements CountdownAudioPlayer {
+  MediaKitCountdownAudioPlayer({Player? player})
+    : _player =
+          player ??
+          Player(
+            configuration: const PlayerConfiguration(
+              bufferSize: 2 * 1024 * 1024,
+              // Audio-only: do not create a video HWND or a second swap chain
+              // that could cover the parent window's DWM backdrop.
+              vo: 'null',
+              title: '倒数日声音预览',
+            ),
+          );
+
+  final Player _player;
+
+  @override
+  Stream<void> get completed =>
+      _player.stream.completed.where((isCompleted) => isCompleted).map((_) {});
+
+  @override
+  Stream<Duration> get position => _player.stream.position;
+
+  @override
+  Stream<Duration> get duration => _player.stream.duration;
+
+  @override
+  Future<void> playFile(String path, {double volume = 0.8}) async {
+    final file = File(path).absolute;
+    if (!await file.exists() || await file.length() == 0) {
+      throw const AudioPlaybackException('声音文件不存在或为空');
+    }
+
+    await _player.stop();
+    await _player.setVolume(volume.clamp(0.0, 1.0) * 100);
+
+    final prepared = Completer<void>();
+    final playingSubscription = _player.stream.playing.listen((isPlaying) {
+      if (isPlaying && !prepared.isCompleted) {
+        prepared.complete();
+      }
+    });
+    final errorSubscription = _player.stream.error.listen((message) {
+      if (!prepared.isCompleted) {
+        prepared.completeError(AudioPlaybackException(message));
+      }
+    });
+
+    try {
+      await _player.open(Media(Uri.file(file.path).toString()), play: true);
+      await _player.play();
+      await Future.any<void>(<Future<void>>[
+        prepared.future,
+        Future<void>.delayed(const Duration(milliseconds: 350)),
+      ]);
+    } finally {
+      await playingSubscription.cancel();
+      await errorSubscription.cancel();
+    }
+  }
+
+  @override
+  Future<void> stop() async {
+    try {
+      await _player.pause();
+    } on Object {
+      // There may be no media loaded yet.
+    }
+    await _player.stop();
+  }
+
+  @override
+  Future<void> dispose() => _player.dispose();
+}

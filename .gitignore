@@ -1,0 +1,48 @@
+# Dart / Flutter
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+
+# Local Flutter SDKs and transient work
+.fvm/flutter_sdk
+work/
+outputs/
+
+# Android
+android/.gradle/
+android/captures/
+android/local.properties
+android/**/GeneratedPluginRegistrant.java
+*.jks
+*.keystore
+
+# Apple
+ios/Flutter/.last_build_id
+ios/Pods/
+ios/.symlinks/
+macos/Pods/
+macos/.symlinks/
+**/Flutter/ephemeral/
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.swp
+
+# Secrets and local overrides
+.env
+.env.*
+!.env.example
+*.p12
+*.mobileprovision
+key.properties
+
+# Bundled audio (not redistributed in this repository)
+assets/audio/library/*.ogg

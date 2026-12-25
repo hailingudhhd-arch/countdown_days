@@ -1,0 +1,108 @@
+import 'dart:io';
+
+import 'package:countdown_days/app/glass_settings.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('saves, reloads, and clamps liquid glass transparency', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'countdown-glass-settings-',
+    );
+    addTearDown(() async {
+      if (await temporaryDirectory.exists()) {
+        await temporaryDirectory.delete(recursive: true);
+      }
+    });
+    final store = JsonFileGlassSettingsStore(
+      directoryProvider: () async => temporaryDirectory,
+    );
+
+    expect(await store.loadTransparency(), isNull);
+    expect(await store.loadLensShaderEnabled(), isTrue);
+    expect(await store.loadHighPerformanceGpuEnabled(), isFalse);
+    expect(await store.loadLensIntensity(), 1);
+
+    await store.saveTransparency(0.4375);
+    expect(await store.loadTransparency(), closeTo(0.4375, 0.0001));
+
+    await store.saveTransparency(2);
+    expect(await store.loadTransparency(), 1);
+
+    await store.saveTransparency(-1);
+    expect(await store.loadTransparency(), 0);
+
+    await store.saveBackgroundPath(r'C:\photos\lake.png');
+    await store.saveMusicVisualizerEnabled(false);
+    await store.saveLensShaderEnabled(false);
+    await store.saveHighPerformanceGpuEnabled(true);
+    await store.saveLensIntensity(0.42);
+    expect(await store.loadBackgroundPath(), r'C:\photos\lake.png');
+    expect(await store.loadMusicVisualizerEnabled(), isFalse);
+    expect(await store.loadLensShaderEnabled(), isFalse);
+    expect(await store.loadHighPerformanceGpuEnabled(), isTrue);
+    expect(await store.loadLensIntensity(), closeTo(0.42, 0.0001));
+    // Saving one preference must retain the other settings in the same
+    // small preferences document.
+    expect(await store.loadTransparency(), 0);
+
+    await store.saveBackgroundPath(null);
+    expect(await store.loadBackgroundPath(), isNull);
+    expect(await store.loadLensShaderEnabled(), isFalse);
+    expect(await store.loadHighPerformanceGpuEnabled(), isTrue);
+    expect(await store.loadLensIntensity(), closeTo(0.42, 0.0001));
+  });
+
+  test(
+    'memory settings default lens shader on and persist overrides',
+    () async {
+      final store = MemoryGlassSettingsStore();
+
+      expect(await store.loadLensShaderEnabled(), isTrue);
+      expect(await store.loadHighPerformanceGpuEnabled(), isFalse);
+      expect(await store.loadLensIntensity(), 1);
+
+      await store.saveLensShaderEnabled(false);
+      await store.saveHighPerformanceGpuEnabled(true);
+      await store.saveLensIntensity(0.28);
+      expect(await store.loadLensShaderEnabled(), isFalse);
+      expect(await store.loadHighPerformanceGpuEnabled(), isTrue);
+      expect(await store.loadLensIntensity(), closeTo(0.28, 0.0001));
+
+      final initiallyDisabled = MemoryGlassSettingsStore(
+        initialLensShaderEnabled: false,
+        initialHighPerformanceGpuEnabled: true,
+      );
+      expect(await initiallyDisabled.loadLensShaderEnabled(), isFalse);
+      expect(await initiallyDisabled.loadHighPerformanceGpuEnabled(), isTrue);
+      await initiallyDisabled.saveLensIntensity(2);
+      expect(await initiallyDisabled.loadLensIntensity(), 1);
+    },
+  );
+
+  test('legacy settings without a renderer choice migrate to low-memory default', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'countdown-glass-legacy-settings-',
+    );
+    addTearDown(() async {
+      if (await temporaryDirectory.exists()) {
+        await temporaryDirectory.delete(recursive: true);
+      }
+    });
+    final settingsDirectory = Directory(
+      '${temporaryDirectory.path}${Platform.pathSeparator}countdown_days',
+    );
+    await settingsDirectory.create(recursive: true);
+    await File(
+      '${settingsDirectory.path}${Platform.pathSeparator}glass-settings.v1.json',
+    ).writeAsString('{"schemaVersion":2,"lensShaderEnabled":true}');
+
+    final store = JsonFileGlassSettingsStore(
+      directoryProvider: () async => temporaryDirectory,
+    );
+    expect(await store.loadHighPerformanceGpuEnabled(), isFalse);
+
+    // An explicit opt-out remains authoritative across subsequent loads.
+    await store.saveHighPerformanceGpuEnabled(false);
+    expect(await store.loadHighPerformanceGpuEnabled(), isFalse);
+  });
+}

@@ -1,0 +1,2104 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:countdown_days/app/glass_motion.dart';
+import 'package:countdown_days/app/jelly_button.dart';
+import 'package:countdown_days/app/launch_at_startup_service.dart';
+import 'package:countdown_days/app/liquid_glass.dart';
+import 'package:countdown_days/app/liquid_glass_controls.dart';
+import 'package:countdown_days/app/memory_safe_image.dart';
+import 'package:countdown_days/app/platform_file_image.dart';
+import 'package:countdown_days/features/countdowns/application/countdown_controller.dart';
+import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
+import 'package:countdown_days/features/countdowns/presentation/countdown_audio_player.dart';
+import 'package:countdown_days/features/countdowns/presentation/countdown_editor_screen.dart';
+import 'package:countdown_days/features/countdowns/presentation/music_waveform.dart';
+import 'package:countdown_days/features/pet/application/pet_controller.dart';
+import 'package:countdown_days/features/pet/presentation/pet_companion_sheet.dart';
+import 'package:countdown_days/features/pet/presentation/pet_desktop_overlay.dart';
+import 'package:countdown_days/platform/platform_io.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+class CountdownHomeScreen extends StatefulWidget {
+  const CountdownHomeScreen({
+    required this.controller,
+    required this.glassTransparency,
+    required this.onGlassTransparencyChanged,
+    required this.onGlassTransparencyChangeStart,
+    required this.onGlassTransparencyChangeEnd,
+    required this.backgroundPath,
+    required this.onPickBackground,
+    required this.onResetBackground,
+    required this.musicVisualizerEnabled,
+    required this.onMusicVisualizerChanged,
+    required this.lensShaderEnabled,
+    required this.onLensShaderEnabledChanged,
+    required this.highPerformanceGpuEnabled,
+    this.actualHighPerformanceGpuEnabled,
+    required this.highPerformanceGpuRestartRequired,
+    required this.onHighPerformanceGpuEnabledChanged,
+    required this.lensIntensity,
+    required this.onLensIntensityChanged,
+    required this.onLensIntensityChangeStart,
+    required this.onLensIntensityChangeEnd,
+    required this.onLensShaderMemoryPressure,
+    required this.launchAtStartupService,
+    required this.petController,
+    required this.audioSession,
+    this.coverPicker = pickCountdownCover,
+    this.soundPicker = pickCountdownSound,
+    this.audioPlayerFactory = createCountdownAudioPlayer,
+    super.key,
+  });
+
+  final CountdownController controller;
+  final double glassTransparency;
+  final ValueChanged<double> onGlassTransparencyChanged;
+  final VoidCallback onGlassTransparencyChangeStart;
+  final ValueChanged<double> onGlassTransparencyChangeEnd;
+  final String? backgroundPath;
+  final Future<String?> Function() onPickBackground;
+  final Future<void> Function() onResetBackground;
+  final bool musicVisualizerEnabled;
+  final ValueChanged<bool> onMusicVisualizerChanged;
+  final bool lensShaderEnabled;
+  final ValueChanged<bool> onLensShaderEnabledChanged;
+  final bool highPerformanceGpuEnabled;
+  final bool? actualHighPerformanceGpuEnabled;
+  final bool highPerformanceGpuRestartRequired;
+  final ValueChanged<bool> onHighPerformanceGpuEnabledChanged;
+  final double lensIntensity;
+  final ValueChanged<double> onLensIntensityChanged;
+  final VoidCallback onLensIntensityChangeStart;
+  final ValueChanged<double> onLensIntensityChangeEnd;
+  final VoidCallback onLensShaderMemoryPressure;
+  final LaunchAtStartupService launchAtStartupService;
+  final PetController petController;
+  final GlobalCountdownAudioSession audioSession;
+  final CountdownCoverPicker coverPicker;
+  final CountdownSoundPicker soundPicker;
+  final CountdownAudioPlayerFactory audioPlayerFactory;
+
+  @override
+  State<CountdownHomeScreen> createState() => _CountdownHomeScreenState();
+}
+
+class _CountdownHomeScreenState extends State<CountdownHomeScreen>
+    with WidgetsBindingObserver {
+  static const _estimatedCountdownCardExtent = 264.0;
+
+  final _listScrollController = ScrollController();
+  Timer? _refreshTimer;
+  late ValueNotifier<DateTime> _nowTicker;
+  late DateTime _lastStructuralMinute;
+  late DateTime _lastCompletionCheckAt;
+  final Set<String> _playedCompletionOccurrences = <String>{};
+  int _heroLensIndex = 0;
+  bool _glassSettingsOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _listScrollController.addListener(_trackHeroLens);
+    _nowTicker = ValueNotifier<DateTime>(widget.controller.now);
+    _lastStructuralMinute = _minuteOf(_nowTicker.value);
+    _lastCompletionCheckAt = _nowTicker.value;
+    widget.controller.addListener(_scheduleRefresh);
+    widget.audioSession.addListener(_onAudioSessionChanged);
+    _scheduleRefresh();
+  }
+
+  @override
+  void didUpdateWidget(CountdownHomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_scheduleRefresh);
+      widget.controller.addListener(_scheduleRefresh);
+      _nowTicker.value = widget.controller.now;
+      _lastStructuralMinute = _minuteOf(_nowTicker.value);
+      _lastCompletionCheckAt = _nowTicker.value;
+      _scheduleRefresh();
+    }
+    if (oldWidget.audioSession != widget.audioSession) {
+      oldWidget.audioSession.removeListener(_onAudioSessionChanged);
+      widget.audioSession.addListener(_onAudioSessionChanged);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkForCountdownCompletionSounds(widget.controller.now);
+      widget.controller.refreshTime();
+      _scheduleRefresh();
+    } else if (Platform.isAndroid &&
+        (state == AppLifecycleState.inactive ||
+            state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.paused)) {
+      // Android's native AlarmManager owns deadline delivery while the app is
+      // backgrounded. Stop the one-second UI ticker until the next resume.
+      _refreshTimer?.cancel();
+    } else if (state == AppLifecycleState.detached) {
+      // Keep the lightweight timer alive for hidden/inactive desktop windows:
+      // the tray process must still cross the target boundary and play the
+      // selected completion sound. Flutter may suspend mobile frames itself;
+      // on resume the real clock is checked again above.
+      _refreshTimer?.cancel();
+    }
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    releaseCachedImagesUnderMemoryPressure();
+    widget.onLensShaderMemoryPressure();
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    _listScrollController
+      ..removeListener(_trackHeroLens)
+      ..dispose();
+    widget.controller.removeListener(_scheduleRefresh);
+    widget.audioSession.removeListener(_onAudioSessionChanged);
+    WidgetsBinding.instance.removeObserver(this);
+    _nowTicker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('倒数日'),
+        centerTitle: false,
+        actions: [
+          Row(
+            key: const ValueKey('top-glass-control-group'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              JellyButton(
+                child: LiquidGlassCapsule(
+                  child: IconButton(
+                    key: const ValueKey('pet-companion'),
+                    tooltip: '电子宠物',
+                    onPressed: _showPetCompanion,
+                    icon: const Icon(Icons.pets_rounded),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 7),
+              JellyButton(
+                child: LiquidGlassCapsule(
+                  child: IconButton(
+                    key: const ValueKey('liquid-glass-settings'),
+                    tooltip: '液态玻璃设置',
+                    onPressed: _showGlassSettings,
+                    icon: const Icon(Icons.blur_on_rounded),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: SafeArea(
+        child: AnimatedBuilder(
+          animation: widget.controller,
+          builder: (context, _) {
+            if (widget.controller.isLoading) {
+              return const Center(child: CircularProgressIndicator());
+            }
+
+            final events = widget.controller.events;
+            _queueCompletedCountdownRewards(events);
+            return Column(
+              children: [
+                if (widget.controller.errorMessage case final message?)
+                  _ErrorNotice(
+                    message: message,
+                    onDismiss: widget.controller.hasReadError
+                        ? null
+                        : widget.controller.clearError,
+                    onRetry: widget.controller.hasReadError
+                        ? widget.controller.retryLoad
+                        : null,
+                  ),
+                Expanded(
+                  child: events.isEmpty
+                      ? _EmptyState(
+                          onCreate: widget.controller.canMutate
+                              ? _create
+                              : null,
+                        )
+                      : ListView.separated(
+                          key: const ValueKey('countdown-list'),
+                          controller: _listScrollController,
+                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 104),
+                          itemBuilder: (context, index) {
+                            final event = events[index];
+                            return MouseRegion(
+                              key: ValueKey('countdown-hover-${event.id}'),
+                              // 只在进入另一张卡片时切换预算，移动鼠标不重建列表。
+                              onEnter: (_) {
+                                if (_heroLensIndex != index) {
+                                  setState(() => _heroLensIndex = index);
+                                }
+                              },
+                              child: CountdownCard(
+                                event: event,
+                                now: widget.controller.now,
+                                nowListenable: _nowTicker,
+                                // Exactly one visible card owns the runtime
+                                // lens. As the user scrolls, the budget follows
+                                // the leading card instead of disappearing on
+                                // every card after index zero.
+                                enableLensShader:
+                                    !_glassSettingsOpen &&
+                                    !widget.audioSession.isPlaying &&
+                                    index == _heroLensIndex,
+                                onDelete: () => _confirmDelete(event),
+                                onEdit: () => _edit(event),
+                                onTogglePinned: () => _togglePinned(event),
+                                onPlaySound: event.soundPath == null
+                                    ? null
+                                    : () => _playSound(event),
+                                isSoundPlaying: widget.audioSession
+                                    .isPlayingFor(event.id),
+                                audioProgress: widget.audioSession.progress,
+                                showMusicVisualizer:
+                                    widget.musicVisualizerEnabled,
+                              ),
+                            );
+                          },
+                          itemCount: events.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 12),
+                        ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+      floatingActionButton: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (widget.musicVisualizerEnabled && widget.audioSession.isPlaying)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _buildGlobalMusicWaveform(context),
+            ),
+          AnimatedBuilder(
+            animation: widget.controller,
+            builder: (context, _) => JellyButton(
+              child: LiquidGlassSurface(
+                borderRadius: BorderRadius.circular(28),
+                tintColor: Theme.of(context).colorScheme.primary,
+                elevation: 0.8,
+                child: FloatingActionButton.extended(
+                  key: const ValueKey('create-countdown'),
+                  onPressed: widget.controller.canMutate ? _create : null,
+                  icon: const Icon(Icons.add),
+                  label: const Text('新建倒数日'),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGlobalMusicWaveform(BuildContext context) {
+    final theme = Theme.of(context);
+    final width = math.min(320.0, MediaQuery.sizeOf(context).width - 40);
+    return Semantics(
+      label: '正在播放声音效果，音乐律动条',
+      child: SizedBox(
+        key: const ValueKey('home-global-music-waveform'),
+        width: width,
+        child: LiquidGlassSurface(
+          borderRadius: BorderRadius.circular(24),
+          enableLensShader: true,
+          enableSharedLens: true,
+          // The waveform floats over the countdown list, so it owns a nested
+          // backdrop group instead of sharing the list's non-overlapping key.
+          isolateBackdropGroup: true,
+          interactive: false,
+          elevation: 0.72,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 6, 8),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.graphic_eq_rounded,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: MusicWaveform(
+                    key: const ValueKey('home-global-music-waveform-bars'),
+                    seed: (widget.audioSession.currentPath ?? '').hashCode,
+                    color: theme.colorScheme.primary,
+                    isPlaying: true,
+                    progress: widget.audioSession.progress,
+                    height: 30,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                JellyButton(
+                  child: LiquidGlassCapsule(
+                    radius: 18,
+                    child: IconButton(
+                      key: const ValueKey('home-global-music-stop'),
+                      tooltip: '停止声音效果',
+                      onPressed: () => unawaited(widget.audioSession.stop()),
+                      icon: const Icon(Icons.stop_rounded),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showGlassSettings() async {
+    if (_glassSettingsOpen) {
+      return;
+    }
+    // Transfer the single real-lens budget from the list to the large settings
+    // sheet. This is the closest counterpart to the reference's notification
+    // glass while keeping only one off-screen shader layer alive.
+    setState(() => _glassSettingsOpen = true);
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        isDismissible: true,
+        enableDrag: true,
+        barrierColor: Colors.black.withValues(alpha: 0.18),
+        backgroundColor: Colors.transparent,
+        builder: (sheetContext) => Padding(
+          padding: const EdgeInsets.all(12),
+          child: LiquidGlassSurface(
+            borderRadius: BorderRadius.circular(30),
+            enableLensShader: true,
+            enableSharedLens: true,
+            isolateBackdropGroup: true,
+            interactive: false,
+            elevation: 1.15,
+            child: Material(
+              color: Colors.transparent,
+              child: _GlassSettingsSheet(
+                key: const ValueKey('glass-settings-sheet'),
+                initialTransparency: widget.glassTransparency,
+                onChanged: widget.onGlassTransparencyChanged,
+                onChangeStart: widget.onGlassTransparencyChangeStart,
+                onChangeEnd: widget.onGlassTransparencyChangeEnd,
+                backgroundPath: widget.backgroundPath,
+                onPickBackground: widget.onPickBackground,
+                onResetBackground: widget.onResetBackground,
+                musicVisualizerEnabled: widget.musicVisualizerEnabled,
+                onMusicVisualizerChanged: widget.onMusicVisualizerChanged,
+                lensShaderEnabled: widget.lensShaderEnabled,
+                onLensShaderEnabledChanged: widget.onLensShaderEnabledChanged,
+                highPerformanceGpuEnabled: widget.highPerformanceGpuEnabled,
+                actualHighPerformanceGpuEnabled:
+                    widget.actualHighPerformanceGpuEnabled,
+                highPerformanceGpuRestartRequired:
+                    widget.highPerformanceGpuRestartRequired,
+                onHighPerformanceGpuEnabledChanged:
+                    widget.onHighPerformanceGpuEnabledChanged,
+                initialLensIntensity: widget.lensIntensity,
+                onLensIntensityChanged: widget.onLensIntensityChanged,
+                onLensIntensityChangeStart: widget.onLensIntensityChangeStart,
+                onLensIntensityChangeEnd: widget.onLensIntensityChangeEnd,
+                launchAtStartupService: widget.launchAtStartupService,
+                onClose: () => Navigator.of(sheetContext).maybePop(),
+              ),
+            ),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _glassSettingsOpen = false);
+      }
+    }
+  }
+
+  void _trackHeroLens() {
+    if (!_listScrollController.hasClients || !mounted) {
+      return;
+    }
+    final events = widget.controller.events;
+    if (events.isEmpty) {
+      return;
+    }
+    final nextIndex =
+        (_listScrollController.offset / _estimatedCountdownCardExtent)
+            .floor()
+            .clamp(0, events.length - 1)
+            .toInt();
+    if (nextIndex != _heroLensIndex) {
+      setState(() => _heroLensIndex = nextIndex);
+    }
+  }
+
+  Future<void> _showPetCompanion() async {
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+      await showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: '关闭电子宠物',
+        barrierColor: Colors.transparent,
+        transitionDuration: const Duration(milliseconds: 180),
+        pageBuilder: (context, _, _) => PetDesktopOverlay(
+          controller: widget.petController,
+          onClose: () => Navigator.of(context).maybePop(),
+        ),
+        transitionBuilder: (context, animation, _, child) => FadeTransition(
+          opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+          child: child,
+        ),
+      );
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      barrierColor: Colors.black.withValues(alpha: 0.18),
+      backgroundColor: Colors.transparent,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.all(12),
+        child: LiquidGlassSurface(
+          borderRadius: BorderRadius.circular(30),
+          child: PetCompanionSheet(controller: widget.petController),
+        ),
+      ),
+    );
+  }
+
+  void _scheduleRefresh() {
+    _refreshTimer?.cancel();
+    if (!mounted || widget.controller.isLoading) {
+      return;
+    }
+    final current = widget.controller.now;
+    if (_nowTicker.value != current) {
+      _nowTicker.value = current;
+    }
+    final needsSecondUpdates = widget.controller.events.any(
+      (event) => !event.allDay,
+    );
+    _refreshTimer = Timer(
+      needsSecondUpdates
+          ? const Duration(seconds: 1)
+          : const Duration(minutes: 1),
+      _refreshDisplayedTime,
+    );
+  }
+
+  void _refreshDisplayedTime() {
+    if (!mounted) {
+      return;
+    }
+    final current = widget.controller.now;
+    _checkForCountdownCompletionSounds(current);
+    final minute = _minuteOf(current);
+    if (minute != _lastStructuralMinute) {
+      _lastStructuralMinute = minute;
+      widget.controller.refreshTime();
+      return;
+    }
+    _scheduleRefresh();
+  }
+
+  DateTime _minuteOf(DateTime value) {
+    return DateTime(
+      value.year,
+      value.month,
+      value.day,
+      value.hour,
+      value.minute,
+    );
+  }
+
+  /// Plays an event's chosen sound once when its current occurrence is
+  /// crossed. The marker is in-memory on purpose: opening the app after an
+  /// old event has elapsed must not replay stale alerts, while a running
+  /// desktop/tray session still catches every live countdown completion.
+  void _checkForCountdownCompletionSounds(DateTime now) {
+    final previous = _lastCompletionCheckAt;
+    _lastCompletionCheckAt = now;
+    if (now.isBefore(previous)) {
+      // A manual system-clock rollback starts a new observation window rather
+      // than making an already-fired occurrence play a second time.
+      return;
+    }
+
+    for (final event in widget.controller.events) {
+      final path = event.soundPath;
+      if (path == null) {
+        continue;
+      }
+      final boundary = _completionBoundaryFor(event, previous);
+      if (!boundary.isAfter(previous) || boundary.isAfter(now)) {
+        continue;
+      }
+      final occurrenceId = '${event.id}@${boundary.toIso8601String()}';
+      if (!_playedCompletionOccurrences.add(occurrenceId)) {
+        continue;
+      }
+      unawaited(_playCompletionSound(event, path));
+    }
+  }
+
+  DateTime _completionBoundaryFor(CountdownEvent event, DateTime reference) {
+    final occurrence = event.effectiveTargetAt(reference);
+    if (!event.allDay) {
+      return occurrence;
+    }
+    return occurrence.isUtc
+        ? DateTime.utc(occurrence.year, occurrence.month, occurrence.day)
+        : DateTime(occurrence.year, occurrence.month, occurrence.day);
+  }
+
+  Future<void> _playCompletionSound(CountdownEvent event, String path) async {
+    try {
+      // Completion is not a toggle. Using play avoids an arriving countdown
+      // accidentally stopping its own sound if the user tapped the card just
+      // before the timer crossed zero.
+      await widget.audioSession.play(sourceId: event.id, path: path);
+    } on Object catch (error) {
+      debugPrint('Countdown completion sound failed for ${event.id}: $error');
+      // Automatic effects should never interrupt countdown rendering, but a
+      // visible diagnostic is useful when a user moved or deleted the file.
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('到期声音播放失败，请重新导入声音文件')));
+      }
+    }
+  }
+
+  Future<void> _create() async {
+    final result = await Navigator.of(context).push<CountdownEditorResult>(
+      MaterialPageRoute<CountdownEditorResult>(
+        builder: (_) => CountdownEditorScreen(
+          initialDate: widget.controller.now,
+          coverPicker: widget.coverPicker,
+          soundPicker: widget.soundPicker,
+          audioPlayerFactory: widget.audioPlayerFactory,
+          audioSession: widget.audioSession,
+          musicVisualizerEnabled: widget.musicVisualizerEnabled,
+        ),
+      ),
+    );
+    if (result == null || !mounted) {
+      return;
+    }
+
+    await _runMutation(() async {
+      await widget.controller.add(
+        title: result.title,
+        targetAt: result.targetAt,
+        allDay: result.allDay,
+        repeatRule: result.repeatRule,
+        emoji: result.emoji,
+        colorValue: result.colorValue,
+        coverBytes: result.coverBytes,
+        coverExtension: result.coverExtension,
+        soundBytes: result.soundBytes,
+        soundExtension: result.soundExtension,
+        soundName: result.soundName,
+      );
+      await widget.petController.rewardForCountdownCreated();
+    }, successMessage: '倒数日已创建');
+  }
+
+  void _queueCompletedCountdownRewards(List<CountdownEvent> events) {
+    for (final event in events) {
+      if (event.statusAt(widget.controller.now).isPast) {
+        unawaited(widget.petController.rewardForCountdownCompletion(event.id));
+      }
+    }
+  }
+
+  Future<void> _edit(CountdownEvent event) async {
+    final result = await Navigator.of(context).push<CountdownEditorResult>(
+      MaterialPageRoute<CountdownEditorResult>(
+        builder: (_) => CountdownEditorScreen(
+          event: event,
+          initialDate: widget.controller.now,
+          coverPicker: widget.coverPicker,
+          soundPicker: widget.soundPicker,
+          audioPlayerFactory: widget.audioPlayerFactory,
+          audioSession: widget.audioSession,
+          musicVisualizerEnabled: widget.musicVisualizerEnabled,
+        ),
+      ),
+    );
+    if (result == null || !mounted) {
+      return;
+    }
+
+    await _runMutation(
+      () => widget.controller.update(
+        event.copyWith(
+          title: result.title,
+          targetAt: result.targetAt,
+          allDay: result.allDay,
+          repeatRule: result.repeatRule,
+          emoji: result.emoji,
+          colorValue: result.colorValue,
+        ),
+        coverBytes: result.coverBytes,
+        coverExtension: result.coverExtension,
+        removeCover: result.removeCover,
+        soundBytes: result.soundBytes,
+        soundExtension: result.soundExtension,
+        soundName: result.soundName,
+        removeSound: result.removeSound,
+      ),
+      successMessage: '倒数日已更新',
+    );
+  }
+
+  Future<void> _confirmDelete(CountdownEvent event) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.16),
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        child: LiquidGlassSurface(
+          borderRadius: BorderRadius.circular(28),
+          child: Padding(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '删除倒数日？',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 12),
+                Text('“${event.title}”删除后无法在 App 内撤销。'),
+                const SizedBox(height: 20),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    JellyButton(
+                      child: LiquidGlassCapsule(
+                        child: TextButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: const Text('取消'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    JellyButton(
+                      glowColor: Theme.of(context).colorScheme.error,
+                      child: LiquidGlassCapsule(
+                        tintColor: Theme.of(context).colorScheme.error,
+                        child: FilledButton(
+                          onPressed: () => Navigator.pop(context, true),
+                          child: const Text('删除'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    await _runMutation(
+      () => widget.controller.delete(event.id),
+      successMessage: '倒数日已删除',
+    );
+  }
+
+  Future<void> _togglePinned(CountdownEvent event) async {
+    await _runMutation(
+      () => widget.controller.togglePinned(event.id),
+      successMessage: event.isPinned ? '已取消置顶' : '已置顶',
+    );
+  }
+
+  Future<void> _playSound(CountdownEvent event) async {
+    final path = event.soundPath;
+    if (path == null) {
+      return;
+    }
+    try {
+      await widget.audioSession.toggle(sourceId: event.id, path: path);
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('声音文件无法播放')));
+      }
+    }
+  }
+
+  void _onAudioSessionChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _runMutation(
+    Future<void> Function() mutation, {
+    required String successMessage,
+  }) async {
+    try {
+      await mutation();
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(successMessage)));
+      }
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('操作失败，请重试')));
+      }
+    }
+  }
+}
+
+class CountdownCard extends StatelessWidget {
+  const CountdownCard({
+    required this.event,
+    required this.now,
+    required this.nowListenable,
+    this.enableLensShader = true,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onTogglePinned,
+    required this.onPlaySound,
+    required this.isSoundPlaying,
+    this.audioProgress = 0,
+    required this.showMusicVisualizer,
+    super.key,
+  });
+
+  final CountdownEvent event;
+  final DateTime now;
+  final ValueListenable<DateTime> nowListenable;
+  final bool enableLensShader;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  final VoidCallback onTogglePinned;
+  final VoidCallback? onPlaySound;
+  final bool isSoundPlaying;
+  final double audioProgress;
+  final bool showMusicVisualizer;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = Color(event.colorValue);
+    final status = event.statusAt(now);
+    final hasCover = event.coverImagePath != null;
+    final glassOpacity = LiquidGlassScope.opacityOf(context);
+    final lensMix = LiquidGlassScope.lensMixOf(context);
+    final heroLensActive =
+        enableLensShader && LiquidGlassScope.shouldRunLensShaderOf(context);
+    final coverGlassColor = Color.lerp(theme.colorScheme.surface, color, 0.14)!;
+    // Cover artwork is an opaque image, so the global glass layer behind the
+    // page cannot affect it. Once the glass is sufficiently solid, switch the
+    // cover text to the normal surface foreground for readable contrast.
+    final solidCoverGlass = hasCover && glassOpacity >= 0.84;
+    final foreground = hasCover && !solidCoverGlass
+        ? Colors.white
+        : theme.colorScheme.onSurface;
+    final mutedForeground = hasCover
+        ? (solidCoverGlass
+              ? theme.colorScheme.onSurfaceVariant
+              : Colors.white.withValues(alpha: 0.82))
+        : theme.colorScheme.onSurfaceVariant;
+    final accent = hasCover && !solidCoverGlass ? Colors.white : color;
+    final coverTintOpacity = (0.018 + (0.982 * math.pow(glassOpacity, 4)))
+        .clamp(0.018, 1.0)
+        .toDouble();
+    // A covered hero card needs a small material body too; otherwise an
+    // opaque photo hides the convex image lens beneath a plastic-looking
+    // colour wash. This remains below 10% at the clear endpoint.
+    final heroCoverTintOpacity = heroLensActive
+        ? math.max(coverTintOpacity, 0.055 + (0.04 * lensMix)).toDouble()
+        : coverTintOpacity;
+    return LiquidGlassSurface(
+      key: ValueKey('countdown-liquid-glass-${event.id}'),
+      borderRadius: BorderRadius.circular(28),
+      enableBlur: !hasCover,
+      enableLensShader: enableLensShader && !hasCover,
+      // Keep one expensive viewport-backed lens in the scrolling list. Other
+      // cards retain the paint-only Fresnel layer without duplicating the
+      // full background projection.
+      enableSharedLens: enableLensShader && !hasCover,
+      enableHoverLens: enableLensShader,
+      interactive: true,
+      elevation: 0.9,
+      child: Stack(
+        key: ValueKey('countdown-${event.id}'),
+        children: [
+          if (!hasCover)
+            Positioned.fill(
+              child: _DefaultCoverBackdrop(
+                key: ValueKey('countdown-default-cover-${event.id}'),
+                color: color,
+                opacity: math.pow(glassOpacity, 0.55).toDouble(),
+              ),
+            ),
+          if (event.coverImagePath case final path?)
+            Positioned.fill(
+              child: _CustomCoverGlassImage(
+                path: path,
+                fallbackColor: color,
+                enableLensShader: enableLensShader,
+              ),
+            ),
+          if (hasCover)
+            const Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: <Color>[Color(0x08000000), Color(0x48000000)],
+                  ),
+                ),
+              ),
+            ),
+          Positioned.fill(
+            child: ColoredBox(
+              key: ValueKey(
+                hasCover
+                    ? 'countdown-cover-glass-${event.id}'
+                    : 'countdown-default-glass-${event.id}',
+              ),
+              color: coverGlassColor.withValues(
+                alpha: hasCover
+                    ? heroCoverTintOpacity
+                    : coverTintOpacity * 0.16,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
+            child: DefaultTextStyle.merge(
+              style: TextStyle(color: foreground),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  JellyButton(
+                    child: LiquidGlassCapsule(
+                      radius: 24,
+                      elevation: 0.18,
+                      tintColor: hasCover ? Colors.black : color,
+                      child: InkWell(
+                        onTap: onEdit,
+                        borderRadius: BorderRadius.circular(24),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            children: [
+                              SizedBox.square(
+                                dimension: 36,
+                                child: Center(
+                                  child: Text(
+                                    event.emoji,
+                                    style: theme.textTheme.titleLarge,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  event.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    color: foreground,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 20,
+                                color: mutedForeground,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Wrap(
+                      spacing: 7,
+                      runSpacing: 7,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (event.isPinned)
+                          LiquidGlassCapsule(
+                            elevation: 0.12,
+                            child: Semantics(
+                              key: ValueKey('countdown-pinned-${event.id}'),
+                              label: '已置顶',
+                              child: ExcludeSemantics(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 13,
+                                  ),
+                                  child: Icon(
+                                    Icons.push_pin,
+                                    size: 18,
+                                    color: accent,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (onPlaySound != null)
+                          JellyButton(
+                            glowColor: accent,
+                            child: LiquidGlassCapsule(
+                              elevation: 0.18,
+                              child: IconButton(
+                                key: ValueKey(
+                                  'countdown-play-sound-${event.id}',
+                                ),
+                                tooltip: isSoundPlaying ? '停止声音效果' : '播放声音效果',
+                                onPressed: onPlaySound,
+                                icon: Icon(
+                                  isSoundPlaying
+                                      ? Icons.stop_circle_outlined
+                                      : Icons.volume_up_outlined,
+                                  color: accent,
+                                ),
+                              ),
+                            ),
+                          ),
+                        JellyButton(
+                          child: LiquidGlassCapsule(
+                            elevation: 0.18,
+                            child: PopupMenuButton<_EventAction>(
+                              key: ValueKey(
+                                'countdown-more-actions-${event.id}',
+                              ),
+                              tooltip: '更多操作',
+                              icon: Icon(Icons.more_horiz, color: foreground),
+                              onSelected: (action) {
+                                switch (action) {
+                                  case _EventAction.edit:
+                                    onEdit();
+                                  case _EventAction.pin:
+                                    onTogglePinned();
+                                  case _EventAction.delete:
+                                    onDelete();
+                                }
+                              },
+                              itemBuilder: (context) => [
+                                _glassMenuItem(
+                                  value: _EventAction.edit,
+                                  icon: Icons.edit_outlined,
+                                  label: '编辑',
+                                ),
+                                _glassMenuItem(
+                                  value: _EventAction.pin,
+                                  icon: event.isPinned
+                                      ? Icons.push_pin_outlined
+                                      : Icons.push_pin,
+                                  label: event.isPinned ? '取消置顶' : '置顶',
+                                ),
+                                _glassMenuItem(
+                                  value: _EventAction.delete,
+                                  icon: Icons.delete_outline,
+                                  label: '删除',
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (onPlaySound != null && showMusicVisualizer) ...[
+                    const SizedBox(height: 12),
+                    MusicWaveform(
+                      key: ValueKey('countdown-music-waveform-${event.id}'),
+                      seed: event.id.hashCode,
+                      color: accent,
+                      isPlaying: isSoundPlaying,
+                      progress: audioProgress,
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  _CountdownValue(
+                    event: event,
+                    nowListenable: nowListenable,
+                    color: accent,
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.event_outlined,
+                        color: mutedForeground,
+                        size: 16,
+                      ),
+                      Text(
+                        _formatTarget(status.target, event.allDay),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: mutedForeground,
+                        ),
+                      ),
+                      if (event.repeatRule != RepeatRule.none)
+                        LiquidGlassCapsule(
+                          elevation: 0,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            child: Text(
+                              repeatRuleLabel(event.repeatRule),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: foreground,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  PopupMenuItem<_EventAction> _glassMenuItem({
+    required _EventAction value,
+    required IconData icon,
+    required String label,
+  }) {
+    return PopupMenuItem<_EventAction>(
+      value: value,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      child: JellyButton(
+        child: LiquidGlassCapsule(
+          elevation: 0.1,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              children: [
+                Icon(icon, size: 20),
+                const SizedBox(width: 10),
+                Text(label),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Applies the glass sample only inside the rounded cover card. Keeping the
+/// BackdropFilter clipped to this local layer avoids the full-window black
+/// surface issue seen on a few Windows GPU drivers while allowing an opaque
+/// custom image to participate in the same blur/opacity control as the rest
+/// of the app.
+class _CustomCoverGlassImage extends StatelessWidget {
+  const _CustomCoverGlassImage({
+    required this.path,
+    required this.fallbackColor,
+    required this.enableLensShader,
+  });
+
+  final String path;
+  final Color fallbackColor;
+  final bool enableLensShader;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = Image(
+      image: memorySafeImageProvider(
+        platformFileImage(path),
+        maxWidth: memorySafeCoverWidth,
+        maxHeight: memorySafeCoverHeight,
+      ),
+      fit: BoxFit.cover,
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) =>
+          ColoredBox(color: fallbackColor.withValues(alpha: 0.72)),
+    );
+    return LiquidGlassImageLens(
+      key: ValueKey('countdown-cover-lens-$path'),
+      radius: 28,
+      enableLensShader: enableLensShader,
+      child: image,
+    );
+  }
+}
+
+class _DefaultCoverBackdrop extends StatelessWidget {
+  const _DefaultCoverBackdrop({
+    required this.color,
+    required this.opacity,
+    super.key,
+  });
+
+  final Color color;
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    // The decorative cover is painted ABOVE the refracted backdrop. Keeping
+    // its old 8–18% wash at 100% transparency hid the actual glass optics.
+    // Fade only this decoration; event colors and custom cover paths remain.
+    final decorationOpacity = opacity;
+    final base = Color.lerp(
+      scheme.surface,
+      color,
+      0.22,
+    )!.withValues(alpha: 0.08 * decorationOpacity);
+    final primary = Color.lerp(
+      scheme.primaryContainer,
+      color,
+      0.34,
+    )!.withValues(alpha: 0.10 * decorationOpacity);
+    final tertiary = Color.lerp(
+      scheme.tertiaryContainer,
+      color,
+      0.28,
+    )!.withValues(alpha: 0.08 * decorationOpacity);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [base, primary, tertiary],
+        ),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned(
+            top: -44,
+            right: -28,
+            child: _DefaultCoverOrb(
+              color: color,
+              size: 156,
+              opacity: decorationOpacity,
+            ),
+          ),
+          Positioned(
+            bottom: -84,
+            left: -52,
+            child: _DefaultCoverOrb(
+              color: scheme.tertiary,
+              size: 214,
+              opacity: decorationOpacity,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DefaultCoverOrb extends StatelessWidget {
+  const _DefaultCoverOrb({
+    required this.color,
+    required this.size,
+    required this.opacity,
+  });
+
+  final Color color;
+  final double size;
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.square(
+      dimension: size,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            colors: [
+              color.withValues(alpha: 0.18 * opacity),
+              color.withValues(alpha: 0),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CountdownValue extends StatelessWidget {
+  const _CountdownValue({
+    required this.event,
+    required this.nowListenable,
+    required this.color,
+  });
+
+  final CountdownEvent event;
+  final ValueListenable<DateTime> nowListenable;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: ValueListenableBuilder<DateTime>(
+        valueListenable: nowListenable,
+        builder: (context, now, _) =>
+            _buildValue(context, status: event.statusAt(now), now: now),
+      ),
+    );
+  }
+
+  Widget _buildValue(
+    BuildContext context, {
+    required CountdownStatus status,
+    required DateTime now,
+  }) {
+    final theme = Theme.of(context);
+    if (event.allDay && status.isToday) {
+      return SmoothCountdownText(
+        status.prefix,
+        key: ValueKey('status-${event.id}'),
+        style: theme.textTheme.headlineMedium?.copyWith(
+          color: color,
+          fontWeight: FontWeight.w800,
+        ),
+      );
+    }
+    if (!event.allDay) {
+      final isNow = status.target.isAtSameMomentAs(now);
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 5),
+            child: Text(isNow ? '' : status.prefix),
+          ),
+          if (!isNow) const SizedBox(width: 8),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: SmoothCountdownText(
+                isNow ? status.prefix : _formatClockStatus(status),
+                key: ValueKey('status-${event.id}'),
+                style: theme.textTheme.headlineLarge?.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w800,
+                  height: 1,
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(status.prefix),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: SmoothCountdownText(
+              '${status.value}',
+              key: ValueKey('status-${event.id}'),
+              style: theme.textTheme.displayMedium?.copyWith(
+                color: color,
+                fontWeight: FontWeight.w800,
+                height: 1,
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(status.unit),
+        ),
+      ],
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.onCreate});
+
+  final VoidCallback? onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.hourglass_empty_rounded,
+              color: theme.colorScheme.primary,
+              size: 72,
+            ),
+            const SizedBox(height: 20),
+            Text('还没有倒数日', style: theme.textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            Text(
+              '记录生日、旅行、纪念日，重要时刻一眼就能看到。',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 20),
+            JellyButton(
+              child: LiquidGlassCapsule(
+                tintColor: theme.colorScheme.primary,
+                child: FilledButton.icon(
+                  onPressed: onCreate,
+                  icon: const Icon(Icons.add),
+                  label: const Text('创建第一个倒数日'),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ErrorNotice extends StatelessWidget {
+  const _ErrorNotice({
+    required this.message,
+    required this.onDismiss,
+    required this.onRetry,
+  });
+
+  final String message;
+  final VoidCallback? onDismiss;
+  final Future<void> Function()? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return LiquidGlassSurface(
+      borderRadius: BorderRadius.circular(24),
+      tintColor: colors.error,
+      interactive: false,
+      elevation: 0.3,
+      child: ListTile(
+        leading: Icon(Icons.error_outline, color: colors.onErrorContainer),
+        title: Text(message, style: TextStyle(color: colors.onErrorContainer)),
+        trailing: onRetry != null
+            ? JellyButton(
+                child: LiquidGlassCapsule(
+                  child: TextButton(
+                    onPressed: onRetry,
+                    child: const Text('重新读取'),
+                  ),
+                ),
+              )
+            : JellyButton(
+                child: LiquidGlassCapsule(
+                  child: IconButton(
+                    onPressed: onDismiss,
+                    tooltip: '关闭',
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _GlassSettingsSheet extends StatefulWidget {
+  const _GlassSettingsSheet({
+    required this.initialTransparency,
+    required this.onChanged,
+    required this.onChangeStart,
+    required this.onChangeEnd,
+    required this.backgroundPath,
+    required this.onPickBackground,
+    required this.onResetBackground,
+    required this.musicVisualizerEnabled,
+    required this.onMusicVisualizerChanged,
+    required this.lensShaderEnabled,
+    required this.onLensShaderEnabledChanged,
+    required this.highPerformanceGpuEnabled,
+    this.actualHighPerformanceGpuEnabled,
+    required this.highPerformanceGpuRestartRequired,
+    required this.onHighPerformanceGpuEnabledChanged,
+    required this.initialLensIntensity,
+    required this.onLensIntensityChanged,
+    required this.onLensIntensityChangeStart,
+    required this.onLensIntensityChangeEnd,
+    required this.launchAtStartupService,
+    required this.onClose,
+    super.key,
+  });
+
+  final double initialTransparency;
+  final ValueChanged<double> onChanged;
+  final VoidCallback onChangeStart;
+  final ValueChanged<double> onChangeEnd;
+  final String? backgroundPath;
+  final Future<String?> Function() onPickBackground;
+  final Future<void> Function() onResetBackground;
+  final bool musicVisualizerEnabled;
+  final ValueChanged<bool> onMusicVisualizerChanged;
+  final bool lensShaderEnabled;
+  final ValueChanged<bool> onLensShaderEnabledChanged;
+  final bool highPerformanceGpuEnabled;
+  final bool? actualHighPerformanceGpuEnabled;
+  final bool highPerformanceGpuRestartRequired;
+  final ValueChanged<bool> onHighPerformanceGpuEnabledChanged;
+  final double initialLensIntensity;
+  final ValueChanged<double> onLensIntensityChanged;
+  final VoidCallback onLensIntensityChangeStart;
+  final ValueChanged<double> onLensIntensityChangeEnd;
+  final LaunchAtStartupService launchAtStartupService;
+  final VoidCallback onClose;
+
+  @override
+  State<_GlassSettingsSheet> createState() => _GlassSettingsSheetState();
+}
+
+class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
+  late double _transparency;
+  late bool _musicVisualizerEnabled;
+  late bool _lensShaderEnabled;
+  late bool _highPerformanceGpuEnabled;
+  late bool _highPerformanceGpuEnabledAtLaunch;
+  late bool _highPerformanceGpuRestartRequired;
+  late double _lensIntensity;
+  String? _backgroundPath;
+  bool _isPickingBackground = false;
+  bool _isLaunchAtStartupEnabled = false;
+  bool _isLoadingLaunchAtStartup = false;
+  bool _isSavingLaunchAtStartup = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _transparency = widget.initialTransparency.clamp(0.0, 1.0).toDouble();
+    _backgroundPath = widget.backgroundPath;
+    _musicVisualizerEnabled = widget.musicVisualizerEnabled;
+    _lensShaderEnabled = widget.lensShaderEnabled;
+    _highPerformanceGpuEnabled = widget.highPerformanceGpuEnabled;
+    _highPerformanceGpuEnabledAtLaunch =
+        widget.highPerformanceGpuRestartRequired
+        ? !widget.highPerformanceGpuEnabled
+        : widget.highPerformanceGpuEnabled;
+    _highPerformanceGpuRestartRequired =
+        widget.highPerformanceGpuRestartRequired;
+    _lensIntensity = widget.initialLensIntensity.clamp(0.0, 1.0).toDouble();
+    if (widget.launchAtStartupService.isSupported) {
+      _loadLaunchAtStartup();
+    }
+  }
+
+  Future<void> _loadLaunchAtStartup() async {
+    setState(() => _isLoadingLaunchAtStartup = true);
+    try {
+      final isEnabled = await widget.launchAtStartupService.isEnabled();
+      if (mounted) {
+        setState(() => _isLaunchAtStartupEnabled = isEnabled);
+      }
+    } on Object {
+      // Keep the setting disabled if the Windows startup entry cannot be read.
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingLaunchAtStartup = false);
+      }
+    }
+  }
+
+  Future<void> _setLaunchAtStartup(bool enabled) async {
+    setState(() => _isSavingLaunchAtStartup = true);
+    try {
+      await widget.launchAtStartupService.setEnabled(enabled);
+      if (mounted) {
+        setState(() => _isLaunchAtStartupEnabled = enabled);
+      }
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('开机自启动设置失败，请重试')));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSavingLaunchAtStartup = false);
+      }
+    }
+  }
+
+  Future<void> _pickBackground() async {
+    if (_isPickingBackground) {
+      return;
+    }
+    setState(() => _isPickingBackground = true);
+    try {
+      final path = await widget.onPickBackground();
+      if (mounted) {
+        setState(() => _backgroundPath = path);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isPickingBackground = false);
+      }
+    }
+  }
+
+  Future<void> _resetBackground() async {
+    if (_isPickingBackground) {
+      return;
+    }
+    setState(() => _isPickingBackground = true);
+    try {
+      await widget.onResetBackground();
+      if (mounted) {
+        setState(() => _backgroundPath = null);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isPickingBackground = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final percent = (_transparency * 100).round();
+    final fallbackReason = LiquidGlassScope.forcedFallbackReasonOf(context);
+    final shaderSupported = fallbackReason == null;
+    final fallbackReasonText = fallbackReason == null
+        ? null
+        : LiquidGlassScope.fallbackReasonDescription(fallbackReason);
+    final rendererChoiceDisablesHeavy =
+        Platform.isWindows &&
+        !_highPerformanceGpuEnabled &&
+        !_highPerformanceGpuRestartRequired;
+    final visualLensActive =
+        _lensShaderEnabled && _transparency > 0 && _lensIntensity > 0;
+    final description = switch (percent) {
+      0 => '纯色玻璃',
+      100 => 'iOS26 Beta1 极致透明',
+      _ when visualLensActive => '透镜液态玻璃',
+      _ => '液态玻璃',
+    };
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(24, 18, 24, 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.64,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.blur_on_rounded, color: theme.colorScheme.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'iOS26 Beta1 液态玻璃',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  JellyButton(
+                    child: LiquidGlassCapsule(
+                      child: IconButton(
+                        key: const ValueKey('close-glass-settings'),
+                        tooltip: '关闭液态玻璃设置',
+                        onPressed: widget.onClose,
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '$percent% · $description',
+                key: const ValueKey('glass-transparency-value'),
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '无刻度连续调节：纯色玻璃 → 液态玻璃 → Beta1 极致透明。',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              _JellyTransparencySlider(
+                key: const ValueKey('glass-transparency-jelly'),
+                child: LiquidGlassCapsule(
+                  radius: 28,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: LiquidGlassSlider(
+                      key: const ValueKey('glass-transparency-slider'),
+                      min: 0,
+                      max: 1,
+                      value: _transparency,
+                      semanticFormatterCallback: (value) =>
+                          '${(value * 100).round()}% 透明度',
+                      onChangeStart: (_) => widget.onChangeStart(),
+                      onChanged: (value) {
+                        setState(() => _transparency = value);
+                        widget.onChanged(value);
+                      },
+                      onChangeEnd: (value) {
+                        // A rapid gesture can deliver its final endpoint only
+                        // through onChangeEnd. Keep the sheet's local value in
+                        // sync with the persisted parent value in that case.
+                        setState(() => _transparency = value);
+                        widget.onChangeEnd(value);
+                      },
+                    ),
+                  ),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(
+                  children: [Text('0% 纯色玻璃'), Spacer(), Text('100% 极致透明')],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '透镜折射强度 · ${(_lensIntensity * 100).round()}%',
+                key: const ValueKey('lens-intensity-value'),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '独立控制背景放大与圆角折射；0% 保留玻璃材质但不执行透镜效果。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 8),
+              _JellyTransparencySlider(
+                key: const ValueKey('lens-intensity-jelly'),
+                child: LiquidGlassCapsule(
+                  radius: 28,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: LiquidGlassSlider(
+                      key: const ValueKey('lens-intensity-slider'),
+                      min: 0,
+                      max: 1,
+                      value: _lensIntensity,
+                      semanticFormatterCallback: (value) =>
+                          '${(value * 100).round()}% 透镜折射强度',
+                      onChangeStart: (_) => widget.onLensIntensityChangeStart(),
+                      onChanged: (value) {
+                        setState(() => _lensIntensity = value);
+                        widget.onLensIntensityChanged(value);
+                      },
+                      onChangeEnd: (value) {
+                        // Mirror the final value locally for the same reason;
+                        // otherwise the lens label can lag behind persistence.
+                        setState(() => _lensIntensity = value);
+                        widget.onLensIntensityChangeEnd(value);
+                      },
+                    ),
+                  ),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(
+                  children: [Text('0% 无透镜'), Spacer(), Text('100% 完整透镜')],
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (Platform.isWindows) ...[
+                JellyButton(
+                  child: LiquidGlassCapsule(
+                    radius: 26,
+                    child: LiquidGlassSwitchTile(
+                      key: const ValueKey('high-performance-gpu-switch'),
+                      secondary: const Icon(Icons.developer_board_rounded),
+                      title: const Text('Windows 高性能 GPU 后端'),
+                      subtitle: Text(
+                        _highPerformanceGpuRestartRequired
+                            ? _highPerformanceGpuEnabled
+                                  ? '你已选择开启；完全退出并重新启动后，将启用重型 ShaderFilter 并重新检测设备能力。'
+                                  : '你已选择关闭；本次仍使用当前后端，完全退出并重新启动后切换到低内存模式。'
+                            : _highPerformanceGpuEnabled
+                            ? widget.actualHighPerformanceGpuEnabled == false
+                                  ? '用户选择：开启；设备使用兼容 GPU 后端，完整折射效果保留。'
+                                  : shaderSupported
+                                  ? '用户选择：开启；当前高性能后端运行中。此模式可能显著增加 GPU 与内存占用。'
+                                  : '用户选择：开启；本次启动未通过实际能力检测，已强制使用兼容兜底。'
+                            : '用户选择：关闭；当前使用低内存后端。开启后需完全退出并重启才会加载重型 GPU 后端。',
+                      ),
+                      value: _highPerformanceGpuEnabled,
+                      onChanged: (enabled) {
+                        setState(() {
+                          _highPerformanceGpuEnabled = enabled;
+                          _highPerformanceGpuRestartRequired =
+                              enabled != _highPerformanceGpuEnabledAtLaunch;
+                        });
+                        widget.onHighPerformanceGpuEnabledChanged(enabled);
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              JellyButton(
+                child: LiquidGlassCapsule(
+                  radius: 26,
+                  child: LiquidGlassSwitchTile(
+                    key: const ValueKey('lens-shader-switch'),
+                    secondary: Icon(
+                      rendererChoiceDisablesHeavy
+                          ? Icons.tune_rounded
+                          : shaderSupported
+                          ? Icons.lens_blur_rounded
+                          : Icons.warning_amber_rounded,
+                    ),
+                    title: const Text('液态玻璃折射'),
+                    subtitle: Text(
+                      !_lensShaderEnabled
+                          ? '用户选择：关闭；保留基础材质，停止背景折射与色散。'
+                          : !shaderSupported
+                          ? '用户选择：开启；实际状态：已强制降级。原因：$fallbackReasonText。偏好已保留，设备能力恢复后会自动重试。'
+                          : _lensIntensity <= 0
+                          ? '已开启，当前折射强度为 0%；拖动强度滑块可实时预览。'
+                          : '已开启：卡片、按钮、开关与滑块共用真实背景折射。',
+                    ),
+                    value: _lensShaderEnabled,
+                    onChanged: (enabled) {
+                      setState(() => _lensShaderEnabled = enabled);
+                      widget.onLensShaderEnabledChanged(enabled);
+                    },
+                  ),
+                ),
+              ),
+              if (widget.launchAtStartupService.isSupported) ...[
+                const SizedBox(height: 10),
+                JellyButton(
+                  child: LiquidGlassCapsule(
+                    radius: 26,
+                    child: LiquidGlassSwitchTile(
+                      key: const ValueKey('launch-at-startup-switch'),
+                      title: const Text('开机自启动'),
+                      subtitle: Text(
+                        _isLoadingLaunchAtStartup
+                            ? '正在读取设置…'
+                            : '登录 Windows 后自动启动倒数日。',
+                      ),
+                      value: _isLaunchAtStartupEnabled,
+                      onChanged:
+                          _isLoadingLaunchAtStartup || _isSavingLaunchAtStartup
+                          ? null
+                          : _setLaunchAtStartup,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              LiquidGlassCapsule(
+                radius: 26,
+                child: ListTile(
+                  leading: _backgroundPath == null
+                      ? const _BackgroundThumbnail()
+                      : _BackgroundThumbnail(path: _backgroundPath),
+                  title: const Text('自定义背景'),
+                  subtitle: Text(
+                    _backgroundPath == null ? '当前为默认照片背景' : '已使用自定义照片背景',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  JellyButton(
+                    child: LiquidGlassCapsule(
+                      tintColor: theme.colorScheme.primary,
+                      child: TextButton.icon(
+                        key: const ValueKey('custom-background-picker'),
+                        onPressed: _isPickingBackground
+                            ? null
+                            : _pickBackground,
+                        icon: _isPickingBackground
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.add_photo_alternate_outlined),
+                        label: const Text('选择照片'),
+                      ),
+                    ),
+                  ),
+                  if (_backgroundPath != null)
+                    JellyButton(
+                      child: LiquidGlassCapsule(
+                        child: TextButton.icon(
+                          key: const ValueKey('reset-custom-background'),
+                          onPressed: _isPickingBackground
+                              ? null
+                              : _resetBackground,
+                          icon: const Icon(Icons.restart_alt_rounded),
+                          label: const Text('恢复默认'),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              JellyButton(
+                child: LiquidGlassCapsule(
+                  radius: 26,
+                  child: LiquidGlassSwitchTile(
+                    key: const ValueKey('music-visualizer-switch'),
+                    secondary: const Icon(Icons.graphic_eq_rounded),
+                    title: const Text('音乐律动条'),
+                    subtitle: const Text('播放声音效果时显示随节奏起伏的音乐条。'),
+                    value: _musicVisualizerEnabled,
+                    onChanged: (enabled) {
+                      setState(() => _musicVisualizerEnabled = enabled);
+                      widget.onMusicVisualizerChanged(enabled);
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _JellyTransparencySlider extends StatefulWidget {
+  const _JellyTransparencySlider({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  State<_JellyTransparencySlider> createState() =>
+      _JellyTransparencySliderState();
+}
+
+class _JellyTransparencySliderState extends State<_JellyTransparencySlider> {
+  bool _isHovering = false;
+  bool _isDragging = false;
+
+  void _setHovering(bool value) {
+    if (mounted && _isHovering != value) {
+      setState(() => _isHovering = value);
+    }
+  }
+
+  void _setDragging(bool value) {
+    if (mounted && _isDragging != value) {
+      setState(() => _isDragging = value);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Keep the track's X coordinates fixed under the pointer while dragging.
+    // Scaling the whole Slider by 7.5% moved its 0/100 endpoints during a
+    // gesture, so a rapid drag could stop short of the requested value.
+    final stretch = _isDragging ? 1.0 : (_isHovering ? 1.025 : 1.0);
+    final squash = _isDragging ? 0.91 : (_isHovering ? 0.985 : 1.0);
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    return MouseRegion(
+      onEnter: (_) => _setHovering(true),
+      onExit: (_) => _setHovering(false),
+      child: Listener(
+        onPointerDown: (_) => _setDragging(true),
+        onPointerUp: (_) => _setDragging(false),
+        onPointerCancel: (_) => _setDragging(false),
+        child: AnimatedContainer(
+          duration: reduceMotion
+              ? Duration.zero
+              : _isDragging
+              ? const Duration(milliseconds: 90)
+              : const Duration(milliseconds: 360),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: _isDragging
+                ? [
+                    BoxShadow(
+                      color: Theme.of(context).colorScheme.primary
+                          .withValues(alpha: 0.14),
+                      blurRadius: 24,
+                      spreadRadius: 2,
+                    ),
+                  ]
+                : const [],
+          ),
+          child: TweenAnimationBuilder<Offset>(
+            tween: Tween<Offset>(end: Offset(stretch, squash)),
+            duration: reduceMotion
+                ? Duration.zero
+                : (_isDragging
+                      ? const Duration(milliseconds: 100)
+                      : const Duration(milliseconds: 520)),
+            curve: _isDragging ? Curves.easeOutCubic : Curves.elasticOut,
+            builder: (context, scale, child) => Transform.scale(
+              scaleX: scale.dx,
+              scaleY: scale.dy,
+              // Jelly visuals must not move the Slider's gesture geometry.
+              // The pointer stays mapped to the same continuous value even
+              // while the material compresses and springs back.
+              transformHitTests: false,
+              child: child,
+            ),
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BackgroundThumbnail extends StatelessWidget {
+  const _BackgroundThumbnail({this.path});
+
+  final String? path;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: 48,
+        height: 48,
+        child: path == null
+            ? Image(
+                image: memorySafeImageProvider(
+                  const AssetImage('assets/images/default_background.png'),
+                  maxWidth: 128,
+                  maxHeight: 128,
+                ),
+                fit: BoxFit.cover,
+              )
+            : Image(
+                image: memorySafeImageProvider(
+                  platformFileImage(path!),
+                  maxWidth: 128,
+                  maxHeight: 128,
+                ),
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: Theme.of(context).colorScheme.secondaryContainer,
+                    shape: shape,
+                  ),
+                  child: const Icon(Icons.image_not_supported_outlined),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+enum _EventAction { edit, pin, delete }
+
+String _formatClockStatus(CountdownStatus status) {
+  final hour = status.hours.toString().padLeft(2, '0');
+  final minute = status.minutes.toString().padLeft(2, '0');
+  final second = status.seconds.toString().padLeft(2, '0');
+  final clock = '$hour:$minute:$second';
+  return status.days == 0 ? clock : '${status.days}天 $clock';
+}
+
+String _formatTarget(DateTime date, bool allDay) {
+  final month = date.month.toString().padLeft(2, '0');
+  final day = date.day.toString().padLeft(2, '0');
+  final datePart = '${date.year}-$month-$day';
+  if (allDay) {
+    return datePart;
+  }
+  final hour = date.hour.toString().padLeft(2, '0');
+  final minute = date.minute.toString().padLeft(2, '0');
+  final second = date.second.toString().padLeft(2, '0');
+  return '$datePart $hour:$minute:$second';
+}

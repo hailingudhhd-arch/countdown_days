@@ -1,0 +1,435 @@
+enum RepeatRule { none, weekly, monthly, yearly }
+
+const Object _coverImagePathNotProvided = Object();
+const Object _soundPathNotProvided = Object();
+const Object _soundNameNotProvided = Object();
+
+/// A user-facing snapshot of an event relative to a point in time.
+class CountdownStatus {
+  const CountdownStatus({
+    required this.value,
+    required this.unit,
+    required this.prefix,
+    required this.target,
+    required this.isPast,
+    required this.isToday,
+    this.days = 0,
+    this.hours = 0,
+    this.minutes = 0,
+    this.seconds = 0,
+  });
+
+  /// The absolute amount to display. [prefix] communicates its direction.
+  final int value;
+
+  /// A localized unit suitable for direct display.
+  final String unit;
+
+  /// A localized phrase such as “还有”、“已经” or “就是今天”.
+  final String prefix;
+
+  /// The occurrence used to calculate this status.
+  final DateTime target;
+
+  final bool isPast;
+  final bool isToday;
+
+  /// Absolute, clock-style parts for a timed event.
+  ///
+  /// All-day statuses leave these values at zero and continue to use [value]
+  /// and [unit].
+  final int days;
+  final int hours;
+  final int minutes;
+  final int seconds;
+}
+
+class CountdownEvent {
+  const CountdownEvent({
+    required this.id,
+    required this.title,
+    required this.targetAt,
+    required this.createdAt,
+    this.allDay = true,
+    this.repeatRule = RepeatRule.none,
+    this.emoji = '📅',
+    this.colorValue = 0xFF6750A4,
+    this.isPinned = false,
+    this.coverImagePath,
+    this.soundPath,
+    this.soundName,
+  });
+
+  factory CountdownEvent.fromJson(Map<String, dynamic> json) {
+    final repeatRuleName = _readString(json, 'repeatRule');
+    final RepeatRule repeatRule;
+    try {
+      repeatRule = RepeatRule.values.byName(repeatRuleName);
+    } on ArgumentError {
+      throw FormatException('Unknown repeatRule: $repeatRuleName');
+    }
+
+    return CountdownEvent(
+      id: _readString(json, 'id'),
+      title: _readString(json, 'title'),
+      targetAt: _readDateTime(json, 'targetAt'),
+      createdAt: _readDateTime(json, 'createdAt'),
+      allDay: _readBool(json, 'allDay'),
+      repeatRule: repeatRule,
+      emoji: _readString(json, 'emoji'),
+      colorValue: _readInt(json, 'colorValue'),
+      isPinned: _readBool(json, 'isPinned'),
+      coverImagePath: _readNullableString(json, 'coverImagePath'),
+      soundPath: _readNullableString(json, 'soundPath'),
+      soundName: _readNullableString(json, 'soundName'),
+    );
+  }
+
+  final String id;
+  final String title;
+  final DateTime targetAt;
+  final bool allDay;
+  final RepeatRule repeatRule;
+  final String emoji;
+  final int colorValue;
+  final bool isPinned;
+  final String? coverImagePath;
+  final String? soundPath;
+  final String? soundName;
+  final DateTime createdAt;
+
+  CountdownEvent copyWith({
+    String? id,
+    String? title,
+    DateTime? targetAt,
+    bool? allDay,
+    RepeatRule? repeatRule,
+    String? emoji,
+    int? colorValue,
+    bool? isPinned,
+    DateTime? createdAt,
+    Object? coverImagePath = _coverImagePathNotProvided,
+    Object? soundPath = _soundPathNotProvided,
+    Object? soundName = _soundNameNotProvided,
+  }) {
+    return CountdownEvent(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      targetAt: targetAt ?? this.targetAt,
+      allDay: allDay ?? this.allDay,
+      repeatRule: repeatRule ?? this.repeatRule,
+      emoji: emoji ?? this.emoji,
+      colorValue: colorValue ?? this.colorValue,
+      isPinned: isPinned ?? this.isPinned,
+      createdAt: createdAt ?? this.createdAt,
+      coverImagePath: identical(coverImagePath, _coverImagePathNotProvided)
+          ? this.coverImagePath
+          : coverImagePath as String?,
+      soundPath: identical(soundPath, _soundPathNotProvided)
+          ? this.soundPath
+          : soundPath as String?,
+      soundName: identical(soundName, _soundNameNotProvided)
+          ? this.soundName
+          : soundName as String?,
+    );
+  }
+
+  Map<String, Object> toJson() {
+    return <String, Object>{
+      'id': id,
+      'title': title,
+      'targetAt': targetAt.toIso8601String(),
+      'allDay': allDay,
+      'repeatRule': repeatRule.name,
+      'emoji': emoji,
+      'colorValue': colorValue,
+      'isPinned': isPinned,
+      'createdAt': createdAt.toIso8601String(),
+      'coverImagePath': ?coverImagePath,
+      'soundPath': ?soundPath,
+      'soundName': ?soundName,
+    };
+  }
+
+  /// Returns the occurrence relevant at [now].
+  ///
+  /// A recurring event never produces an occurrence before [targetAt]. An
+  /// all-day occurrence remains current for its entire calendar day.
+  DateTime effectiveTargetAt(DateTime now) {
+    if (repeatRule == RepeatRule.none || !_hasPassed(targetAt, now)) {
+      return targetAt;
+    }
+
+    return switch (repeatRule) {
+      RepeatRule.none => targetAt,
+      RepeatRule.weekly => _weeklyTargetAt(now),
+      RepeatRule.monthly => _monthlyTargetAt(now),
+      RepeatRule.yearly => _yearlyTargetAt(now),
+    };
+  }
+
+  CountdownStatus statusAt(DateTime now) {
+    final target = effectiveTargetAt(now);
+    return allDay
+        ? _allDayStatus(target: target, now: now)
+        : _timedStatus(target: target, now: now);
+  }
+
+  DateTime _weeklyTargetAt(DateTime now) {
+    final elapsedCalendarDays = _calendarDate(now)
+        .difference(_calendarDate(targetAt))
+        .inDays;
+    var elapsedWeeks = elapsedCalendarDays ~/ DateTime.daysPerWeek;
+    var candidate = _withCalendarDayOffset(
+      targetAt,
+      elapsedWeeks * DateTime.daysPerWeek,
+    );
+
+    if (_hasPassed(candidate, now)) {
+      elapsedWeeks += 1;
+      candidate = _withCalendarDayOffset(
+        targetAt,
+        elapsedWeeks * DateTime.daysPerWeek,
+      );
+    }
+    return candidate;
+  }
+
+  DateTime _monthlyTargetAt(DateTime now) {
+    var elapsedMonths =
+        (now.year - targetAt.year) * DateTime.monthsPerYear +
+        now.month -
+        targetAt.month;
+    var candidate = _monthlyOccurrence(elapsedMonths);
+
+    if (_hasPassed(candidate, now)) {
+      elapsedMonths += 1;
+      candidate = _monthlyOccurrence(elapsedMonths);
+    }
+    return candidate;
+  }
+
+  DateTime _yearlyTargetAt(DateTime now) {
+    var elapsedYears = now.year - targetAt.year;
+    var candidate = _yearlyOccurrence(elapsedYears);
+
+    if (_hasPassed(candidate, now)) {
+      elapsedYears += 1;
+      candidate = _yearlyOccurrence(elapsedYears);
+    }
+    return candidate;
+  }
+
+  DateTime _monthlyOccurrence(int monthOffset) {
+    final monthIndex =
+        targetAt.year * DateTime.monthsPerYear +
+        targetAt.month -
+        1 +
+        monthOffset;
+    final year = monthIndex ~/ DateTime.monthsPerYear;
+    final month = monthIndex % DateTime.monthsPerYear + 1;
+    final day = targetAt.day.clamp(1, _daysInMonth(year, month));
+    return _withDate(targetAt, year: year, month: month, day: day);
+  }
+
+  DateTime _yearlyOccurrence(int yearOffset) {
+    final year = targetAt.year + yearOffset;
+    final day = targetAt.day.clamp(1, _daysInMonth(year, targetAt.month));
+    return _withDate(targetAt, year: year, month: targetAt.month, day: day);
+  }
+
+  bool _hasPassed(DateTime candidate, DateTime now) {
+    if (allDay) {
+      return _calendarDate(candidate).isBefore(_calendarDate(now));
+    }
+    return candidate.isBefore(now);
+  }
+
+  CountdownStatus _allDayStatus({
+    required DateTime target,
+    required DateTime now,
+  }) {
+    final difference = _calendarDate(target)
+        .difference(_calendarDate(now))
+        .inDays;
+    final isPast = difference < 0;
+    final isToday = difference == 0;
+    return CountdownStatus(
+      value: difference.abs(),
+      unit: '天',
+      prefix: isToday ? '就是今天' : (isPast ? '已经' : '还有'),
+      target: target,
+      isPast: isPast,
+      isToday: isToday,
+    );
+  }
+
+  CountdownStatus _timedStatus({
+    required DateTime target,
+    required DateTime now,
+  }) {
+    final difference = target.difference(now);
+    final isPast = difference.isNegative;
+    final absoluteDifference = difference.abs();
+    final (value, unit) = _displayDuration(absoluteDifference);
+    final days = absoluteDifference.inDays;
+    final hours = absoluteDifference.inHours.remainder(Duration.hoursPerDay);
+    final minutes = absoluteDifference.inMinutes.remainder(
+      Duration.minutesPerHour,
+    );
+    final seconds = absoluteDifference.inSeconds.remainder(
+      Duration.secondsPerMinute,
+    );
+    final isNow = difference == Duration.zero;
+    return CountdownStatus(
+      value: value,
+      unit: unit,
+      prefix: isNow ? '就是现在' : (isPast ? '已经' : '还有'),
+      target: target,
+      isPast: isPast,
+      isToday: _calendarDate(target) == _calendarDate(now),
+      days: days,
+      hours: hours,
+      minutes: minutes,
+      seconds: seconds,
+    );
+  }
+
+  static (int, String) _displayDuration(Duration duration) {
+    if (duration >= const Duration(days: 1)) {
+      return (duration.inDays, '天');
+    }
+    if (duration >= const Duration(hours: 1)) {
+      return (duration.inHours, '小时');
+    }
+    if (duration >= const Duration(minutes: 1)) {
+      return (duration.inMinutes, '分钟');
+    }
+    return (duration.inSeconds, '秒');
+  }
+
+  static DateTime _calendarDate(DateTime value) {
+    return DateTime.utc(value.year, value.month, value.day);
+  }
+
+  static DateTime _withCalendarDayOffset(DateTime source, int dayOffset) {
+    return _withDate(
+      source,
+      year: source.year,
+      month: source.month,
+      day: source.day + dayOffset,
+    );
+  }
+
+  static DateTime _withDate(
+    DateTime source, {
+    required int year,
+    required int month,
+    required int day,
+  }) {
+    if (source.isUtc) {
+      return DateTime.utc(
+        year,
+        month,
+        day,
+        source.hour,
+        source.minute,
+        source.second,
+        source.millisecond,
+        source.microsecond,
+      );
+    }
+    return DateTime(
+      year,
+      month,
+      day,
+      source.hour,
+      source.minute,
+      source.second,
+      source.millisecond,
+      source.microsecond,
+    );
+  }
+
+  static int _daysInMonth(int year, int month) {
+    return DateTime.utc(year, month + 1, 0).day;
+  }
+
+  static String _readString(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value is String) {
+      return value;
+    }
+    throw FormatException('$key must be a string');
+  }
+
+  static bool _readBool(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value is bool) {
+      return value;
+    }
+    throw FormatException('$key must be a boolean');
+  }
+
+  static String? _readNullableString(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value == null) {
+      return null;
+    }
+    if (value is String) {
+      return value;
+    }
+    throw FormatException('$key must be a string or null');
+  }
+
+  static int _readInt(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value is int) {
+      return value;
+    }
+    throw FormatException('$key must be an integer');
+  }
+
+  static DateTime _readDateTime(Map<String, dynamic> json, String key) {
+    final value = _readString(json, key);
+    final parsed = DateTime.tryParse(value);
+    if (parsed == null) {
+      throw FormatException('$key must be an ISO-8601 date-time');
+    }
+    return parsed;
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is CountdownEvent &&
+            id == other.id &&
+            title == other.title &&
+            targetAt == other.targetAt &&
+            allDay == other.allDay &&
+            repeatRule == other.repeatRule &&
+            emoji == other.emoji &&
+            colorValue == other.colorValue &&
+            isPinned == other.isPinned &&
+            coverImagePath == other.coverImagePath &&
+            soundPath == other.soundPath &&
+            soundName == other.soundName &&
+            createdAt == other.createdAt;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    title,
+    targetAt,
+    allDay,
+    repeatRule,
+    emoji,
+    colorValue,
+    isPinned,
+    coverImagePath,
+    soundPath,
+    soundName,
+    createdAt,
+  );
+}

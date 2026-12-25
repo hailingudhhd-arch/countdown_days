@@ -1,0 +1,245 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
+import 'package:countdown_days/platform/platform_io.dart';
+
+abstract interface class GlassSettingsStore {
+  Future<double?> loadTransparency();
+
+  Future<void> saveTransparency(double transparency);
+
+  Future<String?> loadBackgroundPath();
+
+  Future<void> saveBackgroundPath(String? path);
+
+  Future<bool?> loadMusicVisualizerEnabled();
+
+  Future<void> saveMusicVisualizerEnabled(bool enabled);
+
+  Future<bool> loadLensShaderEnabled();
+
+  Future<void> saveLensShaderEnabled(bool enabled);
+
+  Future<bool> loadHighPerformanceGpuEnabled();
+
+  Future<void> saveHighPerformanceGpuEnabled(bool enabled);
+
+  Future<double> loadLensIntensity();
+
+  Future<void> saveLensIntensity(double intensity);
+}
+
+class JsonFileGlassSettingsStore implements GlassSettingsStore {
+  JsonFileGlassSettingsStore({Future<Directory> Function()? directoryProvider})
+    : _directoryProvider =
+          directoryProvider ?? getCountdownApplicationSupportDirectory;
+
+  static const _fileName = 'glass-settings.v1.json';
+
+  final Future<Directory> Function() _directoryProvider;
+  Future<void> _writeQueue = Future<void>.value();
+
+  @override
+  Future<double?> loadTransparency() async {
+    final settings = await _readSettings();
+    final rawValue = settings['transparency'];
+    if (rawValue is! num || !rawValue.isFinite) {
+      return null;
+    }
+    return rawValue.toDouble().clamp(0.0, 1.0).toDouble();
+  }
+
+  @override
+  Future<void> saveTransparency(double transparency) {
+    return _update(<String, Object>{
+      'transparency': transparency.clamp(0.0, 1.0).toDouble(),
+    });
+  }
+
+  @override
+  Future<String?> loadBackgroundPath() async {
+    final rawValue = (await _readSettings())['backgroundPath'];
+    if (rawValue is! String || rawValue.trim().isEmpty) {
+      return null;
+    }
+    return rawValue;
+  }
+
+  @override
+  Future<void> saveBackgroundPath(String? path) {
+    return _update(<String, Object?>{
+      'backgroundPath': path?.trim().isEmpty ?? true ? null : path!.trim(),
+    });
+  }
+
+  @override
+  Future<bool?> loadMusicVisualizerEnabled() async {
+    final rawValue = (await _readSettings())['musicVisualizerEnabled'];
+    return rawValue is bool ? rawValue : null;
+  }
+
+  @override
+  Future<void> saveMusicVisualizerEnabled(bool enabled) {
+    return _update(<String, Object>{'musicVisualizerEnabled': enabled});
+  }
+
+  @override
+  Future<bool> loadLensShaderEnabled() async {
+    final rawValue = (await _readSettings())['lensShaderEnabled'];
+    return rawValue is bool ? rawValue : true;
+  }
+
+  @override
+  Future<void> saveLensShaderEnabled(bool enabled) {
+    return _update(<String, Object>{'lensShaderEnabled': enabled});
+  }
+
+  @override
+  Future<bool> loadHighPerformanceGpuEnabled() async {
+    final rawValue = (await _readSettings())['highPerformanceGpuEnabled'];
+    // Low-memory rendering is the first-run default. An explicit persisted
+    // value always wins, so the heavy GPU path remains the user's choice.
+    return rawValue is bool ? rawValue : false;
+  }
+
+  @override
+  Future<void> saveHighPerformanceGpuEnabled(bool enabled) {
+    return _update(<String, Object>{'highPerformanceGpuEnabled': enabled});
+  }
+
+  @override
+  Future<double> loadLensIntensity() async {
+    final rawValue = (await _readSettings())['lensIntensity'];
+    if (rawValue is! num || !rawValue.isFinite) {
+      return 1;
+    }
+    return rawValue.toDouble().clamp(0.0, 1.0).toDouble();
+  }
+
+  @override
+  Future<void> saveLensIntensity(double intensity) {
+    return _update(<String, Object>{
+      'lensIntensity': intensity.clamp(0.0, 1.0).toDouble(),
+    });
+  }
+
+  Future<Map<String, dynamic>> _readSettings() async {
+    await _writeQueue;
+    return _readSettingsFile();
+  }
+
+  Future<void> _update(Map<String, Object?> updates) {
+    final operation = _writeQueue.then((_) async {
+      final existing = await _readSettingsFile();
+      existing.addAll(updates);
+      final file = await _file(createDirectory: true);
+      await file.writeAsString(
+        jsonEncode(<String, Object?>{'schemaVersion': 2, ...existing}),
+        flush: true,
+      );
+    });
+    _writeQueue = operation.catchError((Object _) {});
+    return operation;
+  }
+
+  Future<Map<String, dynamic>> _readSettingsFile() async {
+    final file = await _file();
+    if (!await file.exists()) {
+      return <String, dynamic>{};
+    }
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      return decoded is Map<String, dynamic>
+          ? Map<String, dynamic>.from(decoded)
+          : <String, dynamic>{};
+    } on FormatException {
+      return <String, dynamic>{};
+    } on FileSystemException {
+      return <String, dynamic>{};
+    }
+  }
+
+  Future<File> _file({bool createDirectory = false}) async {
+    final root = await _directoryProvider();
+    final directory = Directory(
+      '${root.path}${Platform.pathSeparator}countdown_days',
+    );
+    if (createDirectory) {
+      await directory.create(recursive: true);
+    }
+    return File('${directory.path}${Platform.pathSeparator}$_fileName');
+  }
+}
+
+class MemoryGlassSettingsStore implements GlassSettingsStore {
+  MemoryGlassSettingsStore({
+    double? initialTransparency,
+    String? initialBackgroundPath,
+    bool? initialMusicVisualizerEnabled,
+    bool initialLensShaderEnabled = true,
+    bool initialHighPerformanceGpuEnabled = false,
+    double initialLensIntensity = 1,
+  }) : _transparency = initialTransparency,
+       _backgroundPath = initialBackgroundPath,
+       _musicVisualizerEnabled = initialMusicVisualizerEnabled,
+       _lensShaderEnabled = initialLensShaderEnabled,
+       _highPerformanceGpuEnabled = initialHighPerformanceGpuEnabled,
+       _lensIntensity = initialLensIntensity.clamp(0.0, 1.0).toDouble();
+
+  double? _transparency;
+  String? _backgroundPath;
+  bool? _musicVisualizerEnabled;
+  bool _lensShaderEnabled;
+  bool _highPerformanceGpuEnabled;
+  double _lensIntensity;
+
+  @override
+  Future<double?> loadTransparency() async => _transparency;
+
+  @override
+  Future<void> saveTransparency(double transparency) async {
+    _transparency = transparency.clamp(0.0, 1.0).toDouble();
+  }
+
+  @override
+  Future<String?> loadBackgroundPath() async => _backgroundPath;
+
+  @override
+  Future<void> saveBackgroundPath(String? path) async {
+    _backgroundPath = path;
+  }
+
+  @override
+  Future<bool?> loadMusicVisualizerEnabled() async => _musicVisualizerEnabled;
+
+  @override
+  Future<void> saveMusicVisualizerEnabled(bool enabled) async {
+    _musicVisualizerEnabled = enabled;
+  }
+
+  @override
+  Future<bool> loadLensShaderEnabled() async => _lensShaderEnabled;
+
+  @override
+  Future<void> saveLensShaderEnabled(bool enabled) async {
+    _lensShaderEnabled = enabled;
+  }
+
+  @override
+  Future<bool> loadHighPerformanceGpuEnabled() async =>
+      _highPerformanceGpuEnabled;
+
+  @override
+  Future<void> saveHighPerformanceGpuEnabled(bool enabled) async {
+    _highPerformanceGpuEnabled = enabled;
+  }
+
+  @override
+  Future<double> loadLensIntensity() async => _lensIntensity;
+
+  @override
+  Future<void> saveLensIntensity(double intensity) async {
+    _lensIntensity = intensity.clamp(0.0, 1.0).toDouble();
+  }
+}

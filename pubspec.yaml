@@ -1,0 +1,41 @@
+name: countdown_days
+description: A cross-platform countdown day app for important dates.
+publish_to: none
+version: 0.1.2+3
+
+environment:
+  sdk: ^3.13.1
+
+dependencies:
+  file_selector: ^1.1.0
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  launch_at_startup: ^0.5.1
+  liquid_glass_widgets:
+    path: third_party/liquid_glass_widgets
+  media_kit: ^1.2.6
+  media_kit_libs_audio: ^1.0.7
+
+dependency_overrides:
+  # Upstream downloads Android native jars during every clean Gradle build.
+  # Android previews use the platform MediaPlayer bridge below, while the
+  # desktop/iOS native media_kit packages remain available unchanged.
+  media_kit_libs_android_audio:
+    path: third_party/media_kit_libs_android_audio
+
+dev_dependencies:
+  crypto: ^3.0.7
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/audio/library/
+    - assets/images/
+    - assets/licenses/
+  shaders:
+    - shaders/liquid_glass.frag

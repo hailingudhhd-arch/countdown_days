@@ -1,0 +1,433 @@
+import 'dart:async';
+
+import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
+import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
+import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
+import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
+import 'package:flutter/foundation.dart';
+
+typedef CountdownClock = DateTime Function();
+
+class CountdownController extends ChangeNotifier {
+  CountdownController({
+    required this.repository,
+    CoverImageStore? coverImageStore,
+    AudioFileStore? audioFileStore,
+    CountdownClock? clock,
+  }) : coverImageStore = coverImageStore ?? FileCoverImageStore(),
+       audioFileStore = audioFileStore ?? FileAudioFileStore(),
+       _clock = clock ?? DateTime.now;
+
+  final CountdownRepository repository;
+  final CoverImageStore coverImageStore;
+  final AudioFileStore audioFileStore;
+  final CountdownClock _clock;
+  final List<CountdownEvent> _events = <CountdownEvent>[];
+
+  Future<void> _mutationQueue = Future<void>.value();
+  Future<void>? _initializationFuture;
+  bool _isLoading = true;
+  bool _hasReadError = false;
+  bool _isDisposed = false;
+  String? _errorMessage;
+  int _idSequence = 0;
+  int _coverSequence = 0;
+
+  bool get isLoading => _isLoading;
+  bool get hasReadError => _hasReadError;
+  bool get canMutate => !_isLoading && !_hasReadError;
+  String? get errorMessage => _errorMessage;
+  DateTime get now => _clock();
+
+  List<CountdownEvent> get events {
+    final currentTime = now;
+    final sorted = List<CountdownEvent>.of(_events);
+    sorted.sort((left, right) {
+      if (left.isPinned != right.isPinned) {
+        return left.isPinned ? -1 : 1;
+      }
+
+      final leftStatus = left.statusAt(currentTime);
+      final rightStatus = right.statusAt(currentTime);
+      if (leftStatus.isPast != rightStatus.isPast) {
+        return leftStatus.isPast ? 1 : -1;
+      }
+      if (leftStatus.isPast) {
+        return rightStatus.target.compareTo(leftStatus.target);
+      }
+
+      final targetComparison = leftStatus.target.compareTo(rightStatus.target);
+      return targetComparison != 0
+          ? targetComparison
+          : left.createdAt.compareTo(right.createdAt);
+    });
+    return List<CountdownEvent>.unmodifiable(sorted);
+  }
+
+  Future<void> initialize() {
+    return _initializationFuture ??= _load();
+  }
+
+  Future<void> retryLoad() {
+    if (!_hasReadError) {
+      return Future<void>.value();
+    }
+    _initializationFuture = _load();
+    return _initializationFuture!;
+  }
+
+  Future<void> _load() async {
+    _isLoading = true;
+    _notifySafely();
+
+    try {
+      final storedEvents = await repository.load();
+      _events
+        ..clear()
+        ..addAll(storedEvents ?? <CountdownEvent>[]);
+      if (storedEvents == null) {
+        _events.add(_newYearSample(now));
+        await repository.save(_events);
+      }
+      _hasReadError = false;
+      _errorMessage = null;
+    } on Object {
+      _events.clear();
+      _hasReadError = true;
+      _errorMessage = '无法读取本地倒数日。为保护原文件，当前已暂停编辑。';
+    } finally {
+      _isLoading = false;
+      _notifySafely();
+    }
+  }
+
+  Future<void> add({
+    required String title,
+    required DateTime targetAt,
+    required bool allDay,
+    required RepeatRule repeatRule,
+    required String emoji,
+    required int colorValue,
+    List<int>? coverBytes,
+    String? coverExtension,
+    List<int>? soundBytes,
+    String? soundExtension,
+    String? soundName,
+  }) {
+    final createdAt = now;
+    String? newCoverPath;
+    String? newSoundPath;
+    return _mutate(
+      (events) async {
+        _validateCoverInput(bytes: coverBytes, extension: coverExtension);
+        _validateSoundInput(
+          bytes: soundBytes,
+          extension: soundExtension,
+          name: soundName,
+        );
+        final id = _nextId(createdAt);
+        if (coverBytes != null) {
+          newCoverPath = await coverImageStore.save(
+            eventId: _nextCoverStorageId(id),
+            bytes: coverBytes,
+            extension: coverExtension!,
+          );
+        }
+        if (soundBytes != null) {
+          newSoundPath = await audioFileStore.save(
+            eventId: _nextSoundStorageId(id),
+            bytes: soundBytes,
+            extension: soundExtension!,
+          );
+        }
+        events.add(
+          CountdownEvent(
+            id: id,
+            title: title.trim(),
+            targetAt: targetAt,
+            allDay: allDay,
+            repeatRule: repeatRule,
+            emoji: emoji,
+            colorValue: colorValue,
+            createdAt: createdAt,
+            coverImagePath: newCoverPath,
+            soundPath: newSoundPath,
+            soundName: soundName,
+          ),
+        );
+      },
+      rollback: () async {
+        await _deleteCoverIfPresent(newCoverPath);
+        await _deleteSoundIfPresent(newSoundPath);
+      },
+    );
+  }
+
+  Future<void> update(
+    CountdownEvent event, {
+    List<int>? coverBytes,
+    String? coverExtension,
+    bool removeCover = false,
+    List<int>? soundBytes,
+    String? soundExtension,
+    String? soundName,
+    bool removeSound = false,
+  }) {
+    String? oldCoverPath;
+    String? newCoverPath;
+    String? oldSoundPath;
+    String? newSoundPath;
+    return _mutate(
+      (events) async {
+        _validateCoverInput(
+          bytes: coverBytes,
+          extension: coverExtension,
+          removeCover: removeCover,
+        );
+        _validateSoundInput(
+          bytes: soundBytes,
+          extension: soundExtension,
+          name: soundName,
+          removeSound: removeSound,
+        );
+        final index = events.indexWhere(
+          (candidate) => candidate.id == event.id,
+        );
+        if (index == -1) {
+          throw StateError('Countdown event ${event.id} does not exist.');
+        }
+        oldCoverPath = events[index].coverImagePath;
+        oldSoundPath = events[index].soundPath;
+        if (coverBytes != null) {
+          newCoverPath = await coverImageStore.save(
+            eventId: _nextCoverStorageId(event.id),
+            bytes: coverBytes,
+            extension: coverExtension!,
+          );
+        }
+        if (soundBytes != null) {
+          newSoundPath = await audioFileStore.save(
+            eventId: _nextSoundStorageId(event.id),
+            bytes: soundBytes,
+            extension: soundExtension!,
+          );
+        }
+        final coverPath = coverBytes != null
+            ? newCoverPath
+            : removeCover
+            ? null
+            : oldCoverPath;
+        final soundPath = soundBytes != null
+            ? newSoundPath
+            : removeSound
+            ? null
+            : oldSoundPath;
+        final selectedSoundName = soundBytes != null
+            ? soundName
+            : removeSound
+            ? null
+            : events[index].soundName;
+        events[index] = event.copyWith(
+          title: event.title.trim(),
+          coverImagePath: coverPath,
+          soundPath: soundPath,
+          soundName: selectedSoundName,
+        );
+      },
+      rollback: () async {
+        await _deleteCoverIfPresent(newCoverPath);
+        await _deleteSoundIfPresent(newSoundPath);
+      },
+      afterCommit: () async {
+        if ((newCoverPath != null || removeCover) &&
+            oldCoverPath != newCoverPath) {
+          await _deleteCoverIfPresent(oldCoverPath);
+        }
+        if ((newSoundPath != null || removeSound) &&
+            oldSoundPath != newSoundPath) {
+          await _deleteSoundIfPresent(oldSoundPath);
+        }
+      },
+    );
+  }
+
+  Future<void> delete(String id) {
+    String? removedCoverPath;
+    String? removedSoundPath;
+    return _mutate(
+      (events) {
+        final index = events.indexWhere((event) => event.id == id);
+        if (index == -1) {
+          throw StateError('Countdown event $id does not exist.');
+        }
+        removedCoverPath = events[index].coverImagePath;
+        removedSoundPath = events[index].soundPath;
+        events.removeAt(index);
+      },
+      afterCommit: () async {
+        await _deleteCoverIfPresent(removedCoverPath);
+        await _deleteSoundIfPresent(removedSoundPath);
+      },
+    );
+  }
+
+  Future<void> togglePinned(String id) {
+    return _mutate((events) {
+      final index = events.indexWhere((event) => event.id == id);
+      if (index == -1) {
+        throw StateError('Countdown event $id does not exist.');
+      }
+      events[index] = events[index].copyWith(isPinned: !events[index].isPinned);
+    });
+  }
+
+  void clearError() {
+    if (_errorMessage == null || _hasReadError) {
+      return;
+    }
+    _errorMessage = null;
+    _notifySafely();
+  }
+
+  void refreshTime() {
+    _notifySafely();
+  }
+
+  Future<void> _mutate(
+    FutureOr<void> Function(List<CountdownEvent>) change, {
+    FutureOr<void> Function()? rollback,
+    FutureOr<void> Function()? afterCommit,
+  }) {
+    final operation = _mutationQueue.then((_) async {
+      await initialize();
+      if (_hasReadError) {
+        throw StateError('Countdown storage is in read-only recovery mode.');
+      }
+      final previous = List<CountdownEvent>.of(_events);
+      try {
+        await change(_events);
+        _errorMessage = null;
+        _notifySafely();
+        await repository.save(_events);
+      } on Object catch (error, stackTrace) {
+        _events
+          ..clear()
+          ..addAll(previous);
+        if (rollback != null) {
+          try {
+            await rollback();
+          } on Object {
+            // The event state has still been rolled back. A failed cleanup can
+            // only leave an unreferenced cover, never lose the previous one.
+          }
+        }
+        _errorMessage = '保存失败，刚才的更改没有写入本地。';
+        _notifySafely();
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+
+      if (afterCommit != null) {
+        try {
+          await afterCommit();
+        } on Object {
+          // The event was committed successfully. Old orphaned covers are
+          // harmless and can be cleaned up by a later replacement/deletion.
+        }
+      }
+    });
+    _mutationQueue = operation.catchError((Object _) {});
+    return operation;
+  }
+
+  String _nextId(DateTime time) {
+    String candidate;
+    do {
+      _idSequence += 1;
+      candidate =
+          '${time.microsecondsSinceEpoch.toRadixString(36)}-$_idSequence';
+    } while (_events.any((event) => event.id == candidate));
+    return candidate;
+  }
+
+  String _nextCoverStorageId(String eventId) {
+    _coverSequence += 1;
+    final timestamp = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+    return '${eventId}_cover_${timestamp}_$_coverSequence';
+  }
+
+  String _nextSoundStorageId(String eventId) {
+    _coverSequence += 1;
+    final timestamp = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+    return '${eventId}_sound_${timestamp}_$_coverSequence';
+  }
+
+  static void _validateCoverInput({
+    required List<int>? bytes,
+    required String? extension,
+    bool removeCover = false,
+  }) {
+    if ((bytes == null) != (extension == null)) {
+      throw ArgumentError(
+        'Cover bytes and extension must be provided together.',
+      );
+    }
+    if (bytes != null && removeCover) {
+      throw ArgumentError('A cover cannot be replaced and removed together.');
+    }
+  }
+
+  static void _validateSoundInput({
+    required List<int>? bytes,
+    required String? extension,
+    required String? name,
+    bool removeSound = false,
+  }) {
+    if ((bytes == null) != (extension == null) ||
+        (bytes == null) != (name == null)) {
+      throw ArgumentError(
+        'Sound bytes, extension, and name must be provided together.',
+      );
+    }
+    if (bytes != null && removeSound) {
+      throw ArgumentError('A sound cannot be replaced and removed together.');
+    }
+  }
+
+  Future<void> _deleteCoverIfPresent(String? path) async {
+    if (path != null) {
+      await coverImageStore.delete(path);
+    }
+  }
+
+  Future<void> _deleteSoundIfPresent(String? path) async {
+    if (path != null) {
+      await audioFileStore.delete(path);
+    }
+  }
+
+  static CountdownEvent _newYearSample(DateTime now) {
+    final year = now.year + 1;
+    return CountdownEvent(
+      id: 'welcome-new-year-$year',
+      title: '新年',
+      targetAt: DateTime(year),
+      repeatRule: RepeatRule.yearly,
+      emoji: '🎆',
+      colorValue: 0xFF6750A4,
+      createdAt: now,
+      isPinned: true,
+    );
+  }
+
+  void _notifySafely() {
+    if (!_isDisposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    super.dispose();
+  }
+}
