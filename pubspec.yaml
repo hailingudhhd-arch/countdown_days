@@ -7,6 +7,7 @@ environment:
   sdk: ^3.13.1
 
 dependencies:
+  archive: ^4.1.0
   crypto: ^3.0.7
   file_selector: ^1.1.0
   flutter:

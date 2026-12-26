@@ -141,6 +141,39 @@ docs/                        调研、开发与许可证说明
 - 主保存失败：仓库级原子写入与 `.tmp` 清理保证失败保存不会污染主文件；控制器恢复内存事件并再次调用 `repository.save(previous)` 把导入前数据写回存储。写回成功提示“导入失败，已回滚到导入前的数据。”；写回也失败时提示“导入失败，自动回滚写入也失败，请使用导入前备份恢复。”。
 - 合并导入没有新增事件时不创建快照也不写入存储。
 
+## 完整备份（`.cdbak`）与事务导入
+
+### 备份包格式
+
+```text
+manifest.json
+countdowns.json
+checksums.json
+assets/covers/<file>
+assets/audio/<file>
+```
+
+- `manifest.json` 记录 `format: "countdown-days-full-backup"`、`formatVersion: 1`、`appName`、`createdAt`（UTC）、`eventCount`、`coverCount`、`audioCount`。`formatVersion` 只描述备份容器；事件数据仍由 `countdowns.json` 内的 `schemaVersion` 描述。
+- `countdowns.json` 由 `CountdownStoreCodec.encode` 生成，事件模型与字段语义不变；导出时把设备绝对路径替换成包内相对标识 `assets/covers/<name>` 或 `assets/audio/<name>`，导入时再从暂存资源映射回目标设备的受管绝对路径。
+- `checksums.json` 的 `algorithm` 为 `sha256`：`eventData.path/digest` 校验整个 `countdowns.json` 原始字节，`covers[]` 与 `audio[]` 逐文件记录 `path/digest`；文件列表必须与包内资产一一对应，数量必须与 manifest 一致。事件数组的内层 `integrity` 仍由 `CountdownStoreCodec` 校验。
+- 上限：单个归档 ≤ 256 MB、解压总量 ≤ 512 MB、条目数 ≤ 5000、`countdowns.json` ≤ 20 MB、单个封面 ≤ 10 MB、单个音频 ≤ 50 MB。ZIP 内只允许上述根文件、`assets/`、`assets/covers/`、`assets/audio/` 目录；拒绝符号链接、重复条目、绝对路径、盘符、反斜杠、`.`/`..`/空路径段。
+- 该 SHA-256 清单用于发现损坏、缺件或普通改动，不是数字签名，不防有意篡改。旧版纯 JSON 导入导出、`schemaVersion` 1→2 兼容、既有默认路径文件名（`countdowns.v1.json`）均保持不变。
+
+### 暂存/提交两阶段与恢复
+
+1. 解析与校验：解码 ZIP，校验 manifest、校验和、事件数据（`schemaVersion` 1/2、字段、严格日期、重复 ID）以及事件引用的每个媒体文件都在包内存在。
+2. 准备：由 `CountdownExchange.buildPlan` 计算合并/替换结果；把资源写入 `<应用数据>/countdown_days/staging/<txnId>/`，再创建 `pre-full-import` 快照，最后原子写入 `backups/full-import-journal.json`（记录事务 ID、暂存目录、导入前事件快照与计划资源路径）。
+3. 提交：从暂存区调用现有 `FileCoverImageStore.save` / `FileAudioFileStore.save` 写入受管目录，替换事件资源路径；`repository.save(finalEvents)` 后重新 `load()` 并对比规范编码确认提交成功。
+4. 成功收尾：清理 `previous` 事件引用、但导入后不再被引用的旧封面/音频（删除失败仅写入 `cleanupWarnings`，不回滚已提交数据）；清理暂存目录与事务日志；控制器此时才替换内存事件并通知界面。
+5. 失败回滚：提交前失败不修改事件 JSON 并删除本次新资源与暂存；JSON 保存或回读校验失败时重新写回 `previous` 并回读确认，成功后删除新资源并清理日志；若回滚写入也失败，保留新资源与事务日志并抛出 `failureState: rollbackFailed`，界面提示使用导入前快照。
+6. 启动恢复：控制器加载仓库前调用 `recoverInterruptedImport`。无日志时清理残留 `staging/` 与日志 `.tmp`；有日志时若仓库数据仍等于日志中的 `previousCountdowns`，视为未提交并删除日志列出的新资源、写回 `previous` 并回读验证；若数据已变化视为已提交，仅清理暂存与日志。日志损坏或路径越界会抛 `FullBackupException`，控制器进入只读保护状态，不改动本地数据。
+7. 孤儿资源扫描与人工确认清理尚未实现；当前不会自动删除未被任何事件引用的历史文件。
+
+### 测试
+
+- `test/features/countdowns/data/full_backup_test.dart`：正常导出/恢复、合并重复与资源映射、全重复无快照、空备份替换拒绝、schemaVersion 1 兼容、缺失/空资源导出拒绝、缺失引用拒绝、事件/封面/音频/内层 SHA-256 不匹配、JSON/清单/ZIP 损坏、不支持版本、ZIP 路径穿越、资源写入后提交失败回滚、旧资源清理失败警告、导入中途中断后的启动恢复、损坏恢复日志保护。
+- `test/features/countdowns/presentation/countdown_data_transfer_test.dart`：完整备份预览（资源计数、校验徽标、合并/替换切换、全重复禁用）、导出保存与结果提示、导入取消/确认与结果提示、被篡改的备份在写入前被拒绝、`.cdbak` 文件解码上限。
+
 ## CI、覆盖率、产物与发布
 
 ### 工具链与工作流
@@ -221,7 +254,7 @@ docs/                        调研、开发与许可证说明
 - 每个缺陷修复至少补一项回归测试；日期相关改动补闰年、月末、跨年、跨午夜或 UTC 边界用例。
 - 仓库测试使用 `Directory.systemTemp.createTemp` 并在 `tearDown` 删除目录。
 - 组件测试优先使用内存仓库和确定性时间，不依赖真实时钟与网络。
-- 配置一致性测试位于 `test/tooling_config_test.dart`；修改 `toolchain_versions.json`、`.fvmrc`、`pubspec.yaml` 版本/Dart 约束、安装脚本默认版本、平台应用标识或 `CHANGELOG.md` 版本段时需同步维护。当前测试总数为 228 项。
+- 配置一致性测试位于 `test/tooling_config_test.dart`；修改 `toolchain_versions.json`、`.fvmrc`、`pubspec.yaml` 版本/Dart 约束、安装脚本默认版本、平台应用标识或 `CHANGELOG.md` 版本段时需同步维护。当前测试总数为 260 项（数据持久化阶段二完成时）。
 - 测试数量与结果以实际运行为准，不把 CI 构建通过写成真机验证通过。
 
 ## 发布检查清单

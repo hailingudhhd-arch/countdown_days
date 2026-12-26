@@ -14,7 +14,8 @@
 | `media_kit_libs_audio` | `^1.0.7` | 音频平台原生库 | MIT |
 | `file_selector` | `^1.1.0` | 系统文件选择与保存 | BSD-3-Clause |
 | `launch_at_startup` | `^0.5.1` | Windows 开机自启动 | MIT |
-| `crypto` | `^3.0.7` | 事件存储 SHA-256 校验 | BSD-3-Clause |
+| `crypto` | `^3.0.7` | 事件存储与完整备份的 SHA-256 校验 | BSD-3-Clause |
+| `archive` | `^4.1.0` | `.cdbak` 完整备份 ZIP 容器的打包与解包（原为 `media_kit` 传递依赖，现直接依赖） | MIT |
 
 ## 开发依赖
 

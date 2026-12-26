@@ -20,7 +20,7 @@ abstract interface class CoverImageStore {
 
 typedef CoverImageDirectoryProvider = Future<Directory> Function();
 
-const Set<String> _allowedExtensions = <String>{
+const Set<String> allowedCoverImageExtensions = <String>{
   'jpg',
   'jpeg',
   'png',
@@ -35,7 +35,7 @@ class FileCoverImageStore implements CoverImageStore {
         directoryProvider:
             directoryProvider ?? getCountdownApplicationSupportDirectory,
         subdirectory: 'covers',
-        allowedExtensions: _allowedExtensions,
+        allowedExtensions: allowedCoverImageExtensions,
         label: 'Cover',
       );
 
@@ -66,7 +66,7 @@ class MemoryCoverImageStore implements CoverImageStore {
 
   final ManagedMemoryStore _store = ManagedMemoryStore(
     root: _root,
-    allowedExtensions: _allowedExtensions,
+    allowedExtensions: allowedCoverImageExtensions,
     label: 'Cover',
   );
 

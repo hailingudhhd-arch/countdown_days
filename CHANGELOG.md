@@ -12,6 +12,17 @@
 - 文档修正：README、DEVELOPMENT、ARCHITECTURE、PRIVACY、TROUBLESHOOTING 明确 SHA-256 只覆盖事件 JSON 数组，用于完整性检查，不防有意篡改，也不覆盖媒体/设置文件；记录 `countdowns.v1.json` 为历史兼容文件名、内部 schema 当前为 2，不重命名以免影响已有数据。
 - 新增 11 项测试（音频错误桥接与会话 4、并发读写 1、缺失/损坏媒体界面 4、媒体文件检查 2），测试总数 239。
 
+### 数据持久化与资源管理（阶段二：`.cdbak` 完整备份与两阶段事务导入）
+
+- 新增直接依赖 `archive: ^4.1.0`（MIT，已登记到 `docs/THIRD_PARTY_NOTICES.md`），用于生成和解析 ZIP 容器。
+- 新增 `lib/features/countdowns/data/full_backup.dart`：`FullBackupService` 导出 `.cdbak` 完整备份包（`manifest.json`、`countdowns.json`、`checksums.json`、`assets/covers/`、`assets/audio/`），事件、封面、音频分别计算 SHA-256；`manifest` 含格式标识与独立 `formatVersion: 1`、应用名、创建时间及事件/封面/音频计数；导出时把设备绝对路径替换为包内相对资源标识，导入时映射回受管目录。
+- 解析安全：ZIP 完整性、条目数/单文件/总解压大小上限、拒绝符号链接、重复条目、绝对路径、盘符、反斜杠、`.`/`..`/空段与非预期目录；事件 JSON 复用 `CountdownStoreCodec.parseEnvelope` 与 `CountdownExchange.inspect`，兼容 `schemaVersion` 1/2 并校验内层摘要、字段、严格日期与重复 ID。
+- 两阶段事务导入：资源先写入 `staging/<txnId>/`，随后创建 `pre-full-import` 快照与原子事务日志 `backups/full-import-journal.json`，再经现有受管文件存储落盘并提交事件 JSON；提交后重新 `load()` 比对规范编码确认成功才清理旧引用资源与事务数据。失败自动回滚旧 JSON、删除本次新资源并保留原有封面/音频；回滚写入也失败时保留日志并提示使用导入前快照。
+- 启动恢复：`CountdownController` 加载仓库前调用 `recoverInterruptedImport`，无日志清理残留 `staging/` 与日志 `.tmp`，有日志按当前数据是否已变化判断未提交回滚或已提交清理；日志损坏/越界时进入只读保护而不改数据。
+- 界面：设置“数据迁移与备份”新增“导出完整备份 (.cdbak)”“导入完整备份 (.cdbak)”；导入预览展示格式版本、全资源 SHA-256 已验证徽标、事件与封面/音频资源数量、重复/合并/替换统计，确认前可取消；导出通过桌面系统保存对话框或 Android/iOS 私有 `exports/` 目录保存，字节写入复用 `.tmp → .bak` 原子替换逻辑。旧版纯 JSON 导入导出入口与行为保持不变。
+- 文档同步：README、ARCHITECTURE、DEVELOPMENT、PRIVACY、TROUBLESHOOTING 补充 `.cdbak` 结构、SHA-256 完整性边界（非数字签名、不防有意篡改）、事务/恢复流程、隐私数据项与故障排查。
+- 新增 21 项测试（`full_backup_test.dart` 15 项服务/事务/恢复测试；数据迁移界面测试新增完整备份预览、全重复禁用合并、导出流程、导入取消/确认、篡改备份拒绝与 `.cdbak` 解码上限共 6 项），全量 260 项通过；`dart format` 与 `flutter analyze --no-pub --fatal-infos --fatal-warnings` 通过。孤儿资源扫描与人工确认清理留待阶段三，尚未实现。
+
 ### 正式发布准备
 
 - 版本一致性：核验 `pubspec.yaml` 为语义化版本 `0.1.2+3`（标签应为 `v0.1.2`），`installer/countdown_days.iss` 默认版本 `0.1.2` 与 `CHANGELOG.md` 的 `[0.1.2]` 段一致；`dart tool/release_check.dart --manifest-only` 与 `--tag v0.1.2` 本地校验通过并成功生成发布说明。`[Unreleased]` 中的改动尚未升版本，正式打标签前由发布负责人决定版本号与日期。

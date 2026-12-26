@@ -3795,6 +3795,34 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
     }
   }
 
+  Future<void> _runFullBackupImportFlow() async {
+    if (_isDataTransferBusy) {
+      return;
+    }
+    setState(() => _isDataTransferBusy = true);
+    try {
+      await showCountdownFullBackupImportFlow(context, widget.controller);
+    } finally {
+      if (mounted) {
+        setState(() => _isDataTransferBusy = false);
+      }
+    }
+  }
+
+  Future<void> _runFullBackupExportFlow() async {
+    if (_isDataTransferBusy) {
+      return;
+    }
+    setState(() => _isDataTransferBusy = true);
+    try {
+      await showCountdownFullBackupExportFlow(context, widget.controller);
+    } finally {
+      if (mounted) {
+        setState(() => _isDataTransferBusy = false);
+      }
+    }
+  }
+
   Future<void> _setLaunchAtStartup(bool enabled) async {
     setState(() => _isSavingLaunchAtStartup = true);
     try {
@@ -4406,7 +4434,9 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
               const SizedBox(height: 4),
               Text(
                 '导出全部或按分类、目标日期筛选的事件为 JSON；导入会先校验 schemaVersion 与 SHA-256 摘要，'
-                '预览确认后才写入，并在导入前自动备份。兼容旧版 schemaVersion 1 文件。',
+                '预览确认后才写入，并在导入前自动备份。兼容旧版 schemaVersion 1 文件。\n'
+                '完整备份（.cdbak）会额外打包封面和音频，并分别计算 SHA-256；导入采用暂存与事务日志，'
+                '失败自动回滚，不破坏原有数据。',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -4437,6 +4467,33 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
                       ),
                     ),
                   ),
+                  if (widget.controller.supportsFullBackup) ...[
+                    JellyButton(
+                      child: LiquidGlassCapsule(
+                        tintColor: theme.colorScheme.primary,
+                        child: TextButton.icon(
+                          key: const ValueKey('export-full-backup-button'),
+                          onPressed: _isDataTransferBusy
+                              ? null
+                              : _runFullBackupExportFlow,
+                          icon: const Icon(Icons.inventory_2_outlined),
+                          label: const Text('导出完整备份 (.cdbak)'),
+                        ),
+                      ),
+                    ),
+                    JellyButton(
+                      child: LiquidGlassCapsule(
+                        child: TextButton.icon(
+                          key: const ValueKey('import-full-backup-button'),
+                          onPressed: _isDataTransferBusy
+                              ? null
+                              : _runFullBackupImportFlow,
+                          icon: const Icon(Icons.settings_backup_restore),
+                          label: const Text('导入完整备份 (.cdbak)'),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 10),

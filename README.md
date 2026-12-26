@@ -59,6 +59,8 @@
 
 液态玻璃设置底部新增「数据迁移与备份」：可以把全部事件、置顶/重复/单次分类事件或指定目标日期范围内的事件导出为带版本与 SHA-256 摘要的 JSON；导入支持选择本地 JSON、查看校验与重复统计预览，再选择合并导入或完整替换。导入确认前不会改动数据，确认后先自动写入 `countdown_days/backups/pre-import-*.json` 快照；备份失败或保存失败会中止并回滚。旧版 `schemaVersion: 1` 文件可导入并提示无摘要。桌面端使用系统保存对话框，Android/iOS 当前写入应用私有 `countdown_days/exports/` 目录。详细规则见 [开发指南](docs/DEVELOPMENT.md)。
 
+同一设置区还提供 **完整备份（`.cdbak`）**：ZIP 容器内包含 `manifest.json`、`countdowns.json`、`checksums.json` 与 `assets/covers/`、`assets/audio/`，对事件数据、每个封面和每个音频分别记录 SHA-256，跨设备导入时可一并恢复媒体。导入采用“暂存 → 校验 → 备份快照 → 事务日志 → 提交 JSON → 回读验证 → 清理旧资源”的两阶段流程；任一步骤失败会回滚并保留原有封面和音频，若应用在导入中途退出，下次启动会根据 `backups/full-import-journal.json` 自动回滚未完成的导入。`.cdbak` 的 SHA-256 用于发现损坏与不一致，同样不是数字签名，不防有意篡改。完整备份格式与测试见 [架构文档](docs/ARCHITECTURE.md) 与 [开发指南](docs/DEVELOPMENT.md)。
+
 后台运行方面，Windows/Linux/macOS 窗口隐藏或最小化后会继续保留倒数刷新定时器；Android/iOS 退到后台时由系统决定是否暂挂，重新回到前台会用当前真实时间重新计算，不会出现倒数跳停。Android 端已接入系统 `AlarmManager` 到期闹钟、本地通知与自定义声音前台播放服务（需要通知权限；缺少精确闹钟权限时会提示），其他平台尚未接入系统级后台通知。
 
 Windows 版提供标准安装程序：安装时会把完整运行目录、67 首内置音频和音频解码器一起安装，并创建开始菜单入口；桌面快捷方式可按需勾选。应用右上角的“液态玻璃设置”内提供“开机自启动”开关，默认关闭。开启后会只为当前 Windows 用户登记启动项，关闭会立即移除该项，无需重装或管理员权限。
@@ -113,6 +115,9 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | 2026-12-26 | `f1c3784` | 227 | 新增 2 项工具链/版本一致性测试 | 固定工具链、覆盖率门槛、五平台 Release 产物归档、OSV-Scanner 依赖审计与语义化标签 Release 流程；本地覆盖率 92.67% / 85.16% / 86.49% / 84.91%；`dart tool/release_check.dart` 与 `scripts/package_windows.ps1 -SkipInstaller` 通过 |
 | 2026-12-26 | CI run `51954285092`（head `9fb6f79`） | 227 | — | 七个 job（质量检查、依赖审计与五平台构建）全部通过并归档产物；`release.yml` 已通过 actionlint 静态校验，首次正式标签发布尚未执行 |
 | 2026-12-26 | 第三轮审查（基线 `ece36f9`） | 228 | 新增 1 项应用标识/名称/版本一致性测试 | 移除占位应用标识，补齐四类平台支持状态与测试记录；`dart format`、`flutter analyze`、`flutter test` 结果见本轮提交说明 |
+
+| 2026-12-27 | `bd6872b` | 239 | 新增 11 项音频错误、缺失资源与并发读写测试 | 数据持久化与资源管理阶段一；`dart format`、`flutter analyze`、`flutter test` 通过；本地 Android 构建因仅有 JRE 未验证，CI 尚未运行 |
+| 2026-12-27 | 本轮提交（阶段二） | 260 | 新增 21 项完整备份、事务导入与界面测试 | `.cdbak` 完整备份与两阶段事务导入；`dart format` 0 改动、`flutter analyze --fatal-infos --fatal-warnings` 无问题、全量 `flutter test` 260 项通过；CI 尚未运行，孤儿资源扫描未实现 |
 
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
 

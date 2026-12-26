@@ -14,6 +14,8 @@ import 'package:countdown_days/features/countdowns/application/countdown_control
 import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
 import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
+import 'package:countdown_days/features/countdowns/data/full_backup.dart';
+import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_audio_player.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_editor_screen.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_home_screen.dart';
@@ -33,6 +35,7 @@ class App extends StatefulWidget {
     this.coverImageStore,
     this.backgroundStore,
     this.audioFileStore,
+    this.fullBackupService,
     this.glassSettingsStore,
     this.launchAtStartupService,
     this.petRepository,
@@ -49,6 +52,7 @@ class App extends StatefulWidget {
   final CoverImageStore? coverImageStore;
   final AppBackgroundStore? backgroundStore;
   final AudioFileStore? audioFileStore;
+  final FullBackupService? fullBackupService;
   final GlassSettingsStore? glassSettingsStore;
   final LaunchAtStartupService? launchAtStartupService;
   final PetRepository? petRepository;
@@ -126,10 +130,24 @@ class _AppState extends State<App> with WidgetsBindingObserver {
               : MemoryPetRepository()),
       clock: clock,
     );
+    final coverStore = widget.coverImageStore ?? FileCoverImageStore();
+    final audioStore = widget.audioFileStore ?? FileAudioFileStore();
+    final repository = widget.repository ?? JsonFileCountdownRepository();
+    final fullBackupService =
+        widget.fullBackupService ??
+        (widget.repository == null
+            ? FullBackupService(
+                directoryProvider: getCountdownApplicationSupportDirectory,
+                coverImageStore: coverStore,
+                audioFileStore: audioStore,
+                clock: clock,
+              )
+            : null);
     _controller = CountdownController(
-      repository: widget.repository ?? JsonFileCountdownRepository(),
-      coverImageStore: widget.coverImageStore,
-      audioFileStore: widget.audioFileStore,
+      repository: repository,
+      coverImageStore: coverStore,
+      audioFileStore: audioStore,
+      fullBackupService: fullBackupService,
       clock: clock,
     );
     _audioSession = GlobalCountdownAudioSession(

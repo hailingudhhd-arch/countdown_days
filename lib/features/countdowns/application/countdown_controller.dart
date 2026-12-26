@@ -4,6 +4,7 @@ import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_exchange.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
 import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
+import 'package:countdown_days/features/countdowns/data/full_backup.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:flutter/foundation.dart';
 
@@ -30,6 +31,7 @@ class CountdownController extends ChangeNotifier {
     required this.repository,
     CoverImageStore? coverImageStore,
     AudioFileStore? audioFileStore,
+    this.fullBackupService,
     CountdownClock? clock,
   }) : coverImageStore = coverImageStore ?? FileCoverImageStore(),
        audioFileStore = audioFileStore ?? FileAudioFileStore(),
@@ -38,6 +40,7 @@ class CountdownController extends ChangeNotifier {
   final CountdownRepository repository;
   final CoverImageStore coverImageStore;
   final AudioFileStore audioFileStore;
+  final FullBackupService? fullBackupService;
   final CountdownClock _clock;
   final List<CountdownEvent> _events = <CountdownEvent>[];
 
@@ -53,6 +56,7 @@ class CountdownController extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get hasReadError => _hasReadError;
   bool get canMutate => !_isLoading && !_hasReadError;
+  bool get supportsFullBackup => fullBackupService != null;
   String? get errorMessage => _errorMessage;
   DateTime get now => _clock();
 
@@ -98,6 +102,10 @@ class CountdownController extends ChangeNotifier {
     _notifySafely();
 
     try {
+      final fullBackup = fullBackupService;
+      if (fullBackup != null) {
+        await fullBackup.recoverInterruptedImport(repository: repository);
+      }
       final storedEvents = await repository.load();
       _events
         ..clear()
@@ -108,6 +116,10 @@ class CountdownController extends ChangeNotifier {
       }
       _hasReadError = false;
       _errorMessage = null;
+    } on FullBackupException catch (error) {
+      _events.clear();
+      _hasReadError = true;
+      _errorMessage = '完整备份自动恢复失败，为保护数据已暂停编辑：${error.message}';
     } on Object {
       _events.clear();
       _hasReadError = true;
@@ -421,6 +433,79 @@ class CountdownController extends ChangeNotifier {
     });
     _mutationQueue = operation.then<void>((_) {}).catchError((Object _) {});
     return operation;
+  }
+
+  Future<FullBackupInspection> inspectFullBackup(Uint8List bytes) async {
+    await initialize();
+    if (_hasReadError) {
+      throw StateError('Countdown storage is in read-only recovery mode.');
+    }
+    final service = _requireFullBackupService();
+    return service.inspectBackup(
+      Uint8List.fromList(bytes),
+      existing: List<CountdownEvent>.of(_events),
+    );
+  }
+
+  Future<FullBackupExportResult> exportFullBackup() {
+    final operation = _mutationQueue.then((_) async {
+      await initialize();
+      if (_hasReadError) {
+        throw StateError('Countdown storage is in read-only recovery mode.');
+      }
+      final service = _requireFullBackupService();
+      return service.exportBackup(List<CountdownEvent>.of(_events));
+    });
+    _mutationQueue = operation.then<void>((_) {}).catchError((Object _) {});
+    return operation;
+  }
+
+  Future<FullBackupImportOutcome> importFullBackup(
+    Uint8List bytes, {
+    required CountdownImportMode mode,
+  }) {
+    final snapshot = Uint8List.fromList(bytes);
+    final operation = _mutationQueue.then((_) async {
+      await initialize();
+      if (_hasReadError) {
+        throw StateError('Countdown storage is in read-only recovery mode.');
+      }
+      final service = _requireFullBackupService();
+      final previous = List<CountdownEvent>.of(_events);
+      try {
+        final outcome = await service.importArchive(
+          repository: repository,
+          bytes: snapshot,
+          existing: previous,
+          mode: mode,
+        );
+        _events
+          ..clear()
+          ..addAll(outcome.events);
+        _errorMessage = null;
+        _notifySafely();
+        return outcome;
+      } on FullBackupException catch (error, stackTrace) {
+        _errorMessage = switch (error.failureState) {
+          FullBackupFailureState.unchanged => error.message,
+          FullBackupFailureState.rolledBack => '完整备份导入失败，已回滚到导入前的数据。',
+          FullBackupFailureState.rollbackFailed =>
+            '完整备份导入失败，自动回滚写入也失败，请使用导入前备份恢复。',
+        };
+        _notifySafely();
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+    });
+    _mutationQueue = operation.then<void>((_) {}).catchError((Object _) {});
+    return operation;
+  }
+
+  FullBackupService _requireFullBackupService() {
+    final service = fullBackupService;
+    if (service == null) {
+      throw StateError('完整备份在当前运行模式不可用。');
+    }
+    return service;
   }
 
   static void _validateImportedEvents(List<CountdownEvent> events) {

@@ -16,7 +16,7 @@ abstract interface class AudioFileStore {
 
 typedef AudioDirectoryProvider = Future<Directory> Function();
 
-const Set<String> _allowedExtensions = <String>{
+const Set<String> allowedAudioFileExtensions = <String>{
   'mp3',
   'wav',
   'm4a',
@@ -32,7 +32,7 @@ class FileAudioFileStore implements AudioFileStore {
         directoryProvider:
             directoryProvider ?? getCountdownApplicationSupportDirectory,
         subdirectory: 'sounds',
-        allowedExtensions: _allowedExtensions,
+        allowedExtensions: allowedAudioFileExtensions,
         label: 'Audio',
         maximumBytes: maximumAudioBytes,
       );
@@ -57,7 +57,7 @@ class MemoryAudioFileStore implements AudioFileStore {
 
   final ManagedMemoryStore _store = ManagedMemoryStore(
     root: _root,
-    allowedExtensions: _allowedExtensions,
+    allowedExtensions: allowedAudioFileExtensions,
     label: 'Audio',
     maximumBytes: maximumAudioBytes,
   );

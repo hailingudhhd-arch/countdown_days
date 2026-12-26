@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:countdown_days/features/countdowns/application/countdown_controller.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_exchange.dart';
+import 'package:countdown_days/features/countdowns/data/full_backup.dart';
 import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:countdown_days/platform/platform_io.dart';
@@ -12,6 +14,23 @@ const int countdownImportMaxBytes = 20 * 1024 * 1024;
 const String countdownImportSizeErrorMessage = 'JSON 文件不能超过 20 MB';
 const String countdownImportEmptyErrorMessage = '所选 JSON 文件是空文件';
 const String countdownImportEncodingErrorMessage = '所选文件不是有效的 UTF-8 文本';
+const int countdownFullBackupMaxBytes = 256 * 1024 * 1024;
+const String countdownFullBackupSizeErrorMessage = '完整备份文件不能超过 256 MB';
+const String countdownFullBackupEmptyErrorMessage = '所选完整备份文件是空文件';
+
+class CountdownFullBackupFile {
+  const CountdownFullBackupFile({required this.name, required this.bytes});
+
+  final String name;
+  final Uint8List bytes;
+}
+
+typedef CountdownFullBackupPicker = Future<CountdownFullBackupFile?> Function();
+
+typedef CountdownFullBackupSaver = Future<String?> Function({
+  required String suggestedName,
+  required Uint8List bytes,
+});
 
 class CountdownImportFile {
   const CountdownImportFile({required this.name, required this.content});
@@ -44,6 +63,13 @@ const XTypeGroup _jsonTypeGroup = XTypeGroup(
   extensions: <String>['json'],
   mimeTypes: <String>['application/json'],
   uniformTypeIdentifiers: <String>['public.json'],
+);
+
+const XTypeGroup _fullBackupTypeGroup = XTypeGroup(
+  label: '倒数日完整备份',
+  extensions: <String>[fullBackupFileExtension],
+  mimeTypes: <String>['application/zip'],
+  uniformTypeIdentifiers: <String>['public.data'],
 );
 
 Future<CountdownImportFile?> pickCountdownJsonFile() async {
@@ -82,6 +108,74 @@ CountdownImportFile decodeCountdownImportBytes({
   return CountdownImportFile(name: name, content: content);
 }
 
+CountdownFullBackupFile decodeCountdownFullBackupBytes({
+  required String name,
+  required List<int> bytes,
+  int maximumBytes = countdownFullBackupMaxBytes,
+}) {
+  if (bytes.isEmpty) {
+    throw const FormatException(countdownFullBackupEmptyErrorMessage);
+  }
+  if (bytes.length > maximumBytes) {
+    throw const FormatException(countdownFullBackupSizeErrorMessage);
+  }
+  return CountdownFullBackupFile(name: name, bytes: Uint8List.fromList(bytes));
+}
+
+Future<CountdownFullBackupFile?> pickCountdownFullBackupFile() async {
+  final selected = await openFile(
+    acceptedTypeGroups: const <XTypeGroup>[_fullBackupTypeGroup],
+  );
+  if (selected == null) {
+    return null;
+  }
+  final length = await selected.length();
+  if (length > countdownFullBackupMaxBytes) {
+    throw const FormatException(countdownFullBackupSizeErrorMessage);
+  }
+  if (length == 0) {
+    throw const FormatException(countdownFullBackupEmptyErrorMessage);
+  }
+  final bytes = await selected.readAsBytes();
+  return decodeCountdownFullBackupBytes(name: selected.name, bytes: bytes);
+}
+
+Future<String?> saveCountdownFullBackupFile({
+  required String suggestedName,
+  required Uint8List bytes,
+}) async {
+  var targetName = suggestedName;
+  if (!targetName.toLowerCase().endsWith('.$fullBackupFileExtension')) {
+    targetName = '$targetName.$fullBackupFileExtension';
+  }
+  if (Platform.isAndroid || Platform.isIOS) {
+    final root = await getCountdownApplicationSupportDirectory();
+    final directory = Directory(
+      '${root.path}${Platform.pathSeparator}countdown_days'
+      '${Platform.pathSeparator}exports',
+    );
+    final file = File('${directory.path}${Platform.pathSeparator}$targetName');
+    await writeCountdownExportBytes(file, bytes);
+    return file.path;
+  }
+
+  final location = await getSaveLocation(
+    suggestedName: targetName,
+    acceptedTypeGroups: const <XTypeGroup>[_fullBackupTypeGroup],
+  );
+  if (location == null) {
+    return null;
+  }
+  final selectedPath = location.path;
+  final normalizedPath =
+      selectedPath.toLowerCase().endsWith('.$fullBackupFileExtension')
+      ? selectedPath
+      : '$selectedPath.$fullBackupFileExtension';
+  final file = File(normalizedPath);
+  await writeCountdownExportBytes(file, bytes);
+  return file.path;
+}
+
 Future<String?> saveCountdownJsonFile({
   required String suggestedName,
   required String content,
@@ -114,14 +208,18 @@ Future<String?> saveCountdownJsonFile({
 }
 
 /// Replaces [target] via a same-directory temporary file so an interrupted or
-/// failed export never leaves a truncated JSON file at the destination.
-Future<void> writeCountdownExportFile(File target, String content) async {
+/// failed export never leaves a truncated file at the destination.
+Future<void> writeCountdownExportFile(File target, String content) {
+  return writeCountdownExportBytes(target, utf8.encode(content));
+}
+
+Future<void> writeCountdownExportBytes(File target, List<int> bytes) async {
   final parent = target.parent;
   await parent.create(recursive: true);
   final temporary = File('${target.path}.tmp');
   final backup = File('${target.path}.bak');
   try {
-    await temporary.writeAsString(content, flush: true);
+    await temporary.writeAsBytes(bytes, flush: true);
     if (await target.exists()) {
       if (await backup.exists()) {
         await backup.delete();
@@ -248,6 +346,416 @@ Future<void> showCountdownExportFlow(
     message:
         '已导出 ${result.exportedCount} 条事件到：\n${result.path}\n\n文件名：${result.suggestedName}',
   );
+}
+
+Future<void> showCountdownFullBackupImportFlow(
+  BuildContext context,
+  CountdownController controller, {
+  CountdownFullBackupPicker picker = pickCountdownFullBackupFile,
+}) async {
+  if (!controller.supportsFullBackup) {
+    await _showMessageDialog(
+      context,
+      title: '完整备份不可用',
+      message: '当前运行模式未启用完整备份导入。',
+      isError: true,
+    );
+    return;
+  }
+  final CountdownFullBackupFile? picked;
+  try {
+    picked = await picker();
+  } on Object catch (error) {
+    if (context.mounted) {
+      await _showMessageDialog(
+        context,
+        title: '无法读取完整备份文件',
+        message: error is FormatException ? error.message : '$error',
+        isError: true,
+      );
+    }
+    return;
+  }
+  if (picked == null || !context.mounted) {
+    return;
+  }
+  final selected = picked;
+
+  final FullBackupInspection inspection;
+  try {
+    inspection = await controller.inspectFullBackup(picked.bytes);
+  } on FullBackupException catch (error) {
+    if (context.mounted) {
+      await _showMessageDialog(
+        context,
+        title: '完整备份校验未通过',
+        message: error.message,
+        isError: true,
+      );
+    }
+    return;
+  } on Object catch (error) {
+    if (context.mounted) {
+      await _showMessageDialog(
+        context,
+        title: '完整备份校验未通过',
+        message: '$error',
+        isError: true,
+      );
+    }
+    return;
+  }
+  if (!context.mounted) {
+    return;
+  }
+
+  final mode = await showDialog<CountdownImportMode>(
+    context: context,
+    builder: (dialogContext) => CountdownFullBackupImportPreviewDialog(
+      fileName: selected.name,
+      inspection: inspection,
+    ),
+  );
+  if (mode == null || !context.mounted) {
+    return;
+  }
+
+  try {
+    final outcome = await controller.importFullBackup(
+      selected.bytes,
+      mode: mode,
+    );
+    if (!context.mounted) {
+      return;
+    }
+    final summary = outcome.mode == CountdownImportMode.merge
+        ? '已合并导入 ${outcome.importedCount} 条事件，跳过 ${outcome.skippedDuplicateCount} 条重复事件。\n当前共 ${outcome.totalCount} 条事件。'
+        : '已用 ${outcome.importedCount} 条事件完整替换原有数据。\n当前共 ${outcome.totalCount} 条事件。';
+    final resources =
+        '\n已恢复封面 ${outcome.restoredCoverCount} 个、音频 ${outcome.restoredAudioCount} 个。';
+    final backup = outcome.backupPath == null
+        ? ''
+        : '\n\n导入前自动备份：\n${outcome.backupPath}';
+    final warnings = outcome.cleanupWarnings.isEmpty
+        ? ''
+        : '\n\n提示：\n${outcome.cleanupWarnings.join('\n')}';
+    await _showMessageDialog(
+      context,
+      title: '完整备份导入完成',
+      message: '$summary$resources$backup$warnings',
+    );
+  } on Object {
+    if (!context.mounted) {
+      return;
+    }
+    final message = controller.errorMessage ?? '完整备份导入失败，原有数据未被破坏。';
+    await _showMessageDialog(
+      context,
+      title: '完整备份导入失败',
+      message: message,
+      isError: true,
+    );
+  }
+}
+
+Future<void> showCountdownFullBackupExportFlow(
+  BuildContext context,
+  CountdownController controller, {
+  CountdownFullBackupSaver saver = saveCountdownFullBackupFile,
+}) async {
+  if (!controller.supportsFullBackup) {
+    await _showMessageDialog(
+      context,
+      title: '完整备份不可用',
+      message: '当前运行模式未启用完整备份导出。',
+      isError: true,
+    );
+    return;
+  }
+  final FullBackupExportResult result;
+  try {
+    result = await controller.exportFullBackup();
+  } on FullBackupException catch (error) {
+    if (context.mounted) {
+      await _showMessageDialog(
+        context,
+        title: '无法导出完整备份',
+        message: error.message,
+        isError: true,
+      );
+    }
+    return;
+  } on Object catch (error) {
+    if (context.mounted) {
+      await _showMessageDialog(
+        context,
+        title: '无法导出完整备份',
+        message: '$error',
+        isError: true,
+      );
+    }
+    return;
+  }
+  if (!context.mounted) {
+    return;
+  }
+
+  final String? path;
+  try {
+    path = await saver(suggestedName: result.fileName, bytes: result.bytes);
+  } on Object catch (error) {
+    if (context.mounted) {
+      await _showMessageDialog(
+        context,
+        title: '保存完整备份失败',
+        message: '$error',
+        isError: true,
+      );
+    }
+    return;
+  }
+  if (path == null || !context.mounted) {
+    return;
+  }
+  await _showMessageDialog(
+    context,
+    title: '完整备份导出成功',
+    message:
+        '已导出 ${result.manifest.eventCount} 条事件、'
+        '${result.manifest.coverCount} 个封面、'
+        '${result.manifest.audioCount} 个音频。\n\n'
+        '文件名：${result.fileName}\n'
+        '保存位置：\n$path\n\n'
+        '备份包格式版本：${result.manifest.formatVersion}\n'
+        '已写入事件数据、封面和音频的 SHA-256 校验清单。',
+  );
+}
+
+class CountdownFullBackupImportPreviewDialog extends StatefulWidget {
+  const CountdownFullBackupImportPreviewDialog({
+    required this.fileName,
+    required this.inspection,
+    super.key,
+  });
+
+  final String fileName;
+  final FullBackupInspection inspection;
+
+  @override
+  State<CountdownFullBackupImportPreviewDialog> createState() =>
+      _CountdownFullBackupImportPreviewDialogState();
+}
+
+class _CountdownFullBackupImportPreviewDialogState
+    extends State<CountdownFullBackupImportPreviewDialog> {
+  CountdownImportMode _mode = CountdownImportMode.merge;
+
+  bool get _canConfirm {
+    final preview = widget.inspection.preview;
+    if (!preview.canImport) {
+      return false;
+    }
+    if (_mode == CountdownImportMode.merge) {
+      return preview.mergeAddedCount > 0;
+    }
+    return preview.replaceCount > 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final inspection = widget.inspection;
+    final manifest = inspection.manifest;
+    final preview = inspection.preview;
+    final confirmLabel = switch (_mode) {
+      CountdownImportMode.merge => '确认合并 ${preview.mergeAddedCount} 条',
+      CountdownImportMode.replace => '确认替换为 ${preview.replaceCount} 条',
+    };
+
+    return _TransferDialogFrame(
+      key: const ValueKey('full-backup-import-preview-dialog'),
+      icon: Icons.inventory_2_outlined,
+      title: '完整备份导入预览',
+      subtitle: widget.fileName,
+      footer: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton(
+            key: const ValueKey('cancel-full-backup-import-button'),
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            key: const ValueKey('confirm-full-backup-import-button'),
+            onPressed: _canConfirm
+                ? () => Navigator.of(context).pop(_mode)
+                : null,
+            icon: const Icon(Icons.file_download_done_rounded),
+            label: Text(confirmLabel),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _StatusBadge(
+                icon: Icons.inventory_2_outlined,
+                label: '完整备份 formatVersion ${manifest.formatVersion}',
+                color: theme.colorScheme.primary,
+              ),
+              const _StatusBadge(
+                icon: Icons.verified_user_outlined,
+                label: '事件、封面、音频 SHA-256 已验证',
+                color: Colors.green,
+              ),
+              _StatusBadge(
+                icon: Icons.schema_outlined,
+                label: preview.schemaVersion == null
+                    ? '未知事件版本'
+                    : 'schemaVersion ${preview.schemaVersion}',
+                color: preview.isLegacy ? Colors.orange : Colors.blueGrey,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '${manifest.appName} · 创建于 ${_formatBackupDateTime(manifest.createdAt)} · '
+            '${_formatByteSize(inspection.archiveByteCount)}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _StatChip(label: '文件事件', value: '${preview.sourceEventCount}'),
+              _StatChip(label: '有效事件', value: '${preview.events.length}'),
+              _StatChip(label: '现有事件', value: '${preview.existingCount}'),
+              _StatChip(label: '封面资源', value: '${manifest.coverCount}'),
+              _StatChip(label: '音频资源', value: '${manifest.audioCount}'),
+              _StatChip(
+                label: '与现有重复',
+                value: '${preview.duplicateWithExistingCount}',
+              ),
+              _StatChip(
+                label: '文件内重复',
+                value: '${preview.duplicateInFileCount}',
+              ),
+            ],
+          ),
+          if (preview.errors.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _IssueList(
+              title: '无法导入（${preview.errors.length} 项错误）',
+              issues: preview.errors,
+              color: Colors.red,
+              icon: Icons.error_outline_rounded,
+            ),
+          ],
+          if (preview.warnings.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _IssueList(
+              title: '提示（${preview.warnings.length} 项）',
+              issues: preview.warnings,
+              color: Colors.orange,
+              icon: Icons.info_outline_rounded,
+            ),
+          ],
+          const SizedBox(height: 14),
+          Text(
+            '导入方式',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _ImportModeTile(
+            key: const ValueKey('full-backup-import-mode-merge'),
+            selected: _mode == CountdownImportMode.merge,
+            icon: Icons.merge_type_rounded,
+            title: '合并导入（推荐）',
+            description:
+                '保留现有 ${preview.existingCount} 条事件，新增 ${preview.mergeAddedCount} 条，'
+                '跳过 ${preview.mergeSkippedCount} 条重复事件；导入后共 ${preview.mergeResultCount} 条。'
+                '只为新增事件恢复封面和音频。',
+            onTap: () => setState(() => _mode = CountdownImportMode.merge),
+          ),
+          const SizedBox(height: 8),
+          _ImportModeTile(
+            key: const ValueKey('full-backup-import-mode-replace'),
+            selected: _mode == CountdownImportMode.replace,
+            icon: Icons.swap_horiz_rounded,
+            title: '完整替换',
+            description:
+                '用备份包中的 ${preview.replaceCount} 条事件及资源替换当前 ${preview.existingCount} 条事件。'
+                '导入前自动备份原数据；成功后清理不再被引用的旧封面和音频。',
+            onTap: () => setState(() => _mode = CountdownImportMode.replace),
+          ),
+          if (preview.canImport &&
+              _mode == CountdownImportMode.merge &&
+              preview.mergeAddedCount == 0) ...[
+            const SizedBox(height: 10),
+            Text(
+              '备份包中没有可新增的事件，无需合并。',
+              style: theme.textTheme.bodySmall?.copyWith(color: Colors.orange),
+            ),
+          ],
+          if (preview.canImport &&
+              _mode == CountdownImportMode.replace &&
+              preview.events.isEmpty &&
+              preview.existingCount > 0) ...[
+            const SizedBox(height: 10),
+            Text(
+              '备份包为空，已阻止覆盖现有的 ${preview.existingCount} 条事件。',
+              style: theme.textTheme.bodySmall?.copyWith(color: Colors.red),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Text(
+            '导入过程使用暂存与事务日志：事件 JSON 写入并回读校验成功后才完成；'
+            '任一步骤失败会回滚，原有事件和资源不会被破坏。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (preview.events.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              '事件预览',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            for (final event in preview.events.take(12))
+              _ImportEventRow(
+                event: event,
+                duplicateWithExisting: preview.duplicateWithExistingIds
+                    .contains(event.id),
+                duplicateInFile: preview.duplicateInFileIds.contains(event.id),
+              ),
+            if (preview.events.length > 12)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '仅展示前 12 条，共 ${preview.events.length} 条有效事件。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 class CountdownImportPreviewDialog extends StatefulWidget {
@@ -1264,4 +1772,21 @@ String _formatDateTime(DateTime value, {required bool allDay}) {
   }
   String two(int part) => part.toString().padLeft(2, '0');
   return '${_formatDate(value)} ${two(value.hour)}:${two(value.minute)}';
+}
+
+String _formatBackupDateTime(DateTime value) {
+  final local = value.toLocal();
+  String two(int part) => part.toString().padLeft(2, '0');
+  return '${local.year}-${two(local.month)}-${two(local.day)} '
+      '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
+}
+
+String _formatByteSize(int bytes) {
+  if (bytes < 1024) {
+    return '$bytes B';
+  }
+  if (bytes < 1024 * 1024) {
+    return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  }
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }

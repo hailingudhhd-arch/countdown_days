@@ -60,7 +60,8 @@ lib/
       data/
         countdown_store_codec.dart  唯一 JSON 编解码与 SHA-256 完整性校验入口
         countdown_exchange.dart     导入预览、重复检测、合并/替换计划、导出筛选与命名
-        countdown_repository.dart   事件 JSON 原子读写、.bak/.tmp 恢复、快照备份
+        data/full_backup.dart         完整备份 .cdbak：ZIP 打包、全资源 SHA-256、暂存/提交事务与启动恢复
+countdown_repository.dart   事件 JSON 原子读写、.bak/.tmp 恢复、快照备份
         managed_blob_store.dart     封面/音频文件原子存储与路径校验
         cover_image_store.dart      10 MB 封面上限与扩展名校验
         audio_file_store.dart       50 MB 自定义音频存储
@@ -157,10 +158,14 @@ countdown_days/
   glass-settings.v1.json         玻璃、主题、背景选择与交互设置
   pet-companion.v1.json          电子宠物团子状态
   backups/pre-import-<UTC时间戳>.json  导入前快照（最多保留最新 10 份）
+  backups/pre-full-import-<UTC时间戳>.json  完整备份导入前快照
+  backups/full-import-journal.json  完整备份导入事务日志（仅导入进行中或崩溃待恢复时存在）
+  staging/<transactionId>/        完整备份导入暂存区（正常完成后删除）
   covers/<eventId>.<ext>         用户选择的封面副本
   sounds/<eventId>.<ext>         用户导入的音频副本
   backgrounds/custom-background.<ext> 全局自定义背景
-  exports/countdown-days-*.json  Android/iOS 导出文件（桌面端由用户选择保存位置）
+  exports/countdown-days-*.json  Android/iOS 导出的 JSON
+  exports/countdown-days-full-backup-*.cdbak  Android/iOS 导出的完整备份
 ```
 
 ### 5.2 原子写入与完整性校验
@@ -206,6 +211,58 @@ sequenceDiagram
 - 导出使用 `countdown-days-backup-YYYYMMDD-HHmmss.json`（全量）或 `countdown-days-export-YYYYMMDD-HHmmss.json`（筛选），支持分类（全部/置顶/重复/单次）与 `targetAt` 本地日期闭区间。
 - 导出文件同样走 `.tmp` → `.bak` → 原子替换流程；桌面端使用 `file_selector` 保存对话框，Android/iOS 写入 `exports/` 私有目录。
 - JSON 只包含事件元数据与媒体路径字符串，不包含封面/音频二进制；跨设备导入后媒体路径可能失效，需要重新选择，且导入不会删除目标设备已有媒体文件。
+
+## 6.1 完整备份（`.cdbak`）与两阶段事务
+
+`FullBackupService`（`lib/features/countdowns/data/full_backup.dart`）负责 `.cdbak` 的导出、校验、暂存导入和崩溃恢复，旧版纯 JSON 导入导出仍由 `CountdownExchange` 独立处理，二者互不替代。
+
+```text
+countdown-days-full-backup-<YYYYMMDD-HHmmss>.cdbak (ZIP)
+  manifest.json
+  countdowns.json
+  checksums.json
+  assets/covers/<file>
+  assets/audio/<file>
+```
+
+- `manifest.json`：`format: "countdown-days-full-backup"`、`formatVersion`（当前为 `1`，独立于事件 `schemaVersion`）、`appName`、`createdAt`、`eventCount`、`coverCount`、`audioCount`。
+- `countdowns.json`：由 `CountdownStoreCodec.encode` 生成的 `schemaVersion: 2` 事件数据（含事件数组内层 SHA-256），保留现有字段语义；导出时仅把设备专属绝对路径替换为包内相对标识 `assets/covers/<name>`、`assets/audio/<name>`。导入时由现有 `CountdownStoreCodec.parseEnvelope` 兼容 `schemaVersion: 1/2` 并校验事件数据，再经 `CountdownExchange.inspect` 做字段、日期与重复校验。
+- `checksums.json`：`algorithm: "sha256"`，分别记录事件 JSON、每个封面、每个音频原始字节的 SHA-256；导入时逐项验证，文件列表必须与包内资产一一对应且与 manifest 计数一致。该摘要用于完整性校验，不是数字签名，不防有意篡改。
+- 解析限制：ZIP 完整性、条目数 ≤ 5000、归档 ≤ 256 MB、解压总量 ≤ 512 MB、单文件上限（事件 JSON 20 MB、封面 10 MB、音频 50 MB）；拒绝符号链接、重复条目、绝对路径、盘符、反斜杠、`..`/`.`/空段及非预期目录，防止 ZIP 路径穿越。
+
+```mermaid
+sequenceDiagram
+    participant U as 用户
+    participant D as 数据迁移对话框
+    participant S as FullBackupService
+    participant R as CountdownRepository
+    participant M as 资源存储与工作区
+    U->>D: 选择 .cdbak
+    D->>S: inspectBackup(bytes, existing)
+    S->>S: ZIP 结构 / 路径 / manifest / 全资源 SHA-256 / schemaVersion 1-2
+    S-->>D: 预览（事件、封面/音频数量、错误/重复/合并替换统计）
+    U->>D: 确认合并或完整替换
+    D->>S: importArchive(repository, bytes, existing, mode)
+    S->>M: 写入 staging/<txnId>/ 暂存资源并映射新相对引用
+    S->>R: createBackupSnapshot(previous, pre-full-import)
+    S->>M: 原子写 backups/full-import-journal.json
+    S->>M: 从暂存保存受管封面/音频
+    S->>R: save(finalEvents) 后 load() 回读并比对编码
+    alt 提交或验证失败
+        S->>R: save(previous) 并回读验证
+        S->>M: 删除本次新资源、清理 staging 与日志
+        S-->>D: 抛出 FullBackupException(failureState=rolledBack/rollbackFailed)
+    else 提交成功
+        S->>M: 清理旧事件不再引用的受管资源（失败仅记 cleanupWarnings）
+        S->>M: 清理 staging 与日志
+        S-->>D: FullBackupImportOutcome
+    end
+```
+
+- 合并模式只保存新增事件引用的资源；全部重复时不创建快照、不写存储。空备份替换非空现有数据会被拒绝。
+- 失败语义：暂存/快照/日志/资源写入失败时事件 JSON 不变并清理本次新资源；JSON 提交或回读验证失败时先写回 `previous`，确认成功后再删除新资源；若回滚写入也失败则保留新资源与事务日志，等待下次启动恢复，并提示使用导入前快照。
+- 启动恢复：`CountdownController._load()` 在 `repository.load()` 前调用 `FullBackupService.recoverInterruptedImport`。无日志时清理残留 `staging/` 子目录与日志 `.tmp`；存在有效日志时比对当前仓库数据与日志中的 `previousCountdowns`——相同视为未提交，删除日志列出的受管新资源并写回 `previous` 后回读验证；不同视为已提交，仅清理暂存与日志。日志损坏或越界时抛出 `FullBackupException`，控制器进入只读保护状态而不改数据。
+- 尚未实现：孤儿资源扫描与用户确认清理属于后续阶段；当前完整替换后仅清理 `previous` 事件曾引用、且导入后不再被引用的受管资源，不会删除其他历史遗留的无引用文件，更不会未经确认自动清理。
 
 ## 7. Liquid Glass 渲染子系统
 
