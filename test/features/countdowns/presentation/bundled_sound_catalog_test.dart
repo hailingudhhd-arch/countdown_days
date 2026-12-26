@@ -45,9 +45,9 @@ void main() {
       }
 
       final springSong = bundledSoundOptions.singleWhere(
-        (option) => option.assetPath.endsWith('/calm3.ogg'),
+        (option) => option.assetPath.endsWith('/暮春.ogg'),
       );
-      expect(springSong.label, '暮春（自定义音频）');
+      expect(springSong.label, '暮春');
     },
   );
 }

@@ -1016,7 +1016,7 @@ void main() {
         soundPicker: () async => SoundFileSelection(
           bytes: Uint8List.fromList(<int>[1, 2, 3]),
           extension: 'ogg',
-          name: '暮春（自定义音频）',
+          name: '暮春',
         ),
       ),
     );
@@ -1041,14 +1041,14 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('sound-picker-import')));
     await tester.pumpAndSettle();
 
-    expect(find.text('暮春（自定义音频）'), findsOneWidget);
+    expect(find.text('暮春'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.tap(find.byKey(const ValueKey('save-countdown')));
     await tester.pumpAndSettle();
 
     final withSound = await repository.load();
     expect(withSound, hasLength(1));
-    expect(withSound!.single.soundName, '暮春（自定义音频）');
+    expect(withSound!.single.soundName, '暮春');
     expect(withSound.single.soundPath, isNotNull);
     expect(audioFileStore.sounds, hasLength(1));
     expect(find.byTooltip('播放声音效果'), findsOneWidget);
@@ -1085,7 +1085,7 @@ void main() {
       colorValue: 0xFF65558F,
       createdAt: DateTime(2026, 8, 21),
       soundPath: r'C:\app-data\sounds\spring.ogg',
-      soundName: '暮春（自定义音频）',
+      soundName: '暮春',
     );
     final audioPlayer = _FakeCountdownAudioPlayer();
     await tester.pumpWidget(
@@ -1199,22 +1199,20 @@ void main() {
     );
     await tester.pumpAndSettle();
     final springOption = find.byKey(
-      const ValueKey('sound-picker-option-assets/audio/library/calm3.ogg'),
+      const ValueKey('sound-picker-option-assets/audio/library/暮春.ogg'),
     );
     expect(springOption, findsOneWidget);
     expect(find.text('1 / 67'), findsOneWidget);
     expect(
       find.byKey(
-        const ValueKey(
-          'sound-picker-option-glass-assets/audio/library/calm3.ogg',
-        ),
+        const ValueKey('sound-picker-option-glass-assets/audio/library/暮春.ogg'),
       ),
       findsOneWidget,
     );
     await tester.tap(springOption);
     await tester.pumpAndSettle();
     expect(glassFinder, findsNothing);
-    expect(find.text('暮春（自定义音频）'), findsOneWidget);
+    expect(find.text('暮春'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
