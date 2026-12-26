@@ -13,14 +13,25 @@ typedef CountdownAudioPlayerFactory = CountdownAudioPlayer Function();
 /// unable to represent the actual preview. This small session owns one player
 /// for the whole app and exposes a single listenable state to every surface.
 class GlobalCountdownAudioSession extends ChangeNotifier {
-  GlobalCountdownAudioSession({required this.playerFactory});
+  GlobalCountdownAudioSession({
+    required this.playerFactory,
+    this.onPlaybackError,
+  });
 
   final CountdownAudioPlayerFactory playerFactory;
+
+  /// Called when the active player reports an asynchronous playback failure
+  /// (for example an Android MediaPlayer decode error) that has no caller
+  /// awaiting a `Future`.
+  final void Function(AudioPlaybackException error)? onPlaybackError;
 
   CountdownAudioPlayer? _player;
   StreamSubscription<void>? _completedSubscription;
   StreamSubscription<Duration>? _positionSubscription;
   StreamSubscription<Duration>? _durationSubscription;
+  StreamSubscription<AudioPlaybackException>? _errorSubscription;
+  AudioPlaybackException? _deferredPlaybackError;
+  AudioPlaybackException? _lastPlaybackError;
   String? _sourceId;
   String? _path;
   Duration _position = Duration.zero;
@@ -41,6 +52,7 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
   Duration get position => _position;
   Duration get duration => _duration;
   double get progress => _progress;
+  AudioPlaybackException? get lastPlaybackError => _lastPlaybackError;
 
   bool isPlayingFor(String sourceId) => _isPlaying && _sourceId == sourceId;
 
@@ -86,10 +98,28 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
       await _completedSubscription?.cancel();
       await _positionSubscription?.cancel();
       await _durationSubscription?.cancel();
+      await _errorSubscription?.cancel();
+      _deferredPlaybackError = null;
       _completedSubscription = player.completed.listen((_) {
         if (generation == _generation) {
+          _lastPlaybackError = null;
           _markStopped();
         }
+      });
+      _errorSubscription = player.errors.listen((error) {
+        if (generation != _generation) {
+          return;
+        }
+        if (!_isPlaying) {
+          // Native decoders can report an error while playFile is still
+          // completing its platform call. Hold it until that call settles so
+          // the session never flips to "playing" after a failure.
+          _deferredPlaybackError = error;
+          return;
+        }
+        _lastPlaybackError = error;
+        _markStopped();
+        onPlaybackError?.call(error);
       });
       _position = Duration.zero;
       _duration = Duration.zero;
@@ -107,10 +137,18 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
         }
       });
       await player.playFile(path, volume: volume);
+      if (generation == _generation && _deferredPlaybackError != null) {
+        final deferred = _deferredPlaybackError!;
+        _deferredPlaybackError = null;
+        _lastPlaybackError = deferred;
+        _markStopped();
+        throw deferred;
+      }
       if (generation == _generation) {
         _sourceId = sourceId;
         _path = path;
         _isPlaying = true;
+        _lastPlaybackError = null;
         notifyListeners();
       } else {
         // stop() is allowed to cancel a slow Android decoder open. Some media
@@ -123,6 +161,7 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
         }
       }
     } on Object {
+      _deferredPlaybackError = null;
       if (generation == _generation) {
         _markStopped();
       }
@@ -135,6 +174,8 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
   Future<void> stop() async {
     final player = _player;
     ++_generation;
+    _deferredPlaybackError = null;
+    _lastPlaybackError = null;
     // Update the controls immediately, including while playFile is still
     // opening the decoder. The previous implementation returned early in that
     // state, which made Android's pause/stop button appear broken.
@@ -160,12 +201,15 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
     final positionSubscription = _positionSubscription;
     final durationSubscription = _durationSubscription;
     final completedSubscription = _completedSubscription;
+    final errorSubscription = _errorSubscription;
     _positionSubscription = null;
     _durationSubscription = null;
     _completedSubscription = null;
+    _errorSubscription = null;
     unawaited(positionSubscription?.cancel());
     unawaited(durationSubscription?.cancel());
     unawaited(completedSubscription?.cancel());
+    unawaited(errorSubscription?.cancel());
     if (changed) {
       notifyListeners();
     }
@@ -195,6 +239,9 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
     final subscription = _completedSubscription;
     _completedSubscription = null;
     unawaited(subscription?.cancel());
+    final errorSubscription = _errorSubscription;
+    _errorSubscription = null;
+    unawaited(errorSubscription?.cancel());
     final positionSubscription = _positionSubscription;
     final durationSubscription = _durationSubscription;
     _positionSubscription = null;
@@ -219,6 +266,11 @@ Future<void> cleanupStaleCountdownAudioPreviews() async {
 abstract interface class CountdownAudioPlayer {
   Stream<void> get completed;
 
+  /// Playback failures that happen after [playFile] started, including native
+  /// decoder errors that have no pending Dart future to reject.
+  Stream<AudioPlaybackException> get errors =>
+      const Stream<AudioPlaybackException>.empty();
+
   /// Optional playback telemetry used by the lightweight waveform. Players
   /// that do not expose it can keep the default empty streams.
   Stream<Duration> get position => const Stream<Duration>.empty();
@@ -236,11 +288,81 @@ CountdownAudioPlayer createCountdownAudioPlayer() {
   return platform.createPlatformCountdownAudioPlayer();
 }
 
-class AudioPlaybackException implements Exception {
-  const AudioPlaybackException(this.message);
+enum AudioPlaybackFailureKind { missingOrEmptyFile, unsupportedFormat, backend }
 
+class AudioPlaybackException implements Exception {
+  const AudioPlaybackException(
+    this.message, {
+    this.kind = AudioPlaybackFailureKind.backend,
+    this.code,
+  });
+
+  /// Technical message retained for diagnostics and existing callers.
   final String message;
+  final AudioPlaybackFailureKind kind;
+  final String? code;
+
+  /// User-facing explanation used by SnackBars and dialogs.
+  String get userMessage => switch (kind) {
+    AudioPlaybackFailureKind.missingOrEmptyFile => '声音文件不存在或为空，请重新导入音频。',
+    AudioPlaybackFailureKind.unsupportedFormat => '音频无法解码，请检查音频格式后重新导入。',
+    AudioPlaybackFailureKind.backend => '播放失败，请检查音频输出设备或稍后重试。',
+  };
 
   @override
   String toString() => 'AudioPlaybackException: $message';
+}
+
+/// Maps native bridge error codes and MediaKit messages to the shared
+/// user-facing failure categories.
+AudioPlaybackException audioPlaybackExceptionForCode(
+  String? code,
+  String message,
+) {
+  switch (code) {
+    case 'audio_not_found':
+    case 'invalid_audio_path':
+      return AudioPlaybackException(
+        message,
+        kind: AudioPlaybackFailureKind.missingOrEmptyFile,
+        code: code,
+      );
+    case 'audio_decode_failed':
+    case 'audio_open_failed':
+      return AudioPlaybackException(
+        message,
+        kind: AudioPlaybackFailureKind.unsupportedFormat,
+        code: code,
+      );
+    default:
+      return AudioPlaybackException(
+        message,
+        kind: AudioPlaybackFailureKind.backend,
+        code: code,
+      );
+  }
+}
+
+AudioPlaybackException audioPlaybackExceptionFromMessage(String message) {
+  final lower = message.toLowerCase();
+  if (lower.contains('no such file') ||
+      lower.contains('does not exist') ||
+      lower.contains('not found')) {
+    return AudioPlaybackException(
+      message,
+      kind: AudioPlaybackFailureKind.missingOrEmptyFile,
+    );
+  }
+  if (lower.contains('recognize') ||
+      lower.contains('decode') ||
+      lower.contains('format') ||
+      lower.contains('unsupported') ||
+      lower.contains('failed to open') ||
+      lower.contains('failed to load')) {
+    return AudioPlaybackException(
+      message,
+      kind: AudioPlaybackFailureKind.unsupportedFormat,
+    );
+  }
+  return AudioPlaybackException(message);
 }

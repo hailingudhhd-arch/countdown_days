@@ -1147,6 +1147,238 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('shows explicit placeholders for missing and corrupt media', (
+    tester,
+  ) async {
+    final tempDirectory = Directory.systemTemp.createTempSync(
+      'countdown_missing_media_',
+    );
+    addTearDown(() {
+      if (tempDirectory.existsSync()) {
+        tempDirectory.deleteSync(recursive: true);
+      }
+    });
+    final corruptCover = File(
+      '${tempDirectory.path}${Platform.pathSeparator}broken_cover.png',
+    );
+    corruptCover.writeAsStringSync('not an image');
+    final missingCover =
+        '${tempDirectory.path}${Platform.pathSeparator}missing_cover.png';
+    final missingSound =
+        '${tempDirectory.path}${Platform.pathSeparator}missing_sound.ogg';
+    final damaged = CountdownEvent(
+      id: 'damaged-media',
+      title: '资源缺失事件',
+      targetAt: DateTime(2026, 9, 1),
+      allDay: true,
+      repeatRule: RepeatRule.none,
+      emoji: '🖼️',
+      colorValue: 0xFF65558F,
+      createdAt: DateTime(2026, 8, 21),
+      coverImagePath: missingCover,
+      soundPath: missingSound,
+      soundName: '丢失音频',
+    );
+    final corrupt = damaged.copyWith(
+      id: 'corrupt-cover',
+      title: '封面损坏事件',
+      coverImagePath: corruptCover.path,
+      soundPath: null,
+      soundName: null,
+    );
+    final healthy = damaged.copyWith(
+      id: 'healthy-event',
+      title: '正常事件',
+      coverImagePath: null,
+      soundPath: null,
+      soundName: null,
+    );
+    await tester.pumpWidget(
+      App(
+        now: DateTime(2026, 8, 21),
+        repository: MemoryCountdownRepository(
+          initialEvents: <CountdownEvent>[damaged, corrupt, healthy],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('资源缺失事件'), findsOneWidget);
+    expect(find.text('封面损坏事件'), findsOneWidget);
+    expect(find.text('正常事件'), findsOneWidget);
+    expect(find.text('封面文件已丢失'), findsOneWidget);
+    expect(find.text('封面文件损坏'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('资源缺失事件'));
+    await tester.pumpAndSettle();
+    await _scrollEditorUntilHitTestable(
+      tester,
+      find.byKey(const ValueKey('pick-cover')),
+    );
+    expect(find.text('封面文件已丢失，请重新选择'), findsOneWidget);
+    expect(find.text('重新选择封面'), findsOneWidget);
+    expect(find.text('封面文件已丢失，请重新选择封面或移除。'), findsOneWidget);
+    await _scrollEditorUntilHitTestable(
+      tester,
+      find.byKey(const ValueKey('pick-sound')),
+    );
+    expect(find.text('声音文件已丢失，请重新导入音频'), findsOneWidget);
+    expect(find.text('重新导入声音'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('封面损坏事件'));
+    await tester.pumpAndSettle();
+    await _scrollEditorUntilHitTestable(
+      tester,
+      find.byKey(const ValueKey('pick-cover')),
+    );
+    expect(find.text('封面文件已损坏或无法读取，请重新选择'), findsOneWidget);
+    expect(find.text('重新选择封面'), findsOneWidget);
+    expect(find.text('封面文件已损坏或无法读取，请重新选择封面或移除。'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('editor distinguishes no cover from a missing cover file', (
+    tester,
+  ) async {
+    final event = CountdownEvent(
+      id: 'no-cover',
+      title: '没有封面',
+      targetAt: DateTime(2026, 9, 1),
+      allDay: true,
+      repeatRule: RepeatRule.none,
+      emoji: '📅',
+      colorValue: 0xFF65558F,
+      createdAt: DateTime(2026, 8, 21),
+    );
+    await tester.pumpWidget(
+      App(
+        now: DateTime(2026, 8, 21),
+        repository: MemoryCountdownRepository(
+          initialEvents: <CountdownEvent>[event],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('没有封面'));
+    await tester.pumpAndSettle();
+    await _scrollEditorUntilHitTestable(
+      tester,
+      find.byKey(const ValueKey('pick-cover')),
+    );
+    expect(find.text('默认照片背景 · 可自定义封面'), findsOneWidget);
+    expect(find.text('选择封面'), findsOneWidget);
+    expect(find.text('封面文件已丢失，请重新选择'), findsNothing);
+    expect(find.text('JPG / PNG，最大 10 MB'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('missing audio failure explains the cause and offers re-import', (
+    tester,
+  ) async {
+    final audioPlayer = _FakeCountdownAudioPlayer()
+      ..failureToThrow = const AudioPlaybackException(
+        '声音文件不存在或为空',
+        kind: AudioPlaybackFailureKind.missingOrEmptyFile,
+        code: 'audio_not_found',
+      );
+    final event = CountdownEvent(
+      id: 'missing-sound-play',
+      title: '缺少声音的事件',
+      targetAt: DateTime(2026, 9, 1),
+      allDay: true,
+      repeatRule: RepeatRule.none,
+      emoji: '🔔',
+      colorValue: 0xFF65558F,
+      createdAt: DateTime(2026, 8, 21),
+      soundPath: r'C:\missing\gone.ogg',
+      soundName: '丢失音频',
+    );
+    await tester.pumpWidget(
+      App(
+        now: DateTime(2026, 8, 21),
+        repository: MemoryCountdownRepository(
+          initialEvents: <CountdownEvent>[event],
+        ),
+        audioPlayerFactory: () => audioPlayer,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('countdown-play-sound-missing-sound-play')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('声音文件不存在或为空，请重新导入音频。'), findsOneWidget);
+    expect(find.text('重新导入'), findsOneWidget);
+
+    await tester.tap(find.text('重新导入'));
+    await tester.pumpAndSettle();
+    expect(find.text('编辑倒数日'), findsOneWidget);
+    await _scrollEditorUntilHitTestable(
+      tester,
+      find.byKey(const ValueKey('pick-sound')),
+    );
+    expect(find.text('重新导入声音'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('asynchronous decoder errors show a user-facing message', (
+    tester,
+  ) async {
+    final audioPlayer = _FakeCountdownAudioPlayer();
+    final event = CountdownEvent(
+      id: 'decoder-error',
+      title: '解码失败事件',
+      targetAt: DateTime(2026, 9, 1),
+      allDay: true,
+      repeatRule: RepeatRule.none,
+      emoji: '🎵',
+      colorValue: 0xFF65558F,
+      createdAt: DateTime(2026, 8, 21),
+      soundPath: r'C:\sounds\broken.ogg',
+      soundName: '损坏音频',
+    );
+    await tester.pumpWidget(
+      App(
+        now: DateTime(2026, 8, 21),
+        repository: MemoryCountdownRepository(
+          initialEvents: <CountdownEvent>[event],
+        ),
+        audioPlayerFactory: () => audioPlayer,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('countdown-play-sound-decoder-error')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('home-global-music-waveform')),
+      findsOneWidget,
+    );
+
+    audioPlayer.emitError(
+      const AudioPlaybackException(
+        'MediaPlayer error 1/-1007',
+        kind: AudioPlaybackFailureKind.unsupportedFormat,
+        code: 'audio_decode_failed',
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('音频无法解码，请检查音频格式后重新导入。'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('home-global-music-waveform')),
+      findsNothing,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('opens the bundled library as one global liquid-glass sheet', (
     tester,
   ) async {
@@ -1312,10 +1544,18 @@ void main() {
 
 class _FakeCountdownAudioPlayer implements CountdownAudioPlayer {
   final List<String> playedPaths = <String>[];
+  final StreamController<AudioPlaybackException> _errors =
+      StreamController<AudioPlaybackException>.broadcast();
+  AudioPlaybackException? failureToThrow;
   int stopCalls = 0;
 
   @override
   Stream<void> get completed => const Stream<void>.empty();
+
+  @override
+  Stream<AudioPlaybackException> get errors => _errors.stream;
+
+  void emitError(AudioPlaybackException error) => _errors.add(error);
 
   @override
   Stream<Duration> get position => const Stream<Duration>.empty();
@@ -1325,6 +1565,10 @@ class _FakeCountdownAudioPlayer implements CountdownAudioPlayer {
 
   @override
   Future<void> playFile(String path, {double volume = 0.8}) async {
+    final failure = failureToThrow;
+    if (failure != null) {
+      throw failure;
+    }
     playedPaths.add(path);
   }
 

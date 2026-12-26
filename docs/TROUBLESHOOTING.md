@@ -181,8 +181,8 @@ CI 或本地执行 `flutter build ios` 在签名阶段失败，或提示没有�
 | `JSON 顶层必须是对象，且包含 schemaVersion 与 events。` | 文件不是对象或缺少必需键 | 使用本应用导出的文件，或补齐 `schemaVersion`/`events` |
 | `不支持的文件版本：...（仅支持 schemaVersion 1 和 2）。` | 版本不是 1 或 2 | 重新导出；未来版本需先升级应用并实现迁移 |
 | `schemaVersion 2 文件缺少 integrity 完整性摘要。` | v2 文件缺少 `integrity` | 重新导出完整文件，勿手工删字段 |
-| `Countdown store integrity check failed.` / 摘要不匹配 | 事件内容被修改、截断或摘要被改动 | 重新导出；仅调整空白或键顺序不会导致失败 |
-| `schemaVersion 1 文件不应包含 integrity 字段，可能被篡改或降级。` | v1 文件带摘要（常见于把 v2 改成 v1） | 保留原 v2 文件，不要降级 |
+| `Countdown store integrity check failed.` / 摘要不匹配 | 事件 JSON 内容与摘要不一致（损坏或被修改） | 重新导出；仅调整空白或键顺序不会导致失败。该摘要只覆盖事件数组，不防有意重算摘要，也不覆盖封面/音频文件 |
+| `schemaVersion 1 文件不应包含 integrity 字段，文件格式或版本标记不一致。` | v1 文件带摘要（常见于把 v2 改成 v1） | 保留原 v2 文件，不要降级 |
 | `所选 JSON 文件是空文件` | 选中文件 0 字节 | 重新选择非空文件 |
 | `JSON 文件不能超过 20 MB` | 超过导入大小上限 | 拆分导出或筛选导出 |
 | `所选文件不是有效的 UTF-8 文本` | 文件编码非 UTF-8 | 转为 UTF-8 后重试 |

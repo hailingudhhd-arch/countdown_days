@@ -54,6 +54,8 @@ class AndroidFrameworkCountdownAudioPlayer implements CountdownAudioPlayer {
 
   final StreamController<void> _completedController =
       StreamController<void>.broadcast();
+  final StreamController<AudioPlaybackException> _errorController =
+      StreamController<AudioPlaybackException>.broadcast();
   final StreamController<Duration> _positionController =
       StreamController<Duration>.broadcast();
   final StreamController<Duration> _durationController =
@@ -64,6 +66,9 @@ class AndroidFrameworkCountdownAudioPlayer implements CountdownAudioPlayer {
   Stream<void> get completed => _completedController.stream;
 
   @override
+  Stream<AudioPlaybackException> get errors => _errorController.stream;
+
+  @override
   Stream<Duration> get position => _positionController.stream;
 
   @override
@@ -72,16 +77,31 @@ class AndroidFrameworkCountdownAudioPlayer implements CountdownAudioPlayer {
   @override
   Future<void> playFile(String path, {double volume = 0.8}) async {
     if (_disposed) {
-      throw const AudioPlaybackException('Android 播放器已释放');
+      throw const AudioPlaybackException(
+        'Android 播放器已释放',
+        kind: AudioPlaybackFailureKind.backend,
+        code: 'audio_disposed',
+      );
     }
     final file = File(path).absolute;
     if (!await file.exists() || await file.length() == 0) {
-      throw const AudioPlaybackException('声音文件不存在或为空');
+      throw const AudioPlaybackException(
+        '声音文件不存在或为空',
+        kind: AudioPlaybackFailureKind.missingOrEmptyFile,
+        code: 'audio_not_found',
+      );
     }
-    await _channel.invokeMethod<void>('play', <String, Object>{
-      'path': file.path,
-      'volume': volume.clamp(0.0, 1.0),
-    });
+    try {
+      await _channel.invokeMethod<void>('play', <String, Object>{
+        'path': file.path,
+        'volume': volume.clamp(0.0, 1.0),
+      });
+    } on PlatformException catch (error) {
+      throw audioPlaybackExceptionForCode(
+        error.code,
+        error.message ?? error.code,
+      );
+    }
   }
 
   @override
@@ -117,8 +137,12 @@ class AndroidFrameworkCountdownAudioPlayer implements CountdownAudioPlayer {
       case 'onCompleted':
         _completedController.add(null);
       case 'onPlaybackError':
-        debugPrint('Android audio playback failed: ${call.arguments}');
-        _completedController.add(null);
+        final arguments = _arguments(call);
+        final code = arguments['code'] as String? ?? 'audio_playback_failed';
+        final message =
+            arguments['message'] as String? ?? 'Android audio playback failed';
+        debugPrint('Android audio playback failed [$code]: $message');
+        _errorController.add(audioPlaybackExceptionForCode(code, message));
     }
   }
 
@@ -141,6 +165,7 @@ class AndroidFrameworkCountdownAudioPlayer implements CountdownAudioPlayer {
     }
     _channel.setMethodCallHandler(null);
     await _completedController.close();
+    await _errorController.close();
     await _positionController.close();
     await _durationController.close();
   }
@@ -158,13 +183,23 @@ class MediaKitCountdownAudioPlayer implements CountdownAudioPlayer {
               vo: 'null',
               title: '倒数日声音预览',
             ),
-          );
+          ) {
+    _errorSubscription = _player.stream.error.listen((message) {
+      _errorController.add(audioPlaybackExceptionFromMessage(message));
+    });
+  }
 
   final Player _player;
+  final StreamController<AudioPlaybackException> _errorController =
+      StreamController<AudioPlaybackException>.broadcast();
+  StreamSubscription<String>? _errorSubscription;
 
   @override
   Stream<void> get completed =>
       _player.stream.completed.where((isCompleted) => isCompleted).map((_) {});
+
+  @override
+  Stream<AudioPlaybackException> get errors => _errorController.stream;
 
   @override
   Stream<Duration> get position => _player.stream.position;
@@ -176,7 +211,11 @@ class MediaKitCountdownAudioPlayer implements CountdownAudioPlayer {
   Future<void> playFile(String path, {double volume = 0.8}) async {
     final file = File(path).absolute;
     if (!await file.exists() || await file.length() == 0) {
-      throw const AudioPlaybackException('声音文件不存在或为空');
+      throw const AudioPlaybackException(
+        '声音文件不存在或为空',
+        kind: AudioPlaybackFailureKind.missingOrEmptyFile,
+        code: 'audio_not_found',
+      );
     }
 
     await _player.stop();
@@ -190,7 +229,7 @@ class MediaKitCountdownAudioPlayer implements CountdownAudioPlayer {
     });
     final errorSubscription = _player.stream.error.listen((message) {
       if (!prepared.isCompleted) {
-        prepared.completeError(AudioPlaybackException(message));
+        prepared.completeError(audioPlaybackExceptionFromMessage(message));
       }
     });
 
@@ -201,6 +240,10 @@ class MediaKitCountdownAudioPlayer implements CountdownAudioPlayer {
         prepared.future,
         Future<void>.delayed(const Duration(milliseconds: 350)),
       ]);
+    } on AudioPlaybackException {
+      rethrow;
+    } on Object catch (error) {
+      throw AudioPlaybackException('$error');
     } finally {
       await playingSubscription.cancel();
       await errorSubscription.cancel();
@@ -218,5 +261,10 @@ class MediaKitCountdownAudioPlayer implements CountdownAudioPlayer {
   }
 
   @override
-  Future<void> dispose() => _player.dispose();
+  Future<void> dispose() async {
+    await _errorSubscription?.cancel();
+    _errorSubscription = null;
+    await _errorController.close();
+    await _player.dispose();
+  }
 }

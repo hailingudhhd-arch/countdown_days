@@ -167,7 +167,8 @@ countdown_days/
 
 - `CountdownStoreCodec` 写入 `schemaVersion: 2`、`integrity: {algorithm: "sha256", digest}` 与 `events`。摘要针对 `events` 的规范 JSON（对象键递归排序、无多余空白），因此键顺序或缩进变化不影响校验。
 - 兼容 `schemaVersion: 1`：无 `integrity` 字段可读；携带 `integrity` 的 v1 文件被拒绝，避免通过降级字段绕过校验。下一次成功保存时自动升级为 v2。
-- `JsonFileCountdownRepository` 按队列串行写入：先写 `.tmp`，将现有主文件轮转为 `.bak`，再把 `.tmp` 重命名为正式文件；失败时从 `.bak` 恢复主文件并删除残留 `.tmp`。
+- `JsonFileCountdownRepository` 的 `load()`、`save()` 与 `createBackupSnapshot()` 共用同一条串行队列：先写 `.tmp`，将现有主文件轮转为 `.bak`，再把 `.tmp` 重命名为正式文件；失败时从 `.bak` 恢复主文件并删除残留 `.tmp`。读取会等待此前排队的写入完成，后续写入也会等待当前读取结束，避免启动加载与保存竞争。
+- SHA-256 摘要只覆盖 `events` 规范 JSON，用于发现损坏或普通改动，不防有意篡改，也不覆盖封面/音频等其他文件；`schemaVersion` 单独校验。
 - 启动加载：完整且校验证通过的 `.tmp` 会被提升为主文件；否则读取主文件；主文件 `FormatException` 或摘要不匹配时回退 `.bak` 并标记 `_primaryNeedsRecovery`。主文件和备份都不可用时，控制器进入只读保护状态（`hasReadError = true`），拒绝编辑覆盖原文件。
 - `createBackupSnapshot` 用于破坏性导入前备份：写入 `backups/pre-import-*.json.tmp`，回读并再次 decode 校验后重命名为正式快照，再按原因只保留最新 10 份。
 

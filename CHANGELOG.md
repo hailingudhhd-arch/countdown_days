@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### 数据持久化与资源管理（阶段一：错误反馈、缺失资源与并发读写）
+
+- 统一音频播放错误语义：`CountdownAudioPlayer` 新增统一错误流，Android 原生层上报 `code/message`（区分解码失败、播放后端失败等），Dart 桥不再把 `onPlaybackError` 当正常完成；桌面端 MediaKit 在播放中途的错误也进入全局会话，由 App 统一 SnackBar 提示，并区分文件不存在/为空、音频无法解码、播放设备/后端失败三类文案；首页播放失败提示提供“重新导入”入口。
+- 缺失资源反馈：首页卡片对缺失或损坏的封面显示明确占位徽标；编辑页区分“未设置封面”“封面文件丢失”“封面损坏或无法读取”，并为丢失/损坏声音给出状态提示与“重新导入声音”入口；新增 `media_file_checks.dart` 做轻量同步文件与图片头检查。
+- 并发读写审查：`JsonFileCountdownRepository` 与 `MemoryCountdownRepository` 的 `load`、`save`、`createBackupSnapshot` 共用同一串行队列，消除启动加载与后续保存之间的竞争；新增并发读写回归测试。
+- 文档修正：README、DEVELOPMENT、ARCHITECTURE、PRIVACY、TROUBLESHOOTING 明确 SHA-256 只覆盖事件 JSON 数组，用于完整性检查，不防有意篡改，也不覆盖媒体/设置文件；记录 `countdowns.v1.json` 为历史兼容文件名、内部 schema 当前为 2，不重命名以免影响已有数据。
+- 新增 11 项测试（音频错误桥接与会话 4、并发读写 1、缺失/损坏媒体界面 4、媒体文件检查 2），测试总数 239。
+
 ### 正式发布准备
 
 - 版本一致性：核验 `pubspec.yaml` 为语义化版本 `0.1.2+3`（标签应为 `v0.1.2`），`installer/countdown_days.iss` 默认版本 `0.1.2` 与 `CHANGELOG.md` 的 `[0.1.2]` 段一致；`dart tool/release_check.dart --manifest-only` 与 `--tag v0.1.2` 本地校验通过并成功生成发布说明。`[Unreleased]` 中的改动尚未升版本，正式打标签前由发布负责人决定版本号与日期。

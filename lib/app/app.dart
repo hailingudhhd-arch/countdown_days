@@ -134,6 +134,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     );
     _audioSession = GlobalCountdownAudioSession(
       playerFactory: widget.audioPlayerFactory,
+      onPlaybackError: _showAudioPlaybackError,
     );
     if (Platform.isAndroid && widget.repository == null) {
       _controller.addListener(_queueAndroidAlarmSync);
@@ -247,6 +248,29 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         unawaited(_synchronizeAndroidAlarms(force: true));
       }
     }
+  }
+
+  void _showAudioPlaybackError(AudioPlaybackException error) {
+    if (!mounted) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final messenger = _scaffoldMessengerKey.currentState;
+      if (messenger == null) {
+        return;
+      }
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(error.userMessage),
+            duration: const Duration(seconds: 5),
+          ),
+        );
+    });
   }
 
   void _showAndroidExactAlarmWarning() {

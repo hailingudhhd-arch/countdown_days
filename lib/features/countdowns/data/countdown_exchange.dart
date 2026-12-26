@@ -541,10 +541,10 @@ class CountdownExchange {
   static String _friendlyEnvelopeError(FormatException error) {
     final message = error.message;
     if (message == CountdownStoreCodec.legacyIntegrityNotAllowedMessage) {
-      return 'schemaVersion 1 文件不应包含 integrity 字段，可能被篡改或降级。';
+      return 'schemaVersion 1 文件不应包含 integrity 字段，文件格式或版本标记不一致。';
     }
     if (message == CountdownStoreCodec.integrityFailedMessage) {
-      return 'SHA-256 完整性摘要不匹配，文件可能被修改或损坏。';
+      return 'SHA-256 完整性摘要不匹配，文件内容可能损坏或被修改。';
     }
     if (message.startsWith('Unsupported countdown schema version')) {
       return '不支持的文件版本：${message.split(':').last.trim()}（仅支持 schemaVersion 1 和 2）。';

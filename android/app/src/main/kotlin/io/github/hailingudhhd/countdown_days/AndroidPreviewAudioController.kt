@@ -98,7 +98,10 @@ internal class AndroidPreviewAudioController(
                     handler.removeCallbacks(positionTicker)
                     handler.post(positionTicker)
                 } catch (error: Throwable) {
-                    reportPlaybackError(error.message ?: "Unable to start audio")
+                    reportPlaybackError(
+                        "audio_playback_failed",
+                        error.message ?: "Unable to start audio",
+                    )
                 }
             }
             setOnCompletionListener {
@@ -106,7 +109,10 @@ internal class AndroidPreviewAudioController(
                 releasePlayer()
             }
             setOnErrorListener { _, what, extra ->
-                reportPlaybackError("MediaPlayer error $what/$extra")
+                reportPlaybackError(
+                    classifyPlaybackError(what, extra),
+                    "MediaPlayer error $what/$extra",
+                )
                 true
             }
         }
@@ -125,9 +131,34 @@ internal class AndroidPreviewAudioController(
         }
     }
 
-    private fun reportPlaybackError(message: String) {
-        channel.invokeMethod("onPlaybackError", message)
-        releasePlayer()
+    private fun classifyPlaybackError(what: Int, extra: Int): String {
+        if (what == MediaPlayer.MEDIA_ERROR_SERVER_DIED) {
+            return "audio_playback_failed"
+        }
+        return when (extra) {
+            MediaPlayer.MEDIA_ERROR_IO,
+            MediaPlayer.MEDIA_ERROR_MALFORMED,
+            MediaPlayer.MEDIA_ERROR_UNSUPPORTED -> "audio_decode_failed"
+            MediaPlayer.MEDIA_ERROR_TIMED_OUT -> "audio_playback_failed"
+            else -> if (what == MediaPlayer.MEDIA_ERROR_UNKNOWN) {
+                "audio_playback_failed"
+            } else {
+                "audio_decode_failed"
+            }
+        }
+    }
+
+    private fun reportPlaybackError(code: String, message: String) {
+        try {
+            channel.invokeMethod(
+                "onPlaybackError",
+                mapOf("code" to code, "message" to message),
+            )
+        } catch (_: Throwable) {
+            // The engine may already be detached; the player still resets.
+        } finally {
+            releasePlayer()
+        }
     }
 
     private fun releasePlayer() {

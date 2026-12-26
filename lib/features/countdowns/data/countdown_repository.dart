@@ -37,17 +37,21 @@ class JsonFileCountdownRepository implements CountdownRepository {
       CountdownStoreCodec.currentSchemaVersion;
   static const int legacySchemaVersion =
       CountdownStoreCodec.legacySchemaVersion;
+  // The on-disk name predates schemaVersion 2 and is kept for backwards
+  // compatibility with existing installations. The schema version inside the
+  // file is authoritative; renaming it would orphan existing user data.
   static const String _fileName = 'countdowns.v1.json';
   static const int _maximumSnapshotsPerReason = 10;
 
   final CountdownDirectoryProvider _directoryProvider;
   final DateTime Function() _clock;
-  Future<void> _writeQueue = Future<void>.value();
+  Future<void> _operationQueue = Future<void>.value();
   bool _primaryNeedsRecovery = false;
 
   @override
-  Future<List<CountdownEvent>?> load() async {
-    await _writeQueue;
+  Future<List<CountdownEvent>?> load() => _enqueue(_load);
+
+  Future<List<CountdownEvent>?> _load() async {
     final files = await _files();
     final recoveredEvents = await _recoverTemporary(files);
     if (recoveredEvents != null) {
@@ -77,9 +81,7 @@ class JsonFileCountdownRepository implements CountdownRepository {
   @override
   Future<void> save(List<CountdownEvent> events) {
     final snapshot = List<CountdownEvent>.unmodifiable(events);
-    final operation = _writeQueue.then((_) => _write(snapshot));
-    _writeQueue = operation.catchError((Object _) {});
-    return operation;
+    return _enqueue(() => _write(snapshot));
   }
 
   @override
@@ -88,11 +90,18 @@ class JsonFileCountdownRepository implements CountdownRepository {
     String reason = 'pre-import',
   }) {
     final snapshot = List<CountdownEvent>.unmodifiable(events);
-    final operation = _writeQueue.then(
-      (_) => _writeBackupSnapshot(snapshot, reason),
+    return _enqueue(() => _writeBackupSnapshot(snapshot, reason));
+  }
+
+  /// Serializes reads and writes so startup/load can never observe a save in
+  /// progress and later writes cannot interleave with a pending read.
+  Future<T> _enqueue<T>(Future<T> Function() operation) {
+    final result = _operationQueue.then((_) => operation());
+    _operationQueue = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
     );
-    _writeQueue = operation.then<void>((_) {}).catchError((Object _) {});
-    return operation;
+    return result;
   }
 
   Future<void> _write(List<CountdownEvent> events) async {
@@ -299,26 +308,42 @@ class MemoryCountdownRepository implements CountdownRepository {
           : List<CountdownEvent>.of(initialEvents);
 
   List<CountdownEvent>? _events;
+  Future<void> _operationQueue = Future<void>.value();
   final List<List<CountdownEvent>> backupSnapshots = <List<CountdownEvent>>[];
 
   @override
-  Future<List<CountdownEvent>?> load() async {
+  Future<List<CountdownEvent>?> load() => _enqueue(() async {
     final events = _events;
     return events == null ? null : List<CountdownEvent>.of(events);
-  }
+  });
 
   @override
-  Future<void> save(List<CountdownEvent> events) async {
-    _events = List<CountdownEvent>.of(events);
+  Future<void> save(List<CountdownEvent> events) {
+    final snapshot = List<CountdownEvent>.of(events);
+    return _enqueue(() async {
+      _events = snapshot;
+    });
   }
 
   @override
   Future<String?> createBackupSnapshot(
     List<CountdownEvent> events, {
     String reason = 'pre-import',
-  }) async {
-    backupSnapshots.add(List<CountdownEvent>.of(events));
-    return 'memory://countdown_days/$reason-${backupSnapshots.length}.json';
+  }) {
+    final snapshot = List<CountdownEvent>.of(events);
+    return _enqueue(() async {
+      backupSnapshots.add(snapshot);
+      return 'memory://countdown_days/$reason-${backupSnapshots.length}.json';
+    });
+  }
+
+  Future<T> _enqueue<T>(Future<T> Function() operation) {
+    final result = _operationQueue.then((_) => operation());
+    _operationQueue = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
   }
 }
 

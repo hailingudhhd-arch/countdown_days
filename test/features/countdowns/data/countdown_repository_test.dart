@@ -318,6 +318,44 @@ void main() {
     expect(await repository.load(), second);
   });
 
+  test('loads and saves share one queue so reads never race writes', () async {
+    final first = <CountdownEvent>[
+      _event(id: 'first', title: '第一版', targetAt: DateTime(2027, 1, 1)),
+    ];
+    final second = <CountdownEvent>[
+      _event(id: 'second', title: '第二版', targetAt: DateTime(2027, 2, 1)),
+    ];
+    await repository.save(first);
+
+    // A read that begins before a later write must complete against the
+    // revision it was queued for, never against a half-swapped file.
+    final loadFuture = repository.load();
+    final saveFuture = repository.save(second);
+    final loaded = await loadFuture;
+    await saveFuture;
+
+    expect(loaded, first);
+    expect(await repository.load(), second);
+    expect(
+      await File('${_primaryFile(temporaryRoot).path}.tmp').exists(),
+      isFalse,
+    );
+
+    for (var index = 0; index < 8; index += 1) {
+      final next = <CountdownEvent>[
+        _event(
+          id: 'round-$index',
+          title: '第 $index 轮',
+          targetAt: DateTime(2027, 3, 1 + index),
+        ),
+      ];
+      final write = repository.save(next);
+      final read = repository.load();
+      await write;
+      expect(await read, next);
+    }
+  });
+
   test(
     'writes a checksummed pre-import snapshot outside the active store',
     () async {

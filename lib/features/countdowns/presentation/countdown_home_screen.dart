@@ -18,6 +18,7 @@ import 'package:countdown_days/features/countdowns/presentation/countdown_calend
 import 'package:countdown_days/features/countdowns/presentation/countdown_data_transfer_dialogs.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_editor_screen.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_overview_sheet.dart';
+import 'package:countdown_days/features/countdowns/presentation/media_file_checks.dart';
 import 'package:countdown_days/features/countdowns/presentation/music_waveform.dart';
 import 'package:countdown_days/features/pet/application/pet_controller.dart';
 import 'package:countdown_days/features/pet/presentation/pet_companion_sheet.dart';
@@ -799,9 +800,12 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       // Automatic effects should never interrupt countdown rendering, but a
       // visible diagnostic is useful when a user moved or deleted the file.
       if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(const SnackBar(content: Text('到期声音播放失败，请重新导入声音文件')));
+        _showAudioFailureSnackBar(
+          error is AudioPlaybackException
+              ? error.userMessage
+              : '到期声音播放失败，请重新导入声音文件',
+          event: event,
+        );
       }
     }
   }
@@ -1631,13 +1635,32 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     }
     try {
       await widget.audioSession.toggle(sourceId: event.id, path: path);
-    } on Object {
+    } on Object catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(const SnackBar(content: Text('声音文件无法播放')));
+        _showAudioFailureSnackBar(
+          error is AudioPlaybackException ? error.userMessage : '播放失败，请稍后重试',
+          event: event,
+        );
       }
     }
+  }
+
+  void _showAudioFailureSnackBar(String message, {CountdownEvent? event}) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 6),
+          action: event == null
+              ? null
+              : SnackBarAction(
+                  label: '重新导入',
+                  onPressed: () => unawaited(_edit(event)),
+                ),
+        ),
+      );
   }
 
   void _onAudioSessionChanged() {
@@ -3116,22 +3139,76 @@ class _CustomCoverGlassImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final image = Image(
-      image: memorySafeImageProvider(
-        platformFileImage(path),
-        maxWidth: memorySafeCoverWidth,
-        maxHeight: memorySafeCoverHeight,
-      ),
-      fit: BoxFit.cover,
-      excludeFromSemantics: true,
-      errorBuilder: (_, _, _) =>
-          ColoredBox(color: fallbackColor.withValues(alpha: 0.72)),
-    );
+    final status = checkCoverFileStatus(path);
+    final image = status != CoverFileStatus.ok
+        ? _MissingCoverPlaceholder(
+            color: fallbackColor,
+            label: status == CoverFileStatus.unreadable ? '封面文件损坏' : '封面文件已丢失',
+          )
+        : Image(
+            image: memorySafeImageProvider(
+              platformFileImage(path),
+              maxWidth: memorySafeCoverWidth,
+              maxHeight: memorySafeCoverHeight,
+            ),
+            fit: BoxFit.cover,
+            excludeFromSemantics: true,
+            errorBuilder: (_, _, _) =>
+                _MissingCoverPlaceholder(color: fallbackColor, label: '封面无法读取'),
+          );
     return LiquidGlassImageLens(
       key: ValueKey('countdown-cover-lens-$path'),
       radius: 28,
       enableLensShader: enableLensShader,
       child: image,
+    );
+  }
+}
+
+class _MissingCoverPlaceholder extends StatelessWidget {
+  const _MissingCoverPlaceholder({required this.color, required this.label});
+
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: color.withValues(alpha: 0.72),
+      child: Align(
+        alignment: Alignment.bottomRight,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.42),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.broken_image_outlined,
+                    size: 14,
+                    color: Colors.white,
+                  ),
+                  SizedBox(width: 4),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

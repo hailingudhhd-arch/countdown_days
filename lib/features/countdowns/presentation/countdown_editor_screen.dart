@@ -12,6 +12,7 @@ import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:countdown_days/features/countdowns/presentation/bundled_sound_catalog.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_audio_player.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_templates.dart';
+import 'package:countdown_days/features/countdowns/presentation/media_file_checks.dart';
 import 'package:countdown_days/features/countdowns/presentation/music_waveform.dart';
 import 'package:countdown_days/platform/platform_io.dart';
 import 'package:file_selector/file_selector.dart';
@@ -239,6 +240,8 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
   String? _selectedCoverExtension;
   bool _removeExistingCover = false;
   bool _isPickingCover = false;
+  CoverFileStatus _existingCoverStatus = CoverFileStatus.ok;
+  bool _existingSoundMissing = false;
   Uint8List? _selectedSoundBytes;
   String? _selectedSoundExtension;
   String? _selectedSoundName;
@@ -281,6 +284,13 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
     _milestones.addAll(event?.milestones ?? const <CountdownMilestone>[]);
     _isPreviewingSound = widget.audioSession.isPlayingFor(_previewSourceId);
     widget.audioSession.addListener(_onAudioSessionChanged);
+    final coverPath = event?.coverImagePath;
+    final soundPath = event?.soundPath;
+    _existingCoverStatus = coverPath == null
+        ? CoverFileStatus.ok
+        : checkCoverFileStatus(coverPath);
+    _existingSoundMissing =
+        soundPath != null && !isReadableMediaFile(soundPath);
   }
 
   @override
@@ -622,6 +632,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
               const SizedBox(height: 8),
               _CoverEditor(
                 existingPath: widget.event?.coverImagePath,
+                existingStatus: _existingCoverStatus,
                 selectedBytes: _selectedCoverBytes,
                 removeExisting: _removeExistingCover,
                 isPicking: _isPickingCover,
@@ -634,6 +645,8 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
               _SoundEditor(
                 existingPath: widget.event?.soundPath,
                 existingName: widget.event?.soundName,
+                existingMissing:
+                    _existingSoundMissing && _selectedSoundBytes == null,
                 selectedName: _selectedSoundName,
                 selectedBundledAssetPath: _selectedBundledSoundPath,
                 hasSelectedBytes: _selectedSoundBytes != null,
@@ -817,6 +830,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
           _selectedCoverBytes = selected.bytes;
           _selectedCoverExtension = selected.extension;
           _removeExistingCover = false;
+          _existingCoverStatus = CoverFileStatus.ok;
         });
       }
     } on FormatException catch (error) {
@@ -839,6 +853,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
       _selectedCoverBytes = null;
       _selectedCoverExtension = null;
       _removeExistingCover = widget.event?.coverImagePath != null;
+      _existingCoverStatus = CoverFileStatus.ok;
     });
   }
 
@@ -860,6 +875,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
           _selectedSoundName = selected.name;
           _selectedBundledSoundPath = null;
           _removeExistingSound = false;
+          _existingSoundMissing = false;
           _isPreviewingSound = false;
         });
       }
@@ -977,6 +993,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
         _selectedSoundName = option.label;
         _selectedBundledSoundPath = option.assetPath;
         _removeExistingSound = false;
+        _existingSoundMissing = false;
         _isPreviewingSound = false;
       });
     } on Object {
@@ -1026,7 +1043,11 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
       debugPrint('Countdown audio preview failed: $error');
       await _stopPreview();
       if (mounted) {
-        _showSoundError('试听失败，请检查音频格式后重试');
+        _showSoundError(
+          error is AudioPlaybackException
+              ? error.userMessage
+              : '试听失败，请检查音频格式后重试',
+        );
       }
     } finally {
       _isPreviewActionInFlight = false;
@@ -1044,6 +1065,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
       _selectedSoundName = null;
       _selectedBundledSoundPath = null;
       _removeExistingSound = widget.event?.soundPath != null;
+      _existingSoundMissing = false;
       _isPreviewingSound = false;
     });
   }
@@ -1475,6 +1497,7 @@ class _WheelTimePickerState extends State<_WheelTimePicker> {
 class _CoverEditor extends StatelessWidget {
   const _CoverEditor({
     required this.existingPath,
+    required this.existingStatus,
     required this.selectedBytes,
     required this.removeExisting,
     required this.isPicking,
@@ -1483,6 +1506,7 @@ class _CoverEditor extends StatelessWidget {
   });
 
   final String? existingPath;
+  final CoverFileStatus existingStatus;
   final Uint8List? selectedBytes;
   final bool removeExisting;
   final bool isPicking;
@@ -1495,9 +1519,14 @@ class _CoverEditor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final hasExistingCover = existingPath != null && !removeExisting;
+    final showMissingPlaceholder =
+        selectedBytes == null &&
+        hasExistingCover &&
+        existingStatus != CoverFileStatus.ok;
     final ImageProvider<Object>? originalProvider = selectedBytes != null
         ? MemoryImage(selectedBytes!)
-        : existingPath != null && !removeExisting
+        : hasExistingCover && !showMissingPlaceholder
         ? platformFileImage(existingPath!)
         : null;
     final provider = originalProvider == null
@@ -1507,13 +1536,21 @@ class _CoverEditor extends StatelessWidget {
             maxWidth: memorySafeCoverWidth,
             maxHeight: memorySafeCoverHeight,
           );
+    final missingHint = existingStatus == CoverFileStatus.unreadable
+        ? '封面文件已损坏或无法读取，请重新选择封面或移除。'
+        : '封面文件已丢失，请重新选择封面或移除。';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AspectRatio(
           aspectRatio: 16 / 7,
-          child: _CoverPreview(provider: provider),
+          child: _CoverPreview(
+            provider: provider,
+            existingStatus: showMissingPlaceholder
+                ? existingStatus
+                : CoverFileStatus.ok,
+          ),
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -1532,7 +1569,13 @@ class _CoverEditor extends StatelessWidget {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.add_photo_alternate_outlined),
-                  label: Text(_hasCover ? '更换封面' : '选择封面'),
+                  label: Text(
+                    showMissingPlaceholder
+                        ? '重新选择封面'
+                        : _hasCover
+                        ? '更换封面'
+                        : '选择封面',
+                  ),
                 ),
               ),
             ),
@@ -1551,9 +1594,12 @@ class _CoverEditor extends StatelessWidget {
         ),
         const SizedBox(height: 7),
         Text(
-          'JPG / PNG，最大 10 MB',
+          showMissingPlaceholder ? missingHint : 'JPG / PNG，最大 10 MB',
+          key: const ValueKey('cover-editor-hint'),
           style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+            color: showMissingPlaceholder
+                ? theme.colorScheme.error
+                : theme.colorScheme.onSurfaceVariant,
           ),
         ),
       ],
@@ -1562,15 +1608,26 @@ class _CoverEditor extends StatelessWidget {
 }
 
 class _CoverPreview extends StatelessWidget {
-  const _CoverPreview({required this.provider});
+  const _CoverPreview({required this.provider, required this.existingStatus});
 
   final ImageProvider<Object>? provider;
+  final CoverFileStatus existingStatus;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final glassOpacity = LiquidGlassScope.opacityOf(context);
-    final image = provider == null
+    final hasBrokenExistingFile = existingStatus != CoverFileStatus.ok;
+    final brokenLabel = existingStatus == CoverFileStatus.unreadable
+        ? '封面文件已损坏或无法读取，请重新选择'
+        : '封面文件已丢失，请重新选择';
+    final image = hasBrokenExistingFile
+        ? _CoverPlaceholder(
+            color: theme.colorScheme.errorContainer,
+            label: brokenLabel,
+            icon: Icons.broken_image_outlined,
+          )
+        : provider == null
         ? Image(
             image: memorySafeImageProvider(
               const AssetImage('assets/images/default_background.png'),
@@ -1586,7 +1643,8 @@ class _CoverPreview extends StatelessWidget {
             excludeFromSemantics: true,
             errorBuilder: (_, _, _) => _CoverPlaceholder(
               color: theme.colorScheme.errorContainer,
-              label: '原封面无法读取，可重新选择',
+              label: '封面无法读取，请重新选择',
+              icon: Icons.broken_image_outlined,
             ),
           );
     return LiquidGlassSurface(
@@ -1628,7 +1686,7 @@ class _CoverPreview extends StatelessWidget {
                 ),
               ),
             ),
-            if (provider == null)
+            if (provider == null && !hasBrokenExistingFile)
               Center(
                 child: LiquidGlassCapsule(
                   elevation: 0.25,
@@ -1658,10 +1716,15 @@ class _CoverPreview extends StatelessWidget {
 }
 
 class _CoverPlaceholder extends StatelessWidget {
-  const _CoverPlaceholder({required this.color, this.label = '暂未设置封面'});
+  const _CoverPlaceholder({
+    required this.color,
+    this.label = '暂未设置封面',
+    this.icon = Icons.image_outlined,
+  });
 
   final Color color;
   final String label;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -1681,15 +1744,14 @@ class _CoverPlaceholder extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.image_outlined,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            Icon(icon, color: theme.colorScheme.onSurfaceVariant),
             const SizedBox(width: 8),
-            Text(
-              label,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            Flexible(
+              child: Text(
+                label,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
           ],
@@ -1703,6 +1765,7 @@ class _SoundEditor extends StatelessWidget {
   const _SoundEditor({
     required this.existingPath,
     required this.existingName,
+    required this.existingMissing,
     required this.selectedName,
     required this.selectedBundledAssetPath,
     required this.hasSelectedBytes,
@@ -1717,6 +1780,7 @@ class _SoundEditor extends StatelessWidget {
 
   final String? existingPath;
   final String? existingName;
+  final bool existingMissing;
   final String? selectedName;
   final String? selectedBundledAssetPath;
   final bool hasSelectedBytes;
@@ -1730,6 +1794,8 @@ class _SoundEditor extends StatelessWidget {
 
   bool get _hasSound =>
       hasSelectedBytes || (existingPath != null && !removeExisting);
+
+  bool get _showMissing => existingMissing && !hasSelectedBytes;
 
   String get _displayName =>
       selectedName ??
@@ -1751,14 +1817,25 @@ class _SoundEditor extends StatelessWidget {
                 interactive: false,
                 child: ListTile(
                   leading: Icon(
-                    _hasSound ? Icons.music_note : Icons.music_off_outlined,
+                    _showMissing
+                        ? Icons.music_off_outlined
+                        : _hasSound
+                        ? Icons.music_note
+                        : Icons.music_off_outlined,
+                    color: _showMissing ? theme.colorScheme.error : null,
                   ),
                   title: Text(
                     _displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: const Text('保存后可从倒数卡片播放'),
+                  subtitle: Text(
+                    _showMissing ? '声音文件已丢失，请重新导入音频' : '保存后可从倒数卡片播放',
+                    key: const ValueKey('sound-editor-status'),
+                    style: _showMissing
+                        ? TextStyle(color: theme.colorScheme.error)
+                        : null,
+                  ),
                 ),
               ),
             ),
@@ -1801,7 +1878,13 @@ class _SoundEditor extends StatelessWidget {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.library_music_outlined),
-                    label: Text(_hasSound ? '更换声音' : '选择声音'),
+                    label: Text(
+                      _showMissing
+                          ? '重新导入声音'
+                          : _hasSound
+                          ? '更换声音'
+                          : '选择声音',
+                    ),
                   ),
                 ),
               ),
