@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:countdown_days/app/interaction_effects.dart';
 import 'package:countdown_days/app/jelly_button.dart';
 import 'package:countdown_days/app/liquid_glass.dart';
 import 'package:countdown_days/app/liquid_glass_controls.dart';
@@ -221,6 +222,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
   };
 
   final _formKey = GlobalKey<FormState>();
+  final _titleShakeKey = GlobalKey<ShakeOnInvalidState>();
   late final TextEditingController _titleController;
   late final TextEditingController _emojiController;
   late final TextEditingController _noteController;
@@ -359,10 +361,17 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
             child: JellyButton(
               child: LiquidGlassCapsule(
                 tintColor: theme.colorScheme.primary,
-                child: TextButton(
-                  key: const ValueKey('save-countdown'),
-                  onPressed: _save,
-                  child: const Text('保存'),
+                child: MagneticPointer(
+                  maxTranslation: 2.5,
+                  maxPressTranslation: 2,
+                  child: TapBurst(
+                    color: theme.colorScheme.primary,
+                    child: TextButton(
+                      key: const ValueKey('save-countdown'),
+                      onPressed: _save,
+                      child: const Text('保存'),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -391,35 +400,42 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
                   runSpacing: 8,
                   children: countdownTemplates
                       .map(
-                        (template) => JellyButton(
-                          child: LiquidGlassCapsule(
-                            radius: 20,
-                            elevation: 0.12,
-                            child: InkWell(
-                              key: ValueKey('template-${template.id}'),
-                              borderRadius: BorderRadius.circular(20),
-                              onTap: () => _applyTemplate(template),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      template.emoji,
-                                      style: const TextStyle(fontSize: 15),
+                        (template) => MagneticPointer(
+                          maxTranslation: 3,
+                          maxPressTranslation: 2,
+                          child: TapBurst(
+                            color: Color(template.colorValue),
+                            child: JellyButton(
+                              child: LiquidGlassCapsule(
+                                radius: 20,
+                                elevation: 0.12,
+                                child: InkWell(
+                                  key: ValueKey('template-${template.id}'),
+                                  borderRadius: BorderRadius.circular(20),
+                                  onTap: () => _applyTemplate(template),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
                                     ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      template.label,
-                                      style: theme.textTheme.labelLarge
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          template.emoji,
+                                          style: const TextStyle(fontSize: 15),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          template.label,
+                                          style: theme.textTheme.labelLarge
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                      ],
                                     ),
-                                  ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -430,48 +446,51 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
                 ),
                 const SizedBox(height: 16),
               ],
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 84,
-                    child: LiquidGlassCapsule(
-                      radius: 22,
-                      child: TextFormField(
-                        controller: _emojiController,
-                        decoration: const InputDecoration(
-                          labelText: '图标',
-                          counterText: '',
+              ShakeOnInvalid(
+                key: _titleShakeKey,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 84,
+                      child: LiquidGlassCapsule(
+                        radius: 22,
+                        child: TextFormField(
+                          controller: _emojiController,
+                          decoration: const InputDecoration(
+                            labelText: '图标',
+                            counterText: '',
+                          ),
+                          maxLength: 2,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.headlineSmall,
                         ),
-                        maxLength: 2,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.headlineSmall,
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: LiquidGlassCapsule(
-                      radius: 22,
-                      child: TextFormField(
-                        key: const ValueKey('countdown-title'),
-                        autofocus: !_isEditing,
-                        controller: _titleController,
-                        decoration: const InputDecoration(
-                          hintText: '例如：生日、旅行、考试',
-                          labelText: '名称',
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: LiquidGlassCapsule(
+                        radius: 22,
+                        child: TextFormField(
+                          key: const ValueKey('countdown-title'),
+                          autofocus: !_isEditing,
+                          controller: _titleController,
+                          decoration: const InputDecoration(
+                            hintText: '例如：生日、旅行、考试',
+                            labelText: '名称',
+                          ),
+                          maxLength: 40,
+                          textInputAction: TextInputAction.done,
+                          validator: (value) =>
+                              value == null || value.trim().isEmpty
+                              ? '请输入倒数日名称'
+                              : null,
+                          onFieldSubmitted: (_) => _save(),
                         ),
-                        maxLength: 40,
-                        textInputAction: TextInputAction.done,
-                        validator: (value) =>
-                            value == null || value.trim().isEmpty
-                            ? '请输入倒数日名称'
-                            : null,
-                        onFieldSubmitted: (_) => _save(),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               LiquidGlassCapsule(
@@ -1185,6 +1204,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
 
   void _save() {
     if (!_formKey.currentState!.validate()) {
+      _titleShakeKey.currentState?.shake();
       return;
     }
     final targetAt = _allDay

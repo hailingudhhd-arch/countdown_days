@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:countdown_days/app/background_catalog.dart';
 import 'package:countdown_days/app/glass_motion.dart';
+import 'package:countdown_days/app/interaction_effects.dart';
 import 'package:countdown_days/app/jelly_button.dart';
 import 'package:countdown_days/app/launch_at_startup_service.dart';
 import 'package:countdown_days/app/liquid_glass.dart';
@@ -367,46 +368,56 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
             ),
           AnimatedBuilder(
             animation: widget.controller,
-            builder: (context, _) => JellyButton(
-              pressedScale: 0.94,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(999),
-                  gradient: widget.visualTheme.gradient,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.42),
-                    width: 0.9,
-                  ),
-                  boxShadow: <BoxShadow>[
-                    BoxShadow(
-                      color: widget.visualTheme.seedColor.withValues(
-                        alpha: 0.38,
+            builder: (context, _) => MagneticPointer(
+              maxTranslation: 5,
+              maxPressTranslation: 4,
+              child: TapBurst(
+                color: widget.visualTheme.seedColor,
+                enabled: widget.controller.canMutate,
+                maxReach: 30,
+                particleCount: 11,
+                child: JellyButton(
+                  pressedScale: 0.94,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      gradient: widget.visualTheme.gradient,
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.42),
+                        width: 0.9,
                       ),
-                      blurRadius: 24,
-                      offset: const Offset(0, 10),
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(
+                          color: widget.visualTheme.seedColor.withValues(
+                            alpha: 0.38,
+                          ),
+                          blurRadius: 24,
+                          offset: const Offset(0, 10),
+                        ),
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.16),
+                          blurRadius: 5,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.16),
-                      blurRadius: 5,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: FloatingActionButton.extended(
-                  key: const ValueKey('create-countdown'),
-                  heroTag: 'create-countdown',
-                  elevation: 0,
-                  highlightElevation: 0,
-                  disabledElevation: 0,
-                  backgroundColor: Colors.transparent,
-                  foregroundColor: Colors.white,
-                  onPressed: widget.controller.canMutate ? _create : null,
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text(
-                    '新建倒数日',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.2,
+                    child: FloatingActionButton.extended(
+                      key: const ValueKey('create-countdown'),
+                      heroTag: 'create-countdown',
+                      elevation: 0,
+                      highlightElevation: 0,
+                      disabledElevation: 0,
+                      backgroundColor: Colors.transparent,
+                      foregroundColor: Colors.white,
+                      onPressed: widget.controller.canMutate ? _create : null,
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text(
+                        '新建倒数日',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1072,29 +1083,68 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
           setState(() => _heroLensIndex = index);
         }
       },
-      child: CountdownCard(
-        event: event,
-        now: widget.controller.now,
-        nowListenable: _nowTicker,
-        // Exactly one visible card owns the runtime lens. As the user scrolls,
-        // the budget follows the leading card instead of disappearing on every
-        // card after index zero.
-        enableLensShader:
-            !_glassSettingsOpen &&
-            !widget.audioSession.isPlaying &&
-            index == _heroLensIndex,
-        cardToneMode: widget.cardToneMode,
-        compact: widget.cardDensity == GlassCardDensity.compact,
-        onDelete: () => _confirmDelete(event),
-        onEdit: () => _edit(event),
-        onDuplicate: () => _duplicate(event),
-        onCopySummary: () => _copySummary(event),
-        onTogglePinned: () => _togglePinned(event),
-        onPlaySound: event.soundPath == null ? null : () => _playSound(event),
-        isSoundPlaying: widget.audioSession.isPlayingFor(event.id),
-        audioProgress: widget.audioSession.progress,
-        audioProgressListenable: widget.audioSession.progressListenable,
-        showMusicVisualizer: widget.musicVisualizerEnabled,
+      child: StaggeredReveal(
+        key: ValueKey('countdown-reveal-${event.id}'),
+        index: index,
+        child: SwipeActions(
+          key: ValueKey('countdown-swipe-${event.id}'),
+          leftActions: <SwipeAction>[
+            SwipeAction(
+              id: '${event.id}-duplicate',
+              label: '复制',
+              icon: Icons.copy_all_rounded,
+              color: Color(event.colorValue),
+              onPressed: () => _duplicate(event),
+            ),
+          ],
+          rightActions: <SwipeAction>[
+            SwipeAction(
+              id: '${event.id}-pin',
+              label: event.isPinned ? '取消置顶' : '置顶',
+              icon: event.isPinned ? Icons.push_pin_outlined : Icons.push_pin,
+              color: Theme.of(context).colorScheme.primary,
+              onPressed: () => _togglePinned(event),
+            ),
+            SwipeAction(
+              id: '${event.id}-delete',
+              label: '删除',
+              icon: Icons.delete_outline_rounded,
+              color: const Color(0xFFC8423E),
+              onPressed: () => _confirmDelete(event),
+            ),
+          ],
+          child: PointerTilt(
+            glowColor: event.coverImagePath != null
+                ? Colors.white
+                : Color(event.colorValue),
+            child: CountdownCard(
+              event: event,
+              now: widget.controller.now,
+              nowListenable: _nowTicker,
+              // Exactly one visible card owns the runtime lens. As the user scrolls,
+              // the budget follows the leading card instead of disappearing on every
+              // card after index zero.
+              enableLensShader:
+                  !_glassSettingsOpen &&
+                  !widget.audioSession.isPlaying &&
+                  index == _heroLensIndex,
+              cardToneMode: widget.cardToneMode,
+              compact: widget.cardDensity == GlassCardDensity.compact,
+              onDelete: () => _confirmDelete(event),
+              onEdit: () => _edit(event),
+              onDuplicate: () => _duplicate(event),
+              onCopySummary: () => _copySummary(event),
+              onTogglePinned: () => _togglePinned(event),
+              onPlaySound: event.soundPath == null
+                  ? null
+                  : () => _playSound(event),
+              isSoundPlaying: widget.audioSession.isPlayingFor(event.id),
+              audioProgress: widget.audioSession.progress,
+              audioProgressListenable: widget.audioSession.progressListenable,
+              showMusicVisualizer: widget.musicVisualizerEnabled,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -3955,8 +4005,10 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
                   child: LiquidGlassSwitchTile(
                     key: const ValueKey('button-bounce-switch'),
                     secondary: const Icon(Icons.touch_app_rounded),
-                    title: const Text('按钮回弹动效'),
-                    subtitle: const Text('按下略微收缩，松开后以弹簧回弹；关闭后按钮保持静止。'),
+                    title: const Text('按钮回弹与动态交互'),
+                    subtitle: const Text(
+                      '按下收缩、磁吸跟随、粒子、卡片倾斜、滑动操作和入场动效；关闭后全部保持静止。',
+                    ),
                     value: _buttonBounceEnabled,
                     onChanged: (enabled) {
                       setState(() => _buttonBounceEnabled = enabled);
