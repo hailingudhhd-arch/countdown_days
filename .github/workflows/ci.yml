@@ -28,7 +28,29 @@ jobs:
       - run: flutter pub get
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze --fatal-infos --fatal-warnings
-      - run: flutter test
+      - name: Run flutter test
+        shell: bash
+        run: |
+          set +e
+          flutter test --reporter expanded 2>&1 | tee flutter-test.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+
+          lines = Path("flutter-test.log").read_text(errors="replace").splitlines()
+          blocks = []
+          for index, line in enumerate(lines):
+              if "[E]" in line:
+                  blocks.append("\n".join(lines[index:index + 26]))
+          if not blocks:
+              blocks.append("\n".join(lines[-80:]))
+          summary = "\n---\n".join(blocks)[-12000:]
+          escaped = summary.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+          print(f"::error title=Flutter test failure::{escaped}")
+          PY
+          fi
+          exit "$status"
 
   android:
     name: Android debug build
