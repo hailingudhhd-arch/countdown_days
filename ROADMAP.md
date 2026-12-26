@@ -11,7 +11,7 @@
 | 存储 schema v2 与 SHA-256 完整性校验 | 已完成 | v1 读取兼容，下次保存原子升级；拒绝携带 integrity 的 v1 降级文件 |
 | 中断恢复与 `.bak` 回退加固 | 已完成 | tmp 恢复、校验失败回退、失败保存清理、只读保护 |
 | 日期边界测试（闰年/月末/跨年/跨午夜/UTC） | 已完成 | `countdown_date_boundaries_test.dart` |
-| 全仓格式与静态检查通过 | 已完成 | `dart format --output=none --set-exit-if-changed lib test`、`flutter analyze --no-pub` 均通过 |
+| 全仓格式与静态检查通过 | 已完成 | `dart format --output=none --set-exit-if-changed lib test tool`、`flutter analyze --no-pub` 均通过 |
 | 社区文档与模板 | 已完成 | CONTRIBUTING / CHANGELOG / ROADMAP / Issue / PR / SECURITY |
 | 开发与第三方许可证说明 | 已完成 | `docs/DEVELOPMENT.md`、`docs/THIRD_PARTY_NOTICES.md` |
 | 数据完整性与性能基准 | 进行中 | 已覆盖 1500 条事件导入预览/合并测试；持续记录大事件集读写基线 |
@@ -49,7 +49,7 @@
 | 工作项 | 状态 | 说明 |
 |---|---|---|
 | Windows 桌面构建与安装包 | 已完成 | 本机持续验证 |
-| Android / Linux / macOS / iOS Debug 构建 | 已完成 | GitHub Actions 自动构建 |
+| 五平台 Release 构建与产物归档 | 进行中 | CI 工作流已改为 Release 构建并归档 Android APK / Windows ZIP+安装包 / Linux tar.gz / macOS ZIP / iOS 模拟器包，待首次远端运行验证 |
 | 五平台真实设备验证矩阵 | 计划中 | 需真实硬件与测试记录 |
 | 多分辨率/DPI/窗口缩放适配 | 进行中 | 当前 760 宽阅读列与自适应卡片 |
 | 各 GPU 环境渲染回退 | 进行中 | 已记录 Intel HD 4000 兼容回退 |
@@ -59,12 +59,13 @@
 
 | 工作项 | 状态 | 说明 |
 |---|---|---|
-| 单元测试与组件测试 | 已完成 | 当前 225 项全部通过，持续补充 |
+| 单元测试与组件测试 | 已完成 | 当前 227 项全部通过，持续补充 |
 | 跨时区 / 闰年 / 月末 / 跨年测试 | 已完成 | 本轮补齐边界用例 |
-| CI 五平台 Debug 构建 | 已完成 | `.github/workflows/ci.yml`：质量检查 + 5 个平台构建，checkout@v7 与 pub/Gradle 缓存 |
+| CI 工具链版本矩阵与校验 | 已完成 | `toolchain_versions.json` 固定 Flutter/Dart/Xcode/OSV-Scanner，复合 action 安装并校验 |
+| 测试覆盖率报告与门槛 | 已完成 | 核心 90% / 存储 83% / JSON 导入导出 84% / 整体 82%，上传 `coverage-report` |
+| 依赖安全审计 | 进行中 | OSV-Scanner 2.8.1 已本地验证并写入 CI 与每周定时工作流，待首次远端运行验证 |
 | 渲染与 golden 回归测试 | 计划中 | 补齐关键界面快照 |
-| 发布流程与版本标签 | 计划中 | 统一版本号、构建产物和发布说明 |
-| 依赖安全审计 | 进行中 | Dependabot 已启用，计划增加依赖审计步骤 |
+| 发布流程与版本标签 | 进行中 | `release.yml` 与 `release_check.dart` 已完成本地校验，待首次正式标签发布验证 |
 
 ## 阶段六：电子宠物系统
 
@@ -83,7 +84,7 @@
 | Issue / PR 模板 | 已完成 | 本轮新增 |
 | 第三方许可证汇总 | 已完成 | 本轮新增 |
 | 二次开发文档 | 进行中 | `docs/DEVELOPMENT.md` 首版，后续补架构图 |
-| 版本发布规范 | 计划中 | 与 CI 发布流程一起落地 |
+| 版本发布规范 | 已完成 | 语义化版本标签、发布检查、自动发布说明与 GitHub Release 流程写入开发指南 |
 
 ## 发布与优先级原则
 

@@ -12,6 +12,7 @@ coverage/
 .fvm/flutter_sdk
 work/
 outputs/
+dist/
 
 # Android
 android/.gradle/

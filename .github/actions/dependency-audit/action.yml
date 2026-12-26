@@ -1,0 +1,48 @@
+name: Dependency security audit
+description: Download the pinned OSV-Scanner, verify its checksum, and audit pubspec.lock.
+
+runs:
+  using: composite
+  steps:
+    - name: Install and run OSV-Scanner
+      shell: bash
+      run: |
+        set -euo pipefail
+        version="$(sed -n 's/.*"osvScanner"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' toolchain_versions.json | head -n 1)"
+        if [ -z "$version" ]; then
+          echo "::error::Missing osvScanner pin in toolchain_versions.json"
+          exit 1
+        fi
+
+        asset="osv-scanner_linux_amd64"
+        base="https://github.com/google/osv-scanner/releases/download/v${version}"
+        binary="$RUNNER_TEMP/$asset"
+        sums="$RUNNER_TEMP/osv-scanner_SHA256SUMS"
+        curl -fsSL --retry 3 --retry-delay 2 "$base/$asset" -o "$binary"
+        curl -fsSL --retry 3 --retry-delay 2 "$base/osv-scanner_SHA256SUMS" -o "$sums"
+
+        expected="$(grep "${asset}$" "$sums" | awk '{print $1}' | head -n 1)"
+        actual="$(sha256sum "$binary" | awk '{print $1}')"
+        if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+          echo "::error::OSV-Scanner checksum verification failed for v${version}"
+          exit 1
+        fi
+        chmod +x "$binary"
+
+        status=0
+        "$binary" scan source --lockfile=pubspec.lock --format=table | tee osv-scanner-report.txt || status=$?
+        "$binary" scan source --lockfile=pubspec.lock --format=json > osv-scanner-report.json || true
+
+        {
+          echo '### OSV-Scanner dependency audit'
+          echo
+          echo "- Scanner version: \`v${version}\`"
+          echo "- Lockfile: \`pubspec.lock\`"
+          echo "- Exit code: \`${status}\`"
+          echo
+          echo '```text'
+          cat osv-scanner-report.txt
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+        exit "$status"

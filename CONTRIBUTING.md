@@ -11,18 +11,20 @@
 
 ## 开发环境
 
-项目锁定 Flutter `3.47.1` / Dart `3.13.1`（见 `.fvmrc`）。完整的环境准备、目录结构和常用命令见 [开发指南](docs/DEVELOPMENT.md)。
+项目锁定 Flutter `3.47.1` / Dart `3.13.1` / Xcode `16.4`（见 `toolchain_versions.json` 与 `.fvmrc`）。完整的环境准备、目录结构和常用命令见 [开发指南](docs/DEVELOPMENT.md)。
 
 最小验证流程：
 
 ```powershell
 flutter pub get
-dart format --output=none --set-exit-if-changed lib test
+dart tool/verify_toolchain.dart
+dart format --output=none --set-exit-if-changed lib test tool
 flutter analyze --no-pub
-flutter test --no-pub
+flutter test --no-pub --coverage --coverage-path=coverage/lcov.info
+dart tool/coverage_report.dart --input coverage/lcov.info --markdown coverage/coverage-summary.md --json coverage/coverage-summary.json --enforce
 ```
 
-macOS / Linux 可将 `flutter` 换成本机路径，脚本入口见 `scripts/check.ps1` 与 `scripts/check.sh`。
+macOS / Linux 可将 `flutter` 换成本机路径，脚本入口见 `scripts/check.ps1` 与 `scripts/check.sh`。修改全局工具链版本、`pubspec.yaml` 版本或安装脚本默认版本时，同步更新 `CHANGELOG.md` 与配置一致性测试 `test/tooling_config_test.dart`。
 
 ## 代码与设计约定
 

@@ -4,22 +4,24 @@
 
 ## 环境与工具链
 
-- Flutter `3.47.1` / Dart `3.13.1`，版本固定记录在 `.fvmrc`。
-- 依赖安装：
+- 精确版本固定在 `toolchain_versions.json`：Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4`、OSV-Scanner `2.8.1`。`.fvmrc` 的 Flutter 版本与 `pubspec.yaml` 的 Dart SDK 约束必须与清单一致，`test/tooling_config_test.dart` 会校验。
+- 校验本机工具链（可指定自定义 Flutter/Dart 路径；macOS 可追加 `--xcode`）：
+
+```powershell
+dart tool/verify_toolchain.dart
+```
+
+- 常用检查（含覆盖率门槛）：
 
 ```powershell
 flutter pub get
-```
-
-- 常用检查：
-
-```powershell
-dart format --output=none --set-exit-if-changed lib test
+dart format --output=none --set-exit-if-changed lib test tool
 flutter analyze --no-pub
-flutter test --no-pub
+flutter test --no-pub --coverage --coverage-path=coverage/lcov.info
+dart tool/coverage_report.dart --input coverage/lcov.info --markdown coverage/coverage-summary.md --json coverage/coverage-summary.json --enforce
 ```
 
-也可使用仓库脚本：
+也可使用仓库脚本（自动执行工具链校验、格式、静态分析、覆盖率测试与门槛检查）：
 
 ```powershell
 .\scripts\check.ps1
@@ -35,13 +37,14 @@ flutter test --no-pub
 flutter run -d windows
 ```
 
-- 构建 Windows Release：
+- 构建 Windows Release 并打包：
 
 ```powershell
 flutter build windows --release
+.\scripts\package_windows.ps1
 ```
 
-安装脚本位于 `installer/`，Windows 构建与 Inno Setup 的细节见该目录说明。不要在未确认的情况下覆盖用户真实数据目录。
+`package_windows.ps1` 生成 `dist/countdown-days-<版本>-windows-x64.zip`、安装包与 `SHA256SUMS-windows.txt`；需要 Inno Setup 6（`iscc`），仅验证 ZIP 时可加 `-SkipInstaller`。安装脚本位于 `installer/`。不要在未确认的情况下覆盖用户真实数据目录。
 
 ## 目录结构
 
@@ -134,13 +137,49 @@ docs/                        调研、开发与许可证说明
 - 主保存失败：仓库级原子写入与 `.tmp` 清理保证失败保存不会污染主文件；控制器恢复内存事件并再次调用 `repository.save(previous)` 把导入前数据写回存储。写回成功提示“导入失败，已回滚到导入前的数据。”；写回也失败时提示“导入失败，自动回滚写入也失败，请使用导入前备份恢复。”。
 - 合并导入没有新增事件时不创建快照也不写入存储。
 
-### CI 缓存与动作版本
+## CI、覆盖率、产物与发布
 
-- `.github/workflows/ci.yml` 共 6 个 job：`quality`（格式、静态分析、测试）与 Android / Linux / Windows / macOS / iOS 五个 Debug 构建。
-- 所有 job 使用 `actions/checkout@v7`；`actions/cache@v5` 按 `pubspec.lock` 缓存各平台 pub 缓存（Windows 为 `~/AppData/Local/Pub/Cache`，其余为 `~/.pub-cache`），Android 额外按 Gradle 配置缓存 `~/.gradle/caches` 与 `~/.gradle/wrapper`。
-- `subosito/flutter-action@v2` 继续按 `.fvmrc` 安装并缓存 Flutter SDK；不缓存 Xcode DerivedData 等构建产物，避免陈旧编译缓存影响结果。
+### 工具链与工作流
+
+- `.github/workflows/ci.yml` 共 7 个 job：`quality`、`dependency-audit` 与 Android / Linux / Windows / macOS / iOS 五个平台构建；`ci.yml` 同时提供 `workflow_call` 供发布流程复用。
+- 所有运行器固定版本：Linux 为 `ubuntu-24.04`，Windows 为 `windows-2025`，macOS/iOS 为 `macos-15-intel`，不依赖 `*-latest` 漂移。
+- 所有外部 action 固定到 commit SHA 并在行尾注明版本：checkout `v7.0.1`、cache `v5.1.0`、upload-artifact `v7.0.2`、download-artifact `v8.0.2`、flutter-action `v2.24.0`、setup-xcode `v1.7.0`（均使用 Node.js 24 运行时）。
+- `.github/actions/setup-toolchain` 从 `toolchain_versions.json` 读取 Xcode `16.4`（仅 macOS/iOS），按 `.fvmrc` 安装 Flutter/Dart，并运行 `dart tool/verify_toolchain.dart` 校验实际版本，版本不一致会直接失败。
+- 缓存策略：`actions/cache@v5.1.0` 按 `pubspec.lock` 缓存各平台 pub 缓存（Windows 为 `~/AppData/Local/Pub/Cache`，其余为 `~/.pub-cache`）；flutter-action 同时缓存 Flutter SDK；Android 额外按 Gradle 配置缓存 `~/.gradle/caches` 与 `~/.gradle/wrapper`。不缓存 Xcode DerivedData 等构建产物，避免陈旧编译缓存影响结果。
 - Android job 在构建前写入临时 Gradle init 脚本，把对 `repo.maven.apache.org` / `repo1.maven.org` 的请求重定向到 Google 托管的 Maven Central 镜像，避免共享 runner 被 Maven Central 返回 HTTP 429 时构建失败；该脚本只存在于 CI 运行环境，不改变项目本地构建配置。
-- macOS 与 iOS 模拟器 job 固定使用 `macos-15-intel`（4 vCPU / 14 GB），避开 `macos-latest`（macOS 26 arm64，3 vCPU / 7 GB）在高峰期排队 15 分钟后被 GitHub 以容量不足取消的问题；两者均为编译验证，不依赖 arm64 宿主。
+- macOS 与 iOS 模拟器 job 固定使用 `macos-15-intel`（4 vCPU / 14 GB），避开 `macos-latest`（macOS 26 arm64，3 vCPU / 7 GB）在高峰期排队 15 分钟后被 GitHub 以容量不足取消的问题；Xcode 固定为 `16.4`，两者均为编译验证，不依赖 arm64 宿主。
+
+### 覆盖率
+
+- `quality` 运行 `flutter test --coverage --coverage-path=coverage/lcov.info --reporter expanded`，失败时输出失败用例注解。
+- `tool/coverage_report.dart` 解析 lcov，按模块统计行覆盖率并生成 Markdown/JSON 摘要；`--enforce` 门槛：核心业务（领域模型 + 控制器）≥ 90%、存储与文件读写 ≥ 83%、JSON 导入导出链路 ≥ 84%、全部 `lib/` ≥ 82%。
+- 本地当前基线：核心 92.67%（683/737）、存储 85.16%（568/667）、导入导出 86.49%（1024/1184）、整体 84.91%（7464/8791）。
+- CI 上传 `coverage-report` artifact（`lcov.info`、Markdown、JSON、`flutter-test.log`，保留 14 天），并在 Job Summary 展示摘要。
+
+### 构建产物归档
+
+- 各平台在 `quality` 与 `dependency-audit` 都通过后执行构建，上传 `dist/` 到 artifact（保留 30 天；iOS 模拟器包保留 14 天）：
+  - `artifact-android-apk`：`countdown-days-<版本>-android.apk`
+  - `artifact-windows-x64`：`countdown-days-<版本>-windows-x64.zip`、`countdown-days-<版本>-windows-x64-setup.exe`、`SHA256SUMS-windows.txt`
+  - `artifact-linux-x64`：`countdown-days-<版本>-linux-x64.tar.gz`
+  - `artifact-macos-x64`：`countdown-days-<版本>-macos-x64.zip`
+  - `ci-ios-simulator`：`countdown-days-<版本>-ios-simulator-debug.zip`
+- `<版本>` 取自 `pubspec.yaml` 并把 `+` 替换为 `-`（如 `0.1.2-3`）。Windows 安装包由 `scripts/package_windows.ps1` 调用 Inno Setup 6 生成。
+- Android APK 当前未配置正式签名；macOS 产物未签名/未公证；iOS 仅模拟器 Debug 包，不代表 App Store 可发布版本。
+
+### 依赖安全审计
+
+- `.github/actions/dependency-audit` 按 `toolchain_versions.json` 下载对应版本的 OSV-Scanner Linux 二进制与 `SHA256SUMS`，校验 SHA-256 后执行 `osv-scanner scan source --lockfile=pubspec.lock`，同时输出表格文本与 JSON 报告并写入 Job Summary；发现漏洞时构建失败。
+- `ci.yml` 与 `.github/workflows/dependency-audit.yml`（每周一 UTC 03:23 及手动触发）都会运行审计；报告上传为 `dependency-audit-report` artifact，保留 30 天。
+- `.github/dependabot.yml` 继续每周检查 pub 与 GitHub Actions 更新，并按生态分组以减少 PR 噪音。
+
+### 正式 Release 流程
+
+- `.github/workflows/release.yml` 在推送形如 `v*.*.*` 的语义化版本标签时触发；手动 `workflow_dispatch` 为 dry-run，只执行校验与全部 CI 构建，不创建 Release。
+- `validate` job 执行 `dart tool/release_check.dart --tag <tag> --output release-notes.md`：要求标签等于 `v<pubspec 版本名>`、`installer/countdown_days.iss` 默认版本与 `pubspec.yaml` 一致、`CHANGELOG.md` 存在该版本且日期为 `YYYY-MM-DD` 的段；标签触发时还验证标签指向当前提交。发布说明包含版本/日期、CHANGELOG 段、与上一版本的对比链接、校验说明与已知限制。
+- `ci` job 通过 `uses: ./.github/workflows/ci.yml` 复用完整的质量、审计与五平台构建。
+- `publish` job 仅在标签触发时运行：下载全部 `artifact-*`，确认 Android APK / Windows ZIP / Windows 安装包 / Linux 包 / macOS ZIP 各恰好一个，移除各平台的 `SHA256SUMS-*.txt` 并生成合并 `SHA256SUMS.txt`，再用 `gh release create --verify-tag` 创建或 `gh release upload --clobber` 更新 Release（标题 `倒数日 <tag>`，并标记 latest）。
+- 发布步骤：更新 `pubspec.yaml` 版本（如 `0.2.0+4`）、`installer/countdown_days.iss` 默认版本（`0.2.0`）与 `CHANGELOG.md` 带日期段 → 本地运行检查与 `dart tool/release_check.dart --manifest-only` → 推送 `main` 并等待 CI 通过 → 可选先运行 Release `workflow_dispatch` dry-run → `git tag v0.2.0 && git push origin v0.2.0` → 在 Actions 与 Releases 页面核对资产和 `SHA256SUMS.txt`。
 
 ## 扩展指南
 
@@ -175,12 +214,14 @@ docs/                        调研、开发与许可证说明
 - 每个缺陷修复至少补一项回归测试；日期相关改动补闰年、月末、跨年、跨午夜或 UTC 边界用例。
 - 仓库测试使用 `Directory.systemTemp.createTemp` 并在 `tearDown` 删除目录。
 - 组件测试优先使用内存仓库和确定性时间，不依赖真实时钟与网络。
+- 配置一致性测试位于 `test/tooling_config_test.dart`；修改 `toolchain_versions.json`、`.fvmrc`、`pubspec.yaml` 版本/Dart 约束、安装脚本默认版本或 `CHANGELOG.md` 版本段时需同步维护。当前测试总数为 227 项。
 - 测试数量与结果以实际运行为准，不把 CI 构建通过写成真机验证通过。
 
 ## 发布检查清单
 
-1. 全仓格式、静态分析和测试通过。
-2. 更新 `CHANGELOG.md` 与 `pubspec.yaml` 版本号。
-3. 核对 `ROADMAP.md` 状态与已发布内容一致。
-4. Windows 至少完成一次本地 release 构建与安装包冒烟；其他平台注明是否完成实机验证。
-5. 检查第三方许可证与素材来源无遗漏。
+1. 全仓格式（`lib test tool`）、静态分析和测试/覆盖率门槛通过（`scripts/check.ps1` / `check.sh`）。
+2. 同步更新 `pubspec.yaml` 版本号、`installer/countdown_days.iss` 默认版本和 `CHANGELOG.md` 带日期版本段，三处版本必须一致。
+3. 运行 `dart tool/release_check.dart --manifest-only`，核对 `ROADMAP.md` 状态与已发布内容一致。
+4. Windows 至少完成一次本地 release 构建与 `scripts/package_windows.ps1` 冒烟；其他平台注明是否完成实机验证。
+5. 推送 `main` 并确认 CI 7 个 job 全绿（`quality`、`dependency-audit` 与五个平台构建）。
+6. 推送 `v<版本>` 标签，确认 Release 工作流通过且资产包含五类安装包与 `SHA256SUMS.txt`；检查第三方许可证与素材来源无遗漏。

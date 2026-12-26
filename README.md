@@ -81,7 +81,7 @@ Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整�
 | macOS | macOS | Xcode、CocoaPods |
 | iOS | macOS | Xcode、CocoaPods；真机/发布还需 Apple 签名配置 |
 
-Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生 C++ 工具链。仓库中的 GitHub Actions 会分别使用对应操作系统做五平台无签名 Debug 编译。
+Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生 C++ 工具链。仓库中的 GitHub Actions 使用固定工具链版本（Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4` 与固定运行器），执行质量检查、OSV-Scanner 依赖审计和五平台 Release 编译（iOS 为模拟器 Debug 验证），并归档 Android APK、Windows ZIP 与安装包、Linux `tar.gz`、macOS ZIP 与 iOS 模拟器包；各产物保留 30 天（iOS 模拟器包 14 天）。推送 `vMAJOR.MINOR.PATCH` 标签会触发校验、自动生成发布说明并发布 GitHub Release。
 
 ## 当前这台 Windows 主机
 
@@ -94,6 +94,8 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 JSON 导入导出接入后验证：全仓格式检查与静态分析通过，`flutter test --no-pub` 共 209 项全部通过（本轮新增 25 项导入导出、快照备份、回滚与预览测试）。
 
 第二阶段工程加固后验证：`dart format` 83 个文件 0 改动，`flutter analyze --no-pub` 无问题，`flutter test --no-pub` 共 225 项全部通过（本轮新增 16 项存储原子性、导入校验、回滚、预览与导出写入测试）；CI 已升级到 `actions/checkout@v7` 并补充 pub/Gradle 缓存，平台构建结果以 GitHub Actions 为准。
+
+工程化发布改进后验证：新增工具链固定清单与校验、覆盖率报告门槛、五平台 Release 产物归档、OSV-Scanner 依赖审计和语义化标签 Release 流程；本地 `dart format`、`flutter analyze --no-pub` 无问题，`flutter test --no-pub --coverage` 共 227 项全部通过，覆盖率门槛全部达标（核心 92.67%、存储 85.16%、导入导出 86.49%、整体 84.91%）；`dart tool/release_check.dart` 与 `scripts/package_windows.ps1 -SkipInstaller` 本地校验通过，六平台 CI 结果以 GitHub Actions 为准。
 
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
 
@@ -163,7 +165,7 @@ macOS/Linux：
 ./work/toolchains/flutter/bin/flutter run
 ```
 
-`check` 会依次检查格式、静态分析和单元测试。提交前应全部通过。
+`check` 会依次校验工具链版本、检查格式（含 `tool/`）、运行静态分析、带覆盖率测试并检查覆盖率门槛。提交前应全部通过。
 
 ## Windows 安装包
 
@@ -219,7 +221,7 @@ work/           本地 SDK 与临时文件，不提交
 
 ## CI 与发布边界
 
-`.github/workflows/ci.yml` 包含格式/分析/测试，以及五个平台的 Debug 编译。CI 通过仅表示代码和基础工程可以编译，不代表已经完成：
+`.github/workflows/ci.yml` 包含格式/分析/覆盖率测试、OSV-Scanner 依赖审计，以及五个平台的 Release 编译与产物归档；`.github/workflows/release.yml` 在推送 `v*.*.*` 标签时校验版本、复用 CI 并发布 GitHub Release（支持手动 dry-run），`dependency-audit.yml` 每周运行依赖审计。CI 通过仅表示代码和基础工程可以编译，不代表已经完成：
 
 - Android keystore、Play Console 配置
 - Apple 证书、Provisioning Profile、App Store Connect 配置

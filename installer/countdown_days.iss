@@ -1,6 +1,8 @@
 ; Inno Setup 6 script for the Windows release package.
 #define MyAppName "倒数日"
-#define MyAppVersion "0.1.2+3"
+#ifndef MyAppVersion
+#define MyAppVersion "0.1.2"
+#endif
 #define MyAppPublisher "倒数日"
 #define MyAppExeName "countdown_days.exe"
 

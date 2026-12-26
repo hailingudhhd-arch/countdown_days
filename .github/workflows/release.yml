@@ -1,0 +1,132 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Release preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-toolchain
+      - name: Validate tag, pubspec, installer and CHANGELOG
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=""
+          if [ "${{ github.event_name }}" = "push" ]; then
+            tag="${{ github.ref_name }}"
+          fi
+          if [ -n "$tag" ]; then
+            dart tool/release_check.dart --tag "$tag" --output release-notes.md
+          else
+            dart tool/release_check.dart --output release-notes.md
+          fi
+          version="$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n 1 | tr -d '\r')"
+          version_name="${version%%+*}"
+          resolved_tag="v${version_name}"
+          if [ -n "$tag" ]; then
+            resolved_tag="$tag"
+          fi
+          echo "tag=$resolved_tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Verify tag points at checked-out commit
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse "${{ steps.meta.outputs.tag }}^{commit}")" = "$(git rev-parse HEAD)"
+      - name: Upload release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-preflight
+          path: release-notes.md
+          if-no-files-found: error
+          retention-days: 30
+
+  ci:
+    name: Full CI and artifact builds
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  publish:
+    name: Publish GitHub Release
+    needs: [validate, ci]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Download platform artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: artifact-*
+          path: release-assets
+          merge-multiple: true
+      - name: Download release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-preflight
+          path: preflight
+      - name: Verify assets and create checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f release-assets/SHA256SUMS-*.txt
+          for pattern in \
+            'countdown-days-*-android.apk' \
+            'countdown-days-*-windows-x64.zip' \
+            'countdown-days-*-windows-x64-setup.exe' \
+            'countdown-days-*-linux-x64.tar.gz' \
+            'countdown-days-*-macos-x64.zip'; do
+            count="$(find release-assets -maxdepth 1 -type f -name "$pattern" | wc -l)"
+            if [ "$count" -ne 1 ]; then
+              echo "::error::Expected exactly one $pattern, found $count"
+              exit 1
+            fi
+          done
+          (
+            cd release-assets
+            find . -maxdepth 1 -type f -printf '%f\n' | sort | while IFS= read -r file; do
+              sha256sum "$file"
+            done > SHA256SUMS.txt
+          )
+          ls -lh release-assets
+          cat release-assets/SHA256SUMS.txt
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --title "倒数日 $TAG" --notes-file preflight/release-notes.md --latest
+          else
+            gh release create "$TAG" release-assets/* --title "倒数日 $TAG" --notes-file preflight/release-notes.md --verify-tag --latest
+          fi

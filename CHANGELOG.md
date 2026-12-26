@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### 工程化与发布
+
+- 新增 `toolchain_versions.json` 固定 Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4` 与 OSV-Scanner `2.8.1`；新增复合 action `.github/actions/setup-toolchain` 与 `tool/verify_toolchain.dart`，CI 按 `.fvmrc` 安装并校验实际版本，macOS/iOS 显式选择 Xcode `16.4`。
+- CI 运行器固定为 `ubuntu-24.04`、`windows-2025`、`macos-15-intel`，所有 `uses` 固定到 commit SHA（checkout `v7.0.1`、cache `v5.1.0`、upload-artifact `v7.0.2`、download-artifact `v8.0.2`、flutter-action `v2.24.0`、setup-xcode `v1.7.0`）。
+- 质量作业改为带覆盖率运行 `flutter test`，并由 `tool/coverage_report.dart --enforce` 检查门槛（核心业务 90%、存储与文件读写 83%、JSON 导入导出 84%、全部 `lib/` 82%），上传 `coverage-report` artifact；当前本地基线为 92.67% / 85.16% / 86.49% / 84.91%。
+- 五平台构建升级为 Release（iOS 为模拟器 Debug 验证）并归档分发产物：Android APK、Windows 便携 ZIP 与 Inno Setup 安装包、Linux `tar.gz`、macOS ZIP、iOS 模拟器 ZIP；各平台写入 `SHA256SUMS-*.txt`，构建产物保留 30 天（iOS 模拟器包 14 天）。
+- 新增 `scripts/package_windows.ps1` 统一生成 Windows ZIP、安装包与校验文件；`.gitignore` 忽略 `dist/`。
+- 新增 OSV-Scanner 依赖安全审计：下载后先校验 SHA-256，再扫描 `pubspec.lock`，在 CI 与每周定时工作流中运行并归档文本/JSON 报告。
+- 新增 `.github/workflows/release.yml` 与 `tool/release_check.dart`：校验 `vMAJOR.MINOR.PATCH` 标签、`pubspec.yaml`、安装脚本默认版本与 `CHANGELOG.md` 日期段一致，自动生成发布说明，合并五平台资产及统一 `SHA256SUMS.txt` 后创建或更新 GitHub Release；手动 `workflow_dispatch` 仅执行校验与构建。
+- `scripts/check.ps1` / `check.sh` 接入工具链校验、`tool/` 格式检查与覆盖率门槛；新增 `test/tooling_config_test.dart` 2 项配置一致性测试，测试总数 227。
+
 ### 测试与构建
 
 - 内置音库测试兼容不含 `.ogg` 音频的干净 Git 检出：缺少本地音频时仍校验 67 条曲目元数据、唯一性与 `暮春` 标签，并验证选择内置曲目后的“改用本地导入”提示；本地存在完整音库时继续执行磁盘清单、资源加载与 SHA-256 去重断言。

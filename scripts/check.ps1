@@ -42,30 +42,28 @@ function Invoke-Checked {
 
 Push-Location $repoRoot
 try {
-    $expectedVersion = [string]((Get-Content -LiteralPath (Join-Path $repoRoot '.fvmrc') -Raw | ConvertFrom-Json).flutter)
-    $versionOutput = & $flutter '--version' '--machine'
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Flutter was found but could not report its version.'
-    }
-    $versionText = $versionOutput -join [Environment]::NewLine
-    $jsonStart = $versionText.IndexOf('{')
-    if ($jsonStart -lt 0) {
-        throw 'Flutter did not return machine-readable version information.'
-    }
-    $installedVersion = [string](($versionText.Substring($jsonStart) | ConvertFrom-Json).frameworkVersion)
-    if ($installedVersion -ne $expectedVersion) {
-        throw "Expected Flutter $expectedVersion from .fvmrc, but found $installedVersion at $flutter."
-    }
-
+    Invoke-Checked -FilePath $dart -Arguments @(
+        'tool/verify_toolchain.dart',
+        '--flutter', $flutter,
+        '--dart', $dart
+    )
     Invoke-Checked -FilePath $dart -Arguments @(
         'format',
         '--output=none',
         '--set-exit-if-changed',
         'lib',
-        'test'
+        'test',
+        'tool'
     )
     Invoke-Checked -FilePath $flutter -Arguments @('analyze', '--fatal-infos', '--fatal-warnings')
-    Invoke-Checked -FilePath $flutter -Arguments @('test')
+    Invoke-Checked -FilePath $flutter -Arguments @('test', '--coverage', '--coverage-path=coverage/lcov.info')
+    Invoke-Checked -FilePath $dart -Arguments @(
+        'tool/coverage_report.dart',
+        '--input', 'coverage/lcov.info',
+        '--markdown', 'coverage/coverage-summary.md',
+        '--json', 'coverage/coverage-summary.json',
+        '--enforce'
+    )
 } finally {
     Pop-Location
 }

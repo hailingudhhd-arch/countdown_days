@@ -22,13 +22,13 @@ else
 fi
 
 cd "$repo_root"
-expected_version="$(sed -n 's/.*"flutter"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .fvmrc | head -n 1)"
-installed_version="$($flutter_cmd --version --machine | sed -n 's/.*"frameworkVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
-if [[ "$installed_version" != "$expected_version" ]]; then
-  echo "Expected Flutter $expected_version from .fvmrc, but found $installed_version at $flutter_cmd." >&2
-  exit 1
-fi
+"$dart_cmd" tool/verify_toolchain.dart --flutter "$flutter_cmd" --dart "$dart_cmd"
 
-"$dart_cmd" format --output=none --set-exit-if-changed lib test
+"$dart_cmd" format --output=none --set-exit-if-changed lib test tool
 "$flutter_cmd" analyze --fatal-infos --fatal-warnings
-"$flutter_cmd" test
+"$flutter_cmd" test --coverage --coverage-path=coverage/lcov.info
+"$dart_cmd" tool/coverage_report.dart \
+  --input coverage/lcov.info \
+  --markdown coverage/coverage-summary.md \
+  --json coverage/coverage-summary.json \
+  --enforce
