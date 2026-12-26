@@ -7,13 +7,13 @@ environment:
   sdk: ^3.13.1
 
 dependencies:
-  crypto: ^3.0.7
+  crypto: ^3.0.8
   file_selector: ^1.1.0
   flutter:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  launch_at_startup: ^0.5.1
+  launch_at_startup: ^0.6.0
   liquid_glass_widgets:
     path: third_party/liquid_glass_widgets
   media_kit: ^1.2.6
