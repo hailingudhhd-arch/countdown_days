@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### CI 覆盖率展示与平台汇总
+
+- `.github/workflows/ci.yml` 新增 `summary` job（`if: always()`），在 GitHub Actions Job Summary 汇总质量检查、依赖审计与五平台构建结果，并上传 `ci-summary` artifact；`quality` 同时继续把覆盖率表写入 Job Summary 并上传 `coverage-report` artifact（lcov、Markdown、JSON、测试日志）。
+- 覆盖率展示采用 Actions 原生 Job Summary + artifact，不引入 Codecov/Coveralls 或 PR 评论机器人，避免第三方账号与令牌依赖。
+- README 增加指向 `ci.yml` 的 Cross-platform CI 状态徽章，并补充覆盖率与汇总 artifact 说明；开发指南记录 8 个 CI job 与当前核心模块覆盖检查结果（核心 92.67%、存储 85.16%、导入导出 86.49%、整体 84.91%），未为覆盖率数字新增无验证价值的测试。
+
 ### 应用标识与文档一致性
 
 - 移除五平台占位应用标识 `com.example`：Android/Linux/Windows 单实例互斥量使用 `io.github.hailingudhhd.countdown_days`，iOS/macOS Bundle ID 使用 `io.github.hailingudhhd.countdownDays`；同步 Android Kotlin 包路径与通知/闹钟 Action、Linux `APPLICATION_ID`、macOS RunnerTests 宿主路径和引导脚本 `--org`。

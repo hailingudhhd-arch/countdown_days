@@ -142,7 +142,7 @@ docs/                        调研、开发与许可证说明
 
 ### 工具链与工作流
 
-- `.github/workflows/ci.yml` 共 7 个 job：`quality`、`dependency-audit` 与 Android / Linux / Windows / macOS / iOS 五个平台构建；`ci.yml` 同时提供 `workflow_call` 供发布流程复用。
+- `.github/workflows/ci.yml` 共 8 个 job：`quality`、`dependency-audit`、Android / Linux / Windows / macOS / iOS 五个平台构建，以及最后的 `summary` 汇总；`ci.yml` 同时提供 `workflow_call` 供发布流程复用。
 - 所有运行器固定版本：Linux 为 `ubuntu-24.04`，Windows 为 `windows-2025`，macOS/iOS 为 `macos-15-intel`，不依赖 `*-latest` 漂移。
 - 所有外部 action 固定到 commit SHA 并在行尾注明版本：checkout `v7.0.1`、cache `v5.1.0`、upload-artifact `v7.0.2`、download-artifact `v8.0.2`、flutter-action `v2.24.0`、setup-xcode `v1.7.0`（均使用 Node.js 24 运行时）。
 - `.github/actions/setup-toolchain` 从 `toolchain_versions.json` 读取 Xcode `16.4`（仅 macOS/iOS），按 `.fvmrc` 安装 Flutter/Dart，并运行 `dart tool/verify_toolchain.dart` 校验实际版本，版本不一致会直接失败。
@@ -156,6 +156,8 @@ docs/                        调研、开发与许可证说明
 - `tool/coverage_report.dart` 解析 lcov，按模块统计行覆盖率并生成 Markdown/JSON 摘要；`--enforce` 门槛：核心业务（领域模型 + 控制器）≥ 90%、存储与文件读写 ≥ 83%、JSON 导入导出链路 ≥ 84%、全部 `lib/` ≥ 82%。
 - 本地当前基线：核心 92.67%（683/737）、存储 85.16%（568/667）、导入导出 86.49%（1024/1184）、整体 84.91%（7464/8791）。
 - CI 上传 `coverage-report` artifact（`lcov.info`、Markdown、JSON、`flutter-test.log`，保留 14 天），并在 Job Summary 展示摘要。
+- GitHub Actions 展示方式评估：采用仓库原生的 Job Summary（`$GITHUB_STEP_SUMMARY` Markdown 表格）+ artifact 下载完整报告，不引入 Codecov/Coveralls 或 PR 评论机器人，避免额外账号、外部令牌与第三方服务依赖；每次运行在 Actions 页面即可看到模块覆盖率、门槛与最低覆盖文件。
+- 核心模块覆盖检查（2026-12-26，228 项测试）：核心业务（领域模型 + 控制器）92.67%（683/737），存储与文件读写 85.16%（568/667），JSON 导入导出链路 86.49%（1024/1184），全部 `lib/` 84.91%（7464/8791）。重点文件：`countdown_event.dart` 93.79%（287/306，含重复周期与日期规则）、`countdown_controller.dart` 90.56%（211/233，事件管理）、`countdown_repository.dart` 89.15%（115/129，存储）、`countdown_exchange.dart` 87.92%（211/240）、`countdown_store_codec.dart` 91.30%（63/69）；重复周期与闰年/月末/夏令时边界由 `test/features/countdowns/domain/` 下对应测试覆盖，不为追求数字新增无业务断言价值的测试。
 
 ### 构建产物归档
 
@@ -167,6 +169,7 @@ docs/                        调研、开发与许可证说明
   - `ci-ios-simulator`：`countdown-days-<版本>-ios-simulator-debug.zip`
 - `<版本>` 取自 `pubspec.yaml` 并把 `+` 替换为 `-`（如 `0.1.2-3`）。Windows 安装包由 `scripts/package_windows.ps1` 调用 Inno Setup 6 生成。
 - Android APK 当前未配置正式签名；macOS 产物未签名/未公证；iOS 仅模拟器 Debug 包，不代表 App Store 可发布版本。
+- `summary` job 在全部作业结束后以 `if: always()` 运行，读取 `needs.*.result`，将质量检查、依赖审计与五平台构建结果汇总为 Markdown 表格写入 Job Summary，并上传 `ci-summary` artifact（保留 30 天）；其名称不匹配 `artifact-*`，不会被 Release 发布步骤误收。
 
 ### 依赖安全审计
 
@@ -224,5 +227,5 @@ docs/                        调研、开发与许可证说明
 2. 同步更新 `pubspec.yaml` 版本号、`installer/countdown_days.iss` 默认版本和 `CHANGELOG.md` 带日期版本段，三处版本必须一致。
 3. 运行 `dart tool/release_check.dart --manifest-only`，核对 `ROADMAP.md` 状态与已发布内容一致。
 4. Windows 至少完成一次本地 release 构建与 `scripts/package_windows.ps1` 冒烟；其他平台注明是否完成实机验证。
-5. 推送 `main` 并确认 CI 7 个 job 全绿（`quality`、`dependency-audit` 与五个平台构建）。
+5. 推送 `main` 并确认 CI 8 个 job 全绿（`quality`、`dependency-audit`、五个平台构建与 `summary`），在 Actions 页面核对覆盖率 Job Summary 与 `ci-summary` 汇总。
 6. 推送 `v<版本>` 标签，确认 Release 工作流通过且资产包含五类安装包与 `SHA256SUMS.txt`；检查第三方许可证与素材来源无遗漏。

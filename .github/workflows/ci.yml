@@ -323,3 +323,76 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 14
+
+  summary:
+    name: CI summary
+    if: always()
+    needs: [quality, dependency-audit, android, linux, windows, macos, ios]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Publish build and test summary
+        shell: bash
+        env:
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          AUDIT_RESULT: ${{ needs.dependency-audit.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+          LINUX_RESULT: ${{ needs.linux.result }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+          MACOS_RESULT: ${{ needs.macos.result }}
+          IOS_RESULT: ${{ needs.ios.result }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          rows = [
+              ("质量检查与覆盖率", os.environ["QUALITY_RESULT"], "coverage-report（lcov、Markdown/JSON 摘要、测试日志）"),
+              ("依赖安全审计", os.environ["AUDIT_RESULT"], "dependency-audit-report（OSV-Scanner 文本/JSON）"),
+              ("Android Release APK", os.environ["ANDROID_RESULT"], "artifact-android-apk"),
+              ("Linux Release 构建", os.environ["LINUX_RESULT"], "artifact-linux-x64"),
+              ("Windows Release 构建", os.environ["WINDOWS_RESULT"], "artifact-windows-x64（ZIP + 安装包）"),
+              ("macOS Release 构建", os.environ["MACOS_RESULT"], "artifact-macos-x64"),
+              ("iOS 模拟器 Debug 构建", os.environ["IOS_RESULT"], "ci-ios-simulator"),
+          ]
+          icons = {
+              "success": "success",
+              "failure": "failure",
+              "cancelled": "cancelled",
+              "skipped": "skipped",
+          }
+          failed = [name for name, result, _ in rows if result != "success"]
+          repository = os.environ.get("GITHUB_REPOSITORY", "")
+          server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+          run_id = os.environ.get("GITHUB_RUN_ID", "")
+          lines = [
+              "## 跨平台 CI 汇总",
+              "",
+              f"- 提交：`{os.environ.get('GITHUB_SHA', '')}`",
+              f"- 运行：[{run_id}]({server}/{repository}/actions/runs/{run_id})",
+              "",
+              "| 作业 | 结果 | 产物 |",
+              "| --- | --- | --- |",
+          ]
+          for name, result, artifact in rows:
+              lines.append(f"| {name} | {icons.get(result, result)} | {artifact} |")
+          lines.append("")
+          lines.append(
+              "**结论：全部作业通过。**"
+              if not failed
+              else "**失败或未完成的作业：" + "、".join(failed) + "**"
+          )
+          body = "\n".join(lines) + "\n"
+          Path("ci-summary.md").write_text(body, encoding="utf-8")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(body)
+          PY
+      - name: Upload CI summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-summary
+          path: ci-summary.md
+          if-no-files-found: error
+          retention-days: 30

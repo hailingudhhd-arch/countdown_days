@@ -49,7 +49,7 @@
 | 工作项 | 状态 | 说明 |
 |---|---|---|
 | Windows 桌面构建与安装包 | 已完成 | 本机持续验证 |
-| 五平台 Release 构建与产物归档 | 已完成 | CI 七个 job 全部通过（run `51957093696`），已归档 Android APK / Windows ZIP+安装包 / Linux tar.gz / macOS ZIP / iOS 模拟器包 |
+| 五平台 Release 构建与产物归档 | 已完成 | CI 七个 job 全部通过（run `51963815324`，第三轮改造前基线）；第三轮新增 `summary` 后共 8 个 job，已归档 Android APK / Windows ZIP+安装包 / Linux tar.gz / macOS ZIP / iOS 模拟器包 |
 | 五平台真实设备验证矩阵 | 计划中 | 需真实硬件与测试记录 |
 | 多分辨率/DPI/窗口缩放适配 | 进行中 | 当前 760 宽阅读列与自适应卡片 |
 | 各 GPU 环境渲染回退 | 进行中 | 已记录 Intel HD 4000 兼容回退 |
@@ -66,6 +66,7 @@
 | 依赖安全审计 | 已完成 | OSV-Scanner 2.8.1 已通过本地与远端 CI 校验，每周定时工作流已配置并归档报告 |
 | 渲染与 golden 回归测试 | 计划中 | 补齐关键界面快照 |
 | 应用标识与平台状态一致性 | 已完成 | 五平台移除 `com.example` 占位标识；README 按提交记录测试数量与四类平台验证状态，新增 1 项配置测试 |
+| 覆盖率展示与五平台构建汇总 | 已完成 | `quality` 以 Actions Job Summary + `coverage-report` 展示覆盖率；新增 `summary` job 汇总质量、依赖审计与五平台构建并上传 `ci-summary`；README 增加 CI 徽章 |
 | 发布流程与版本标签 | 进行中 | `release.yml` / `release_check.dart` 已通过 actionlint 与本地校验，待首次推送 `v*.*.*` 标签完成正式发布验证 |
 
 ## 阶段六：电子宠物系统

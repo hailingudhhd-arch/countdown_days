@@ -1,5 +1,7 @@
 # 倒数日
 
+[![Cross-platform CI](https://github.com/hailingudhhd-arch/countdown_days/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hailingudhhd-arch/countdown_days/actions/workflows/ci.yml)
+
 这是一个面向 **Windows、Linux、macOS、Android、iOS** 的 Flutter 单代码库起点。仓库锁定 Flutter `3.47.1`（Dart `3.13.1`），SDK 安装在工作区的 `work/toolchains/flutter`，不会写入系统级 Flutter 目录。
 
 工程名为 `countdown_days`，应用显示名为“倒数日”。应用标识统一为 `io.github.hailingudhhd.countdown_days`（Android、Linux、Windows 单实例互斥量）与 `io.github.hailingudhhd.countdownDays`（iOS/macOS Bundle ID，沿用 Flutter 对 Apple 平台的 camelCase 规则），单元测试 Bundle ID 为 `io.github.hailingudhhd.countdownDays.RunnerTests`。各平台应用版本统一由 `pubspec.yaml` 的 `version`（当前 `0.1.2+3`）生成，Windows 安装脚本默认版本为 `0.1.2`。
@@ -81,7 +83,7 @@ Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整�
 | macOS | macOS | Xcode、CocoaPods |
 | iOS | macOS | Xcode、CocoaPods；真机/发布还需 Apple 签名配置 |
 
-Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生 C++ 工具链。仓库中的 GitHub Actions 使用固定工具链版本（Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4` 与固定运行器），执行质量检查、OSV-Scanner 依赖审计和五平台 Release 编译（iOS 为模拟器 Debug 验证），并归档 Android APK、Windows ZIP 与安装包、Linux `tar.gz`、macOS ZIP 与 iOS 模拟器包；各产物保留 30 天（iOS 模拟器包 14 天）。推送 `vMAJOR.MINOR.PATCH` 标签会触发校验、自动生成发布说明并发布 GitHub Release。
+Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生 C++ 工具链。仓库中的 GitHub Actions 使用固定工具链版本（Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4` 与固定运行器），执行质量检查（覆盖率摘要写入 Job Summary 并上传 `coverage-report` artifact）、OSV-Scanner 依赖审计和五平台 Release 编译（iOS 为模拟器 Debug 验证），并归档 Android APK、Windows ZIP 与安装包、Linux `tar.gz`、macOS ZIP 与 iOS 模拟器包（各产物保留 30 天，iOS 模拟器包 14 天）；最后的 `summary` job 汇总质量、审计与五平台构建结果并上传 `ci-summary` artifact。推送 `vMAJOR.MINOR.PATCH` 标签会触发校验、自动生成发布说明并发布 GitHub Release。
 
 ## 平台支持状态
 
@@ -236,7 +238,7 @@ work/           本地 SDK 与临时文件，不提交
 
 ## CI 与发布边界
 
-`.github/workflows/ci.yml` 包含格式/分析/覆盖率测试、OSV-Scanner 依赖审计，以及五个平台的 Release 编译与产物归档；`.github/workflows/release.yml` 在推送 `v*.*.*` 标签时校验版本、复用 CI 并发布 GitHub Release（支持手动 dry-run），`dependency-audit.yml` 每周运行依赖审计。CI 通过仅表示代码和基础工程可以编译，不代表已经完成：
+`.github/workflows/ci.yml` 包含格式/分析/覆盖率测试、OSV-Scanner 依赖审计、五个平台的 Release 编译与产物归档，以及最后的 `summary` 汇总 job：`quality` 把覆盖率表写入 Actions Job Summary 并上传 `coverage-report` artifact（lcov、Markdown、JSON 与测试日志），`summary` 汇总质量、审计与五平台构建结果并上传 `ci-summary` artifact。`release.yml` 在推送 `v*.*.*` 标签时校验版本、复用 CI 并发布 GitHub Release（支持手动 dry-run），`dependency-audit.yml` 每周运行依赖审计。CI 通过仅表示代码和基础工程可以编译，不代表已经完成：
 
 - Android keystore、Play Console 配置
 - Apple 证书、Provisioning Profile、App Store Connect 配置
