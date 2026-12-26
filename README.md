@@ -6,11 +6,11 @@
 
 ## 当前产品起点
 
-2026-10-17 控件交互已接入同一开源光学核心：按钮按压、开关和滑杆拖动的真实折射、色散、高光与弹簧已运行检查；修复透明手柄黑角，保留极致透明和鼠标透镜。桌面正式程序与安装包/APK 已同步。平台限制与实际证据见 [本轮交互验证](audit/interactive-glass-validation.md) 和 [开源调查](audit/open-source-interactions-20261017.md)。
+2026-10-17 控件交互已接入同一开源光学核心：按钮按压、开关和滑杆拖动的真实折射、色散、高光与弹簧已运行检查；修复透明手柄黑角，保留极致透明和鼠标透镜。桌面正式程序与安装包/APK 已同步。平台限制与开源调研见 [液态玻璃开源界面调研记录](docs/liquid-glass-open-source-audit.md)，早期本机验证记录未随开源仓库发布。
 
-2026-10-03 边缘折射已进一步接入开源 Snell 模型：扩大有限曲面、统一逻辑像素参数，保留平坦中心与极致透明。实际 GPU 位移及桌面主入口证据见 [边缘折射复核](audit/edge-refraction-refinement.md)。
+2026-10-03 边缘折射已进一步接入开源 Snell 模型：扩大有限曲面、统一逻辑像素参数，保留平坦中心与极致透明。边缘折射复核属于早期本机验证记录，未随开源仓库发布；开源组件适配见 [液态玻璃开源界面调研记录](docs/liquid-glass-open-source-audit.md)。
 
-2026-10-03 已直接替换主光学核心：固定复用 MIT `sdegenaar/liquid_glass_widgets` 1.8.1（commit `c35d7e115a52e05389dd8d98c6b32d4582931c33`）完整 SDF/normal/refraction/dispersion/Fresnel/specular，通过共享背景 Canvas 适配到原 App。100% 极致透明、原鼠标透镜和业务数据保留；原依赖版本不升级。Windows 正式主入口与光学像素验证已运行，Android 已编译；其他平台及 Windows 辅助功能仍有未验证或未通过项。详见 [本次完整审计](audit/project-audit.md) 和 [开源适配说明](third_party/liquid_glass_widgets/COUNTDOWN_ADAPTATION.md)。
+2026-10-03 已直接替换主光学核心：固定复用 MIT `sdegenaar/liquid_glass_widgets` 1.8.1（commit `c35d7e115a52e05389dd8d98c6b32d4582931c33`）完整 SDF/normal/refraction/dispersion/Fresnel/specular，通过共享背景 Canvas 适配到原 App。100% 极致透明、原鼠标透镜和业务数据保留；原依赖版本不升级。Windows 正式主入口与光学像素验证已运行，Android 已编译；其他平台及 Windows 辅助功能仍有未验证或未通过项。详见 [开源适配说明](third_party/liquid_glass_widgets/COUNTDOWN_ADAPTATION.md)；早期完整审计未随开源仓库发布。
 
 首个可用版本已经形成完整闭环：可以创建、编辑、删除和置顶多个倒数日，支持全天或精确到时分秒的具体时间、每周/每月/每年重复、Emoji 与卡片颜色。新建事件默认使用精确时间（09:00:00），也可以切换为全天事件。非全天倒数会同时显示天、时、分、秒并每秒刷新；非重复事件到期后自动转为“已经过去”，重复事件自动计算下一次日期。
 
@@ -51,11 +51,13 @@
 
 事件保存在各系统的标准应用数据目录中，使用带 `schemaVersion` 的 JSON 主文件和上一版本 `.bak` 备份；写入通过队列串行化，崩溃遗留的完整 `.tmp` 会在下次启动恢复。读取失败时应用进入保护性只读状态，不会用空列表覆盖原文件。Windows 和 Linux 桌面端限制为单实例，避免两个窗口用旧快照互相覆盖。首次启动会创建一个可删除的“新年”示例。
 
+当前存储格式已升级为 `schemaVersion: 2`：每次保存都会为事件数组的规范 JSON 编码写入 SHA-256 完整性摘要，读取时先校验再解析；篡改或损坏的主文件会被拒绝并尝试回退 `.bak`。`schemaVersion: 1` 旧数据仍可直接读取，下一次成功保存时原子升级为 v2 并保留旧版 `.bak`。格式、迁移和恢复机制见 [开发指南](docs/DEVELOPMENT.md)。
+
 后台运行方面，Windows/Linux/macOS 窗口隐藏或最小化后会继续保留倒数刷新定时器；Android/iOS 退到后台时由系统决定是否暂挂，重新回到前台会用当前真实时间重新计算，不会出现倒数跳停。系统级后台通知和锁屏提醒仍属于后续提醒功能。
 
 Windows 版提供标准安装程序：安装时会把完整运行目录、67 首内置音频和音频解码器一起安装，并创建开始菜单入口；桌面快捷方式可按需勾选。应用右上角的“液态玻璃设置”内提供“开机自启动”开关，默认关闭。开启后会只为当前 Windows 用户登记启动项，关闭会立即移除该项，无需重装或管理员权限。
 
-Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整折射由 Flutter 的开源 Shader 核心负责。已实测的 Intel HD 4000 自动使用兼容 renderer，并保留完整光学与用户保存的开关；设置显示实际后端。已移除不产生模糊或折射的第二套 D3D11/Direct2D/DirectComposition 纯色色调设备，避免重复 GPU 驻留。Windows 高性能 GPU 后端默认关闭，用户仍可在设置中开启并重启生效；完整结构和只读验证方法见 [Windows 原生渲染管线](docs/windows-native-rendering.md)。
+Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整折射由 Flutter 的开源 Shader 核心负责。已实测的 Intel HD 4000 自动使用兼容 renderer，并保留完整光学与用户保存的开关；设置显示实际后端。已移除不产生模糊或折射的第二套 D3D11/Direct2D/DirectComposition 纯色色调设备，避免重复 GPU 驻留。Windows 高性能 GPU 后端默认关闭，用户仍可在设置中开启并重启生效；渲染适配说明见 [液态玻璃开源界面调研记录](docs/liquid-glass-open-source-audit.md)。
 
 右上角的“电子宠物”入口可以呼出陪伴宠物“团子”。可以为它改名、喂食、玩耍或休息；心情和精力会随真实时间缓慢变化，每次互动可获得成长值并自动保存到本地。点击宠物本身也会触发一次玩耍互动。
 
@@ -79,9 +81,11 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 
 ## 当前这台 Windows 主机
 
-本次使用 `.fvmrc` 固定的 Flutter 3.47.1 / Dart 3.13.1、Visual Studio 2022 与便携 JBR SDK 25.0.2 构建。静态检查、155 个项目测试与 141 个相关上游控件测试通过，Windows release/安装包与 Android 通用/ARM64 release 已构建，普通 Windows 主入口已截图验证。doctor 仍有 SDK branch/PATH 提示；默认 JAVA_HOME 为 JRE，Android 命令需指定 JBR。本次没有 Android 实机或 Apple/Linux 原生运行验证。完整命令、失败日志和边界见 [审计](audit/project-audit.md)。
+本次使用 `.fvmrc` 固定的 Flutter 3.47.1 / Dart 3.13.1、Visual Studio 2022 与便携 JBR SDK 25.0.2 构建。静态检查、155 个项目测试与 141 个相关上游控件测试通过，Windows release/安装包与 Android 通用/ARM64 release 已构建，普通 Windows 主入口已截图验证。doctor 仍有 SDK branch/PATH 提示；默认 JAVA_HOME 为 JRE，Android 命令需指定 JBR。本次没有 Android 实机或 Apple/Linux 原生运行验证。上述属于早期构建记录，当前开发与测试命令见 [开发指南](docs/DEVELOPMENT.md)。
 
-交互效果接入后已重新验证：`flutter analyze --no-pub` 无问题，`flutter test --no-pub` 共 163 项全部通过（含新增 8 项交互测试）。本轮未重建 Windows 安装包与 Android APK。
+交互效果接入后曾重新验证：`flutter analyze --no-pub` 无问题，`flutter test --no-pub` 共 163 项全部通过（含新增 8 项交互测试）。本轮未重建 Windows 安装包与 Android APK。
+
+数据完整性升级后再次验证：全仓 `dart format --output=none --set-exit-if-changed lib test` 通过，`flutter analyze --no-pub` 无问题，`flutter test --no-pub` 共 184 项全部通过（新增 7 项存储完整性/迁移测试与 14 项日期边界测试）。
 
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
 
@@ -190,14 +194,18 @@ Android 使用应用私有文件目录；iOS/macOS 使用 Application Support；
 
 ```text
 lib/
-  app/          应用入口、主题、导航
-  core/         后续放跨功能的基础能力
-  features/     后续按业务功能拆分
+  main.dart     应用入口
+  app/          主题、液态玻璃、背景、交互动效与玻璃设置
+  features/     按业务拆分：countdowns（倒数日）与 pet（电子宠物）
+  platform/     平台通道与文件适配
 test/           尽量镜像 lib/ 结构
 scripts/        引导、诊断、质量检查
-docs/           环境和工程文档
+docs/           开发指南、许可证说明与开源调研
+third_party/    本地锁定的玻璃与音频适配包
 work/           本地 SDK 与临时文件，不提交
 ```
+
+完整模块说明与扩展约定见 [开发指南](docs/DEVELOPMENT.md)。
 
 原生目录 `android/`、`ios/`、`windows/`、`macos/`、`linux/` 已生成，应随仓库提交。以后不要无条件重复生成，以免覆盖签名、权限或插件的原生配置。
 
@@ -214,6 +222,11 @@ work/           本地 SDK 与临时文件，不提交
 
 ## 参考
 
+- [开发指南（二次开发与存储格式）](docs/DEVELOPMENT.md)
+- [贡献指南](CONTRIBUTING.md)
+- [项目路线图](ROADMAP.md)
+- [更新日志](CHANGELOG.md)
+- [第三方开源组件与素材说明](docs/THIRD_PARTY_NOTICES.md)
 - [Flutter 安装](https://docs.flutter.dev/install)
 - [Flutter 支持的平台](https://docs.flutter.dev/reference/supported-platforms)
 - [Flutter 平台集成](https://docs.flutter.dev/platform-integration)

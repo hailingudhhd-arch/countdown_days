@@ -1,0 +1,88 @@
+name: 缺陷报告
+description: 报告崩溃、显示异常、数据异常或功能不符合预期
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请先搜索已有 Issue，并确认你使用的是主分支最新提交或最新安装包。
+        请勿粘贴真实账号、密钥或不愿公开的个人倒数内容。
+  - type: textarea
+    id: summary
+    attributes:
+      label: 问题描述
+      description: 用一两句话说明发生了什么。
+      placeholder: 例如：创建每月 31 日重复的事件后，2 月月历没有标记。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请写出从启动应用到出现问题的完整步骤。
+      placeholder: |
+        1. 打开倒数日
+        2. 新建事件……
+        3. 切换月历……
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+      placeholder: 你原本期望看到什么？
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      placeholder: 实际看到或发生了什么？如有报错请粘贴关键日志。
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 运行平台
+      multiple: true
+      options:
+        - Windows
+        - Android
+        - Linux
+        - macOS
+        - iOS
+        - 其他
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本或提交
+      description: 应用版本号、安装包日期或 git 提交哈希。
+      placeholder: 例如 0.1.2+3 或 608fa6a
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及模块
+      multiple: true
+      options:
+        - 倒数事件与重复规则
+        - 月历 / 概览 / 排序搜索
+        - 液态玻璃与主题
+        - 背景与音频
+        - 数据存储与恢复
+        - 电子宠物
+        - 构建 / 安装 / CI
+        - 不确定
+  - type: textarea
+    id: media
+    attributes:
+      label: 截图或录屏
+      description: 可拖入图片或视频；请遮挡隐私信息。
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息
+      description: 系统版本、DPI/缩放比例、GPU、是否开启减少动画、是否可稳定复现等。

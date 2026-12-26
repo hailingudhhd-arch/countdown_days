@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞私下报告
+    url: https://github.com/hailingudhhd-arch/countdown_days/blob/main/SECURITY.md
+    about: 请勿公开披露安全漏洞，按安全策略私下联系维护者。
+  - name: 二次开发与贡献指南
+    url: https://github.com/hailingudhhd-arch/countdown_days/blob/main/CONTRIBUTING.md
+    about: 提交代码或文档前请先阅读贡献指南。
+  - name: 项目路线图
+    url: https://github.com/hailingudhhd-arch/countdown_days/blob/main/ROADMAP.md
+    about: 查看已规划与进行中的功能方向。

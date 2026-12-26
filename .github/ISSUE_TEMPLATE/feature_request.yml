@@ -1,0 +1,65 @@
+name: 功能建议
+description: 提议新功能、界面改进或跨平台优化
+title: "[Feature] "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先阅读 [ROADMAP.md](https://github.com/hailingudhhd-arch/countdown_days/blob/main/ROADMAP.md)，查看建议是否已在计划中。
+        建议说明使用场景和取舍，而不只是功能名称。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与痛点
+      description: 你在什么情况下觉得不方便？现在如何绕过？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 希望如何交互、如何展示？如有参考应用或截图可一并说明。
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 所属方向
+      multiple: true
+      options:
+        - 跨平台兼容性
+        - Liquid Glass 渲染
+        - 倒数日功能
+        - 数据管理与备份
+        - 自动化测试与工程
+        - 开源社区与文档
+        - 电子宠物
+        - 其他
+    validations:
+      required: true
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: 期望覆盖的平台
+      multiple: true
+      options:
+        - 全平台
+        - Windows
+        - Android
+        - Linux
+        - macOS
+        - iOS
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 替代方案与风险
+      description: 是否考虑过其他做法？是否可能影响旧数据、性能或低性能设备？
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: 参与意愿
+      options:
+        - label: 我愿意提交 Pull Request 实现或协助测试
+          required: false
