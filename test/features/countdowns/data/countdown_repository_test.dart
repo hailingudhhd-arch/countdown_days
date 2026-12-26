@@ -110,6 +110,154 @@ void main() {
     await expectLater(repository.load(), throwsFormatException);
   });
 
+  test('writes schema v2 with a SHA-256 integrity digest', () async {
+    final events = <CountdownEvent>[
+      _event(id: 'birthday', title: '生日', targetAt: DateTime(2027, 3, 8)),
+    ];
+
+    await repository.save(events);
+
+    final decoded = jsonDecode(
+      await _primaryFile(temporaryRoot).readAsString(),
+    ) as Map<String, dynamic>;
+    expect(decoded['schemaVersion'], 2);
+    final integrity = decoded['integrity'] as Map<String, dynamic>;
+    expect(integrity['algorithm'], 'sha256');
+    expect(integrity['digest'], matches(RegExp(r'^[0-9a-f]{64}$')));
+    expect(await repository.load(), events);
+  });
+
+  test('verifies integrity independently of JSON key order', () async {
+    final events = <CountdownEvent>[
+      _event(id: 'birthday', title: '生日', targetAt: DateTime(2027, 3, 8)),
+    ];
+    await repository.save(events);
+
+    final primary = _primaryFile(temporaryRoot);
+    final decoded =
+        jsonDecode(await primary.readAsString()) as Map<String, dynamic>;
+    final rawEvents = (decoded['events'] as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .map(
+          (event) =>
+              Map<String, dynamic>.fromEntries(event.entries.toList().reversed),
+        )
+        .toList();
+    await primary.writeAsString(
+      jsonEncode(<String, dynamic>{
+        'events': rawEvents,
+        'integrity': decoded['integrity'],
+        'schemaVersion': decoded['schemaVersion'],
+      }),
+    );
+
+    expect(await repository.load(), events);
+  });
+
+  test('falls back to backup when v2 checksum verification fails', () async {
+    final previous = <CountdownEvent>[
+      _event(id: 'first', title: '第一版', targetAt: DateTime(2027, 1, 1)),
+    ];
+    final latest = <CountdownEvent>[
+      _event(id: 'second', title: '第二版', targetAt: DateTime(2027, 2, 1)),
+    ];
+    await repository.save(previous);
+    await repository.save(latest);
+
+    final primary = _primaryFile(temporaryRoot);
+    final decoded =
+        jsonDecode(await primary.readAsString()) as Map<String, dynamic>;
+    ((decoded['events'] as List<dynamic>).first
+            as Map<String, dynamic>)['title'] =
+        '被篡改的标题';
+    await primary.writeAsString(jsonEncode(decoded));
+
+    expect(await repository.load(), previous);
+  });
+
+  test('rejects a tampered v2 store when no backup exists', () async {
+    await repository.save(<CountdownEvent>[
+      _event(id: 'only', title: '唯一版本', targetAt: DateTime(2027, 1, 1)),
+    ]);
+    final primary = _primaryFile(temporaryRoot);
+    final decoded =
+        jsonDecode(await primary.readAsString()) as Map<String, dynamic>;
+    ((decoded['events'] as List<dynamic>).first
+            as Map<String, dynamic>)['title'] =
+        '被篡改的标题';
+    await primary.writeAsString(jsonEncode(decoded));
+
+    await expectLater(repository.load(), throwsFormatException);
+  });
+
+  test('rejects a v2 store without integrity metadata', () async {
+    final primary = _primaryFile(temporaryRoot);
+    await primary.parent.create(recursive: true);
+    await primary.writeAsString(
+      jsonEncode(<String, Object>{'schemaVersion': 2, 'events': <Object>[]}),
+    );
+
+    await expectLater(repository.load(), throwsFormatException);
+  });
+
+  test('reads schema v1 and upgrades it to v2 on the next save', () async {
+    final events = <CountdownEvent>[
+      _event(id: 'legacy', title: '旧数据', targetAt: DateTime(2027, 1, 1)),
+    ];
+    final primary = _primaryFile(temporaryRoot);
+    await primary.parent.create(recursive: true);
+    await primary.writeAsString(
+      jsonEncode(<String, Object>{
+        'schemaVersion': 1,
+        'events': events.map((event) => event.toJson()).toList(),
+      }),
+    );
+
+    expect(await repository.load(), events);
+    await repository.save(events);
+
+    final primaryPayload =
+        jsonDecode(await primary.readAsString()) as Map<String, dynamic>;
+    final backupPayload = jsonDecode(
+      await File('${primary.path}.bak').readAsString(),
+    ) as Map<String, dynamic>;
+    expect(primaryPayload['schemaVersion'], 2);
+    expect(primaryPayload['integrity'], isA<Map<String, dynamic>>());
+    expect(backupPayload['schemaVersion'], 1);
+    expect(await repository.load(), events);
+  });
+
+  test('promotes a valid checksummed temporary file', () async {
+    final previous = <CountdownEvent>[
+      _event(id: 'previous', title: '旧版本', targetAt: DateTime(2027, 1, 1)),
+    ];
+    final interrupted = <CountdownEvent>[
+      _event(id: 'interrupted', title: '中断写入', targetAt: DateTime(2027, 2, 1)),
+    ];
+    await repository.save(previous);
+
+    final otherRoot = await Directory.systemTemp.createTemp(
+      'countdown_repository_tmp_source_',
+    );
+    addTearDown(() async {
+      if (await otherRoot.exists()) {
+        await otherRoot.delete(recursive: true);
+      }
+    });
+    final sourceRepository = JsonFileCountdownRepository(
+      directoryProvider: () async => otherRoot,
+    );
+    await sourceRepository.save(interrupted);
+    final sourcePayload = await _primaryFile(otherRoot).readAsString();
+
+    final primary = _primaryFile(temporaryRoot);
+    await File('${primary.path}.tmp').writeAsString(sourcePayload);
+
+    expect(await repository.load(), interrupted);
+    expect(await File('${primary.path}.tmp').exists(), isFalse);
+    expect(await File('${primary.path}.bak').exists(), isTrue);
+  });
+
   test('serializes overlapping writes in call order', () async {
     final first = <CountdownEvent>[
       _event(id: 'first', title: '第一版', targetAt: DateTime(2027, 1, 1)),
