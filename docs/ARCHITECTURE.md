@@ -1,0 +1,251 @@
+# 系统架构
+
+本文档描述 `countdown_days`（应用显示名“倒数日”）当前代码的真实结构、数据流和平台边界。文中的模块名与路径均对应仓库源码；未实现的能力不会被写成已上线能力。
+
+- 版本基线：`pubspec.yaml` 的 `0.1.2+3`（版本名 `0.1.2`，构建号 `3`）
+- 工具链：Flutter `3.47.1`、Dart `3.13.1`，固定值见 `toolchain_versions.json`
+- 应用标识：Android/Linux/Windows 为 `io.github.hailingudhhd.countdown_days`，iOS/macOS Bundle ID 为 `io.github.hailingudhhd.countdownDays`
+- 测试基线：228 项 Flutter 单元/组件测试（2026-12-26 本地运行）
+
+## 1. 系统上下文
+
+应用是单代码库 Flutter 客户端，核心业务、设置与媒体都在本机处理；没有账号系统、云同步、统计 SDK 或服务端接口。Android 额外通过原生 `AlarmManager` 与本地通知提供到期提醒。
+
+```mermaid
+flowchart LR
+    User[用户] --> FlutterUI[Flutter 界面层<br/>lib/app + features/*/presentation]
+    FlutterUI --> Controllers[应用层<br/>CountdownController / PetController]
+    Controllers --> Domain[领域层<br/>CountdownEvent / PetCompanion]
+    Controllers --> Data[数据层<br/>Repository / Codec / Exchange / Blob stores]
+    Data --> Files[(应用私有目录<br/>JSON + 媒体文件)]
+    FlutterUI --> Glass[Liquid Glass 子系统<br/>lib/app/liquid_glass* + shader]
+    FlutterUI --> Audio[音频子系统<br/>media_kit / Android MediaPlayer]
+    Controllers --> Platform[平台桥接<br/>lib/platform]
+    Platform --> AndroidNative[Android 原生<br/>AlarmManager / 通知 / 前台音频服务]
+    FlutterUI --> WindowsNative[Windows Runner<br/>单实例 / DWM / 托盘隐藏]
+    FlutterUI --> LinuxNative[Linux GTK Runner]
+    FlutterUI --> AppleNative[iOS / macOS Runner]
+```
+
+## 2. 分层与目录
+
+```text
+lib/
+  main.dart                         应用入口：注册玻璃许可证、初始化光学运行时、启动 App
+  app/                              应用壳与全局能力
+    app.dart                        App 状态装配、生命周期、导入导出入口接线、Android 闹钟同步
+    app_theme.dart                  主题与配色
+    background_catalog.dart         内置 14 张壁纸元数据
+    app_background_store.dart       全局自定义背景文件存储
+    glass_settings.dart             液态玻璃与交互设置（glass-settings.v1.json）
+    liquid_glass.dart               玻璃容器、ShaderFilter、回退路径与诊断
+    liquid_glass_sampled.dart       采样光学运行时与包初始化
+    liquid_glass_material.dart      玻璃材质参数与绘制
+    liquid_glass_controls.dart      玻璃控件封装
+    liquid_glass_design.dart        视觉效果枚举/预设
+    package_glass_style.dart        开源包样式适配
+    glass_environment.dart          运行环境能力探测
+    glass_motion.dart               动效曲线与时长
+    hover_lens.dart                 鼠标透镜
+    interaction_effects.dart        磁吸、按压粒子、3D 倾斜等交互效果
+    jelly_button.dart               果冻按钮
+    launch_at_startup_service*.dart Windows 开机自启动（仅 Windows 实现）
+    windows_background_bridge.dart  Windows 原生通道：隐藏到托盘与 DWM 诊断
+    memory_safe_image.dart          图片缓存降内存策略
+    platform_file_image*.dart       本地图片文件解码
+  features/
+    countdowns/
+      domain/countdown_event.dart   事件模型、重复规则、日期状态、里程碑、进度与 JSON 编解码
+      application/countdown_controller.dart 事件 CRUD、排序、筛选、导入导出事务与媒体清理
+      data/
+        countdown_store_codec.dart  唯一 JSON 编解码与 SHA-256 完整性校验入口
+        countdown_exchange.dart     导入预览、重复检测、合并/替换计划、导出筛选与命名
+        countdown_repository.dart   事件 JSON 原子读写、.bak/.tmp 恢复、快照备份
+        managed_blob_store.dart     封面/音频文件原子存储与路径校验
+        cover_image_store.dart      10 MB 封面上限与扩展名校验
+        audio_file_store.dart       50 MB 自定义音频存储
+        storage_directory.dart      各平台应用数据根目录解析
+      presentation/
+        countdown_home_screen.dart  首页、列表、拖拽/置顶、筛选、设置入口
+        countdown_editor_screen.dart 新增/编辑、封面与声音选择、里程碑编辑
+        countdown_calendar.dart     月历视图
+        countdown_overview_sheet.dart 倒数概览与未来 12 个月柱状图
+        countdown_data_transfer_dialogs.dart JSON 导入预览、导出、保存/选择文件
+        countdown_templates.dart    5 个快速模板
+        countdown_audio_player.dart 全局音频预览会话与清理
+        countdown_audio_backend_io.dart 桌面/iOS media_kit 与 Android MediaPlayer 适配
+        music_waveform.dart         音乐律动条
+        bundled_sound_catalog.dart  67 首内置曲目元数据
+    pet/
+      domain/pet_companion.dart     团子状态、成长阶段与交互规则
+      application/pet_controller.dart 初始化、计时变化与互动动作
+      data/pet_repository.dart      宠物状态 JSON（pet-companion.v1.json）
+      presentation/pet_companion_sheet.dart 宠物面板
+      presentation/pet_desktop_overlay.dart 桌面宠物悬浮层
+  platform/
+    platform_io.dart                dart:io 适配导出
+    android_countdown_alarm_bridge.dart Android 闹钟 MethodChannel 封装
+third_party/                        本地路径依赖
+  liquid_glass_widgets/             锁定的 MIT 开源玻璃组件
+  liquid_glass/                     玻璃包依赖
+  media_kit_libs_android_audio/     去除构建期下载的 Android 音频依赖覆盖
+shaders/liquid_glass.frag           自定义液态玻璃片元着色器
+assets/                             壁纸、封面素材、内置音频目录与许可证
+test/                               镜像 lib 的单元与组件测试
+tool/                               工具链校验、覆盖率报告、发布校验
+scripts/                            本地引导、诊断、检查与 Windows 打包脚本
+```
+
+## 3. 启动与依赖装配
+
+`lib/main.dart` 的启动顺序：
+
+1. `WidgetsFlutterBinding.ensureInitialized()`，配置内存安全图片缓存并注册玻璃组件许可证。
+2. 清理遗留的音频预览临时文件（`Directory.systemTemp/countdown_days/preview/preview_*`）。
+3. 调用 `liquid_glass_widgets` 初始化并执行 `preparePackageGlass()`；失败时写入 `SampledGlassRuntime.failure`，界面走本地回退，不修改用户设置。
+4. `runApp` 用 `LiquidGlassWidgets.wrap` 包裹 `App`。
+
+`lib/app/app.dart` 的 `_AppState` 负责装配生产实现：
+
+- `CountdownController` 默认使用 `JsonFileCountdownRepository`、`FileCoverImageStore`、`FileAudioFileStore`。
+- 设置与宠物默认使用 `JsonFileGlassSettingsStore`、`FileAppBackgroundStore`、`JsonFilePetRepository`。
+- 测试可通过 `App` 构造参数注入内存仓库、固定时钟、内存媒体存储、内存设置/宠物仓库与假音频播放器。
+- Android 真实运行时监听事件变化，防抖 180 ms 后通过 `AndroidCountdownAlarmBridge` 同步到期闹钟；Windows 初始化 `WindowsBackgroundBridge` 接收隐藏到托盘和 DWM 渲染状态事件。
+
+## 4. 倒数日领域与状态流
+
+- `CountdownEvent` 是不可变值对象，包含 `id`、`title`、`targetAt`、`allDay`、`repeatRule`（`none / weekly / monthly / yearly`）、`emoji`、`colorValue`、`isPinned`、`note`、`startAt`、`coverImagePath`、`soundPath`、`soundName`、`milestones`、`createdAt`。
+- 重复事件由 `CountdownEvent` 展开下一次发生时间；月度和年度重复按目标月份真实月末钳制（例如 1 月 31 日的月度事件在 2 月落在 2 月最后一天），全天事件按 UTC 日历日计算以避开夏令时导致的偏移。
+- 日期展示、剩余时间、超期累计、里程碑、时间进度和月历匹配均由领域模型计算；界面不复制日期算法。
+- `CountdownController` 是 `ChangeNotifier`，内部以 `_mutationQueue` 串行执行增删改、置顶、批量导入等操作；写入失败时恢复内存快照并清理本次新建的媒体文件。
+
+```mermaid
+flowchart TD
+    UI[首页 / 编辑页 / 月历 / 概览] -->|用户意图| C[CountdownController]
+    C -->|校验与排序| D[CountdownEvent 领域模型]
+    C -->|串行写入| R[JsonFileCountdownRepository]
+    R -->|encode| K[CountdownStoreCodec]
+    K -->|SHA-256| F[(countdowns.v1.json)]
+    R -->|轮转| B[(countdowns.v1.json.bak)]
+    R -->|临时写入| T[(countdowns.v1.json.tmp)]
+    C -->|封面/音频| M[ManagedFileStore]
+    M --> CF[(covers/)]
+    M --> SF[(sounds/)]
+```
+
+## 5. 本地存储与恢复机制
+
+### 5.1 数据根目录
+
+`storage_directory.dart` 先解析系统应用数据根，再由各 Store 追加 `countdown_days/`：
+
+| 平台 | 应用数据根 | 最终目录 |
+|---|---|---|
+| Windows | `%LOCALAPPDATA%`（缺失时 `%APPDATA%`） | `%LOCALAPPDATA%\countdown_days\` |
+| Linux | `$XDG_DATA_HOME` 或 `~/.local/share` | `~/.local/share/countdown_days/` |
+| macOS | `$HOME/Library/Application Support` | `~/Library/Application Support/countdown_days/` |
+| iOS | 应用容器 `$HOME/Library/Application Support` | `<容器>/Library/Application Support/countdown_days/` |
+| Android | `MainActivity` 的 `filesDir` | `/data/user/0/io.github.hailingudhhd.countdown_days/files/countdown_days/` |
+
+目录内文件：
+
+```text
+countdown_days/
+  countdowns.v1.json             主事件文件（schemaVersion 2）
+  countdowns.v1.json.bak         上一次有效主文件
+  countdowns.v1.json.tmp         写入中的临时文件（仅写入/崩溃恢复期间存在）
+  glass-settings.v1.json         玻璃、主题、背景选择与交互设置
+  pet-companion.v1.json          电子宠物团子状态
+  backups/pre-import-<UTC时间戳>.json  导入前快照（最多保留最新 10 份）
+  covers/<eventId>.<ext>         用户选择的封面副本
+  sounds/<eventId>.<ext>         用户导入的音频副本
+  backgrounds/custom-background.<ext> 全局自定义背景
+  exports/countdown-days-*.json  Android/iOS 导出文件（桌面端由用户选择保存位置）
+```
+
+### 5.2 原子写入与完整性校验
+
+- `CountdownStoreCodec` 写入 `schemaVersion: 2`、`integrity: {algorithm: "sha256", digest}` 与 `events`。摘要针对 `events` 的规范 JSON（对象键递归排序、无多余空白），因此键顺序或缩进变化不影响校验。
+- 兼容 `schemaVersion: 1`：无 `integrity` 字段可读；携带 `integrity` 的 v1 文件被拒绝，避免通过降级字段绕过校验。下一次成功保存时自动升级为 v2。
+- `JsonFileCountdownRepository` 按队列串行写入：先写 `.tmp`，将现有主文件轮转为 `.bak`，再把 `.tmp` 重命名为正式文件；失败时从 `.bak` 恢复主文件并删除残留 `.tmp`。
+- 启动加载：完整且校验证通过的 `.tmp` 会被提升为主文件；否则读取主文件；主文件 `FormatException` 或摘要不匹配时回退 `.bak` 并标记 `_primaryNeedsRecovery`。主文件和备份都不可用时，控制器进入只读保护状态（`hasReadError = true`），拒绝编辑覆盖原文件。
+- `createBackupSnapshot` 用于破坏性导入前备份：写入 `backups/pre-import-*.json.tmp`，回读并再次 decode 校验后重命名为正式快照，再按原因只保留最新 10 份。
+
+## 6. JSON 导入导出与事务
+
+`CountdownExchange` 复用 `CountdownStoreCodec`，不在仓库外另写一套格式。
+
+```mermaid
+sequenceDiagram
+    participant U as 用户
+    participant D as 数据迁移对话框
+    participant E as CountdownExchange
+    participant C as CountdownController
+    participant R as JsonFileCountdownRepository
+    U->>D: 选择本地 JSON
+    D->>D: 20 MB / 空文件 / UTF-8 检查
+    D->>E: inspect(source, existing)
+    E->>E: schemaVersion 1/2 + SHA-256 + 字段/日期/重复校验
+    E-->>D: 导入预览（错误/警告/重复/合并/替换统计）
+    U->>D: 确认合并或完整替换
+    D->>C: importEvents(events, mode)
+    C->>C: validateEventFields + buildPlan
+    C->>R: createBackupSnapshot(previous, reason: pre-import)
+    R-->>C: backups/pre-import-*.json
+    C->>R: save(next)
+    alt 保存失败
+        C->>R: save(previous) 回滚
+        C-->>D: 回滚结果提示
+    else 保存成功
+        C-->>D: 导入完成（含备份路径）
+    end
+```
+
+- 合并模式按 `id` 或“标题（忽略大小写与首尾空白）+ 目标时间 + 全天标记 + 重复规则”跳过重复项；替换模式在现有数据非空且文件为空时拒绝清空。
+- 导出使用 `countdown-days-backup-YYYYMMDD-HHmmss.json`（全量）或 `countdown-days-export-YYYYMMDD-HHmmss.json`（筛选），支持分类（全部/置顶/重复/单次）与 `targetAt` 本地日期闭区间。
+- 导出文件同样走 `.tmp` → `.bak` → 原子替换流程；桌面端使用 `file_selector` 保存对话框，Android/iOS 写入 `exports/` 私有目录。
+- JSON 只包含事件元数据与媒体路径字符串，不包含封面/音频二进制；跨设备导入后媒体路径可能失效，需要重新选择，且导入不会删除目标设备已有媒体文件。
+
+## 7. Liquid Glass 渲染子系统
+
+- 入口与降级判断在 `lib/app/liquid_glass.dart`：通过 `liquid_glass_widgets` 与自定义 `shaders/liquid_glass.frag` 实现背景模糊、折射、RGB 色散、Fresnel 和动态高光；运行时根据 `ImageFilter.isShaderFilterSupported`、着色器程序加载和滤镜创建结果选择完整 ShaderFilter 或低成本回退。
+- `liquid_glass_sampled.dart` 是本地采样光学运行时；`preparePackageGlass()` 初始化失败时记录 `SampledGlassRuntime.failure`，界面仍可用但不声称具备完整折射。
+- 参数与主题由 `glass_settings.dart` 管理并持久化到 `glass-settings.v1.json`，包括透明度、透镜强度、4 套视觉主题、卡片色调/密度、按钮回弹、动态交互、背景图库/自定义背景、音乐律动条、重型 GPU 开关（Windows 需重启生效）等。
+- `third_party/liquid_glass_widgets` 是锁定的 MIT 开源组件（上游 commit 记录在 `docs/THIRD_PARTY_NOTICES.md`）；`liquid_glass/` 为其本地依赖。
+- 交互效果集中在 `interaction_effects.dart`、`hover_lens.dart`、`jelly_button.dart`，均接入“减少动画”和动态交互开关。
+
+## 8. 电子宠物与音频
+
+- `PetCompanion` 保存名字、等级/成长值、积分、心情、精力、喂食/玩耍/休息/签到统计与时间戳；`PetController` 按真实时间推进状态并通过 `JsonFilePetRepository` 写入 `pet-companion.v1.json`。
+- 宠物面板 `pet_companion_sheet.dart` 提供喂食（8 积分）、玩耍（3 积分）、休息（免费）、每日签到与改名；`pet_desktop_overlay.dart` 提供桌面悬浮层（由首页设置控制）。
+- 内置音乐目录 `bundled_sound_catalog.dart` 登记 67 首曲目；仓库 `.gitignore` 排除了 `assets/audio/library/*.ogg`，所以干净克隆后需自行提供有授权的 OGG 文件，内置曲目会提示改用本地导入。
+- `GlobalCountdownAudioSession` 统一管理预览播放器生命周期；桌面/iOS 使用 `media_kit`，Android 使用原生 `MediaPlayer` 桥接以避开打包 `libmpv.so`（见 `android/app/build.gradle.kts` 的 packaging 排除项与 `third_party/media_kit_libs_android_audio`）。
+
+## 9. 平台原生集成
+
+| 通道/组件 | Dart 侧 | 原生侧 | 作用 |
+|---|---|---|---|
+| `countdown_days/storage` | `storage_directory.dart` | `android/.../MainActivity.kt` | Android 返回 `filesDir`，其他平台由 Dart 读取环境变量 |
+| `countdown_days/android_alarm` | `lib/platform/android_countdown_alarm_bridge.dart` | `MainActivity.kt`、`CountdownAlarmScheduler.kt`、`CountdownAlarmReceiver.kt`、`CountdownSystemEventReceiver.kt`、`CountdownNotification.kt`、`CountdownSoundService.kt` | 同步/重建 Android `AlarmManager` 闹钟、本地通知、开机/时区变化重排、自定义声音前台服务 |
+| `countdown_days/window` | `windows_background_bridge.dart` | `windows/runner/flutter_window.cpp`、`win32_window.cpp` | 隐藏到托盘通知与 DWM 能力诊断 |
+| 单实例互斥量 | — | `windows/runner/main.cpp`、`linux/runner/my_application.cc` | 防止两个实例用旧快照互相覆盖 |
+| 文件选择 | `file_selector` | 各平台插件 | 封面、音频、JSON 导入与桌面保存对话框 |
+| 开机启动 | `launch_at_startup_service_io.dart` | `launch_at_startup` 插件 | 仅 Windows 支持，用户手动开关 |
+| 播放器 | `countdown_audio_backend_io.dart` | `media_kit` / Android `MediaPlayer` | 本地音频预览、倒数卡片播放与到期铃声 |
+
+Android 权限仅围绕到期提醒与本地媒体：`POST_NOTIFICATIONS`、`SCHEDULE_EXACT_ALARM`、`RECEIVE_BOOT_COMPLETED`、`WAKE_LOCK`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`；没有声明 `INTERNET` 权限。应用不请求位置、相机、麦克风或通讯录。
+
+## 10. 测试与交付流水线
+
+- `test/` 按领域、数据、应用、界面拆分，存储与组件测试使用 `Memory*` 实现和临时目录，避免触碰真实用户数据。
+- 覆盖率由 `tool/coverage_report.dart` 从 `coverage/lcov.info` 统计并强制门槛：核心业务 ≥ 90%、存储 ≥ 83%、导入导出 ≥ 84%、全量 `lib/` ≥ 82%。
+- `.github/workflows/ci.yml` 包含 `quality`、`dependency-audit`、Android/Linux/Windows/macOS/iOS 五个平台构建以及 `summary` 汇总 job；工具链版本固定，外部 action 固定 commit SHA。
+- `.github/workflows/release.yml` 在 `v*.*.*` 标签触发，依次执行 `validate`、复用 CI 的 `ci` 与 `publish`。当前尚未推送正式版本标签，Android/macOS/Windows 分发签名仍需在正式商店发布前配置。
+
+## 11. 架构约束
+
+1. 不绕过 `CountdownStoreCodec` 直接读写事件 JSON；修改格式必须提升 `schemaVersion` 并提供 v1/v2 兼容测试。
+2. 不在 Widget 内重复日期、重复规则或进度计算；统一使用 `CountdownEvent`。
+3. 媒体文件必须通过 `ManagedFileStore` / `FileAppBackgroundStore` 保存，删除前必须校验路径位于受管目录。
+4. 导入前必须先完成只读预览与校验，确认后先创建 `pre-import` 快照；失败必须回滚且不得覆盖现有数据。
+5. 新增平台能力时同步更新 `docs/PLATFORM_COMPATIBILITY.md` 的验证状态，不能把“CI 构建通过”写成“真机验证通过”。

@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### 技术文档
+
+- 新增 `docs/ARCHITECTURE.md`：按实际目录、启动装配、状态流、导入事务时序、存储读写与恢复机制、Liquid Glass 子系统、平台原生通道与 CI 结构说明架构。
+- 新增 `docs/TROUBLESHOOTING.md`：汇总 15 个有代码或运行记录依据的常见故障、真实提示文案与排查/恢复步骤。
+- 新增 `docs/PLATFORM_COMPATIBILITY.md`：记录五平台标识/显示名/版本来源、构建要求、产物、权限与四类验证状态；不把 CI 构建成功写成模拟器或真机验证。
+- 新增 `docs/PRIVACY.md`：依据实际本地数据目录、文件、Android 权限与无网络/无遥测实现编写隐私政策，并标注本地未加密存储与导出备份注意事项。
+- 新增 `docs/RELEASE_CHECKLIST.md`：覆盖语义化版本、测试/覆盖率、八作业 CI、五平台产物、签名与分发前置条件、数据兼容、依赖与素材许可证、社区文档及发布后回滚。
+- README 与 `docs/DEVELOPMENT.md` 增加上述文档索引；不覆盖既有 `docs/COUNTDOWN_DAYS_SHOWCASE.pdf`。
+
 ### CI 覆盖率展示与平台汇总
 
 - `.github/workflows/ci.yml` 新增 `summary` job（`if: always()`），在 GitHub Actions Job Summary 汇总质量检查、依赖审计与五平台构建结果，并上传 `ci-summary` artifact；`quality` 同时继续把覆盖率表写入 Job Summary 并上传 `coverage-report` artifact（lcov、Markdown、JSON、测试日志）。

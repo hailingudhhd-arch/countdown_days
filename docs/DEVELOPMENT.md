@@ -2,6 +2,8 @@
 
 本文件面向准备阅读源码、修复问题或扩展功能的开发者。项目使用 Flutter 单代码库，目标平台为 Windows、Linux、macOS、Android、iOS。
 
+配套文档：[架构说明](ARCHITECTURE.md)（源码结构、状态流、存储与导入时序）、[故障排查](TROUBLESHOOTING.md)、[平台兼容性](PLATFORM_COMPATIBILITY.md)、[隐私政策](PRIVACY.md)、[发布检查清单](RELEASE_CHECKLIST.md)、[第三方组件与素材说明](THIRD_PARTY_NOTICES.md)。
+
 ## 环境与工具链
 
 - 精确版本固定在 `toolchain_versions.json`：Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4`、OSV-Scanner `2.8.1`。`.fvmrc` 的 Flutter 版本与 `pubspec.yaml` 的 Dart SDK 约束必须与清单一致，`test/tooling_config_test.dart` 会校验。
@@ -222,6 +224,8 @@ docs/                        调研、开发与许可证说明
 - 测试数量与结果以实际运行为准，不把 CI 构建通过写成真机验证通过。
 
 ## 发布检查清单
+
+完整可勾选检查项见 [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)，至少包括：
 
 1. 全仓格式（`lib test tool`）、静态分析和测试/覆盖率门槛通过（`scripts/check.ps1` / `check.sh`）。
 2. 同步更新 `pubspec.yaml` 版本号、`installer/countdown_days.iss` 默认版本和 `CHANGELOG.md` 带日期版本段，三处版本必须一致。

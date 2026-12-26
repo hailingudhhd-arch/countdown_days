@@ -85,8 +85,9 @@
 | CONTRIBUTING / CHANGELOG / ROADMAP | 已完成 | 本轮新增 |
 | Issue / PR 模板 | 已完成 | 本轮新增 |
 | 第三方许可证汇总 | 已完成 | 本轮新增 |
-| 二次开发文档 | 进行中 | `docs/DEVELOPMENT.md` 首版，后续补架构图 |
+| 二次开发文档 | 已完成 | `docs/DEVELOPMENT.md` 首版，配 `docs/ARCHITECTURE.md` 架构图与模块/源码映射 |
 | 版本发布规范 | 已完成 | 语义化版本标签、发布检查、自动发布说明与 GitHub Release 流程写入开发指南 |
+| 技术文档体系 | 已完成 | 新增 `docs/ARCHITECTURE.md`、`docs/TROUBLESHOOTING.md`、`docs/PLATFORM_COMPATIBILITY.md`、`docs/PRIVACY.md`、`docs/RELEASE_CHECKLIST.md`；平台矩阵仅记录已验证结果，其他平台保持“未验证” |
 
 ## 发布与优先级原则
 

@@ -250,6 +250,11 @@ work/           本地 SDK 与临时文件，不提交
 ## 参考
 
 - [开发指南（二次开发与存储格式）](docs/DEVELOPMENT.md)
+- [架构说明（源码映射、状态流与存储/导入时序）](docs/ARCHITECTURE.md)
+- [故障排查（真实报错与恢复步骤）](docs/TROUBLESHOOTING.md)
+- [平台兼容性与验证矩阵](docs/PLATFORM_COMPATIBILITY.md)
+- [隐私政策](docs/PRIVACY.md)
+- [发布检查清单](docs/RELEASE_CHECKLIST.md)
 - [项目视觉与功能说明书（PDF）](docs/COUNTDOWN_DAYS_SHOWCASE.pdf)
 - [贡献指南](CONTRIBUTING.md)
 - [项目路线图](ROADMAP.md)

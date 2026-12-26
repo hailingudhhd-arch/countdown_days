@@ -1,0 +1,111 @@
+# 发布检查清单
+
+本清单用于 `countdown_days`（倒数日）的正式 GitHub Release 与商店分发前检查。每一项都需要有可核对的命令输出、CI 运行链接或人工验证记录；**未执行的验证不得勾选**。
+
+当前基线：`0.1.2+3`；首次正式 `v*.*.*` 标签尚未推送；最新成功 CI 基线为 run `51963815324`（第三轮审查前，7 个 job），第三轮加入 `summary` 后共 8 个 job。发布负责人应在每次发布前复制本清单到 Release PR 或 Issue 并逐项填写结果。
+
+## 1. 版本与元数据
+
+- [ ] `pubspec.yaml` 的 `version` 为合法语义化版本 `X.Y.Z+N`，构建号 `N` 单调递增。
+- [ ] `installer/countdown_days.iss` 的默认 `#define MyAppVersion` 与 `pubspec.yaml` 版本名一致（不含 `+N`）。
+- [ ] `CHANGELOG.md` 存在 `## [X.Y.Z] - YYYY-MM-DD` 段，内容覆盖新增、修复、文档、已知限制。
+- [ ] `.fvmrc`、`toolchain_versions.json`、`pubspec.yaml` 的 Dart SDK 约束一致（当前 Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4`、OSV-Scanner `2.8.1`）。
+- [ ] 五平台显示名均为“倒数日”，应用标识保持 Android/Linux/Windows `io.github.hailingudhhd.countdown_days`、iOS/macOS `io.github.hailingudhhd.countdownDays`，未被改回占位标识。
+- [ ] `ROADMAP.md` 中已完成/计划状态与实际代码一致，不把计划功能写成已发布。
+- [ ] 运行 `dart tool/release_check.dart --tag vX.Y.Z --output release-notes.md` 通过（本地无标签时先跑 `--manifest-only`）。
+
+## 2. 代码质量与测试
+
+- [ ] 工作区干净，基于最新 `main`，无未提交修改。
+- [ ] 执行 `scripts/check.ps1`（Windows）或 `scripts/check.sh`（macOS/Linux），全部通过：
+  - [ ] `dart tool/verify_toolchain.dart` 版本校验通过；
+  - [ ] `dart format --output=none --set-exit-if-changed lib test tool` 0 改动；
+  - [ ] `flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；
+  - [ ] `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info` 全部通过（当前基线 228 项）；
+  - [ ] `tool/coverage_report.dart --enforce` 达标：核心业务 ≥ 90%、存储 ≥ 83%、导入导出 ≥ 84%、全量 `lib/` ≥ 82%。
+- [ ] 当前覆盖率记录与最近一次 CI Job Summary/`coverage-report` artifact 一致；没有为凑数字添加无业务断言价值的测试。
+- [ ] 涉及日期、重复周期、存储或导入导出的改动已补充对应边界与异常回归测试。
+- [ ] 未触碰或覆盖本机真实用户数据目录；测试只使用临时目录或内存实现。
+
+## 3. 自动化 CI 与构建产物
+
+- [ ] 推送 `main` 后 `Cross-platform CI` 8 个 job 全部 success：`quality`、`dependency-audit`、Android、Linux、Windows、macOS、iOS、`summary`。
+- [ ] Actions 运行页面可看到覆盖率 Job Summary，且 `coverage-report` artifact 包含 `lcov.info`、Markdown/JSON 摘要与 `flutter-test.log`。
+- [ ] `summary` job 的 Job Summary 与 `ci-summary` artifact 显示全部作业通过，且链接对应当前提交 SHA。
+- [ ] 核对以下产物均已生成且可下载：
+  - [ ] `artifact-android-apk`：`countdown-days-<版本>-android.apk`
+  - [ ] `artifact-windows-x64`：ZIP、`-setup.exe`、`SHA256SUMS-windows.txt`
+  - [ ] `artifact-linux-x64`：`countdown-days-<版本>-linux-x64.tar.gz`
+  - [ ] `artifact-macos-x64`：`countdown-days-<版本>-macos-x64.zip`
+  - [ ] `ci-ios-simulator`：`countdown-days-<版本>-ios-simulator-debug.zip`
+- [ ] 在至少一台 Windows 干净环境执行 Release 构建与 `scripts/package_windows.ps1` 冒烟（安装、启动、检查数据目录、卸载）。
+- [ ] 如本次发布宣称支持某平台真机/模拟器，已附对应设备、系统版本、运行记录；否则发布说明必须保留 [PLATFORM_COMPATIBILITY.md](PLATFORM_COMPATIBILITY.md) 中的“未验证”表述。
+
+## 4. 平台签名与分发前置条件
+
+- [ ] Android：已配置正式 keystore 与签名（当前 `android/app/build.gradle.kts` 仍使用 debug 签名），并在至少一台真机/模拟器安装验证。
+- [ ] Windows：已配置代码签名证书（如对外分发），并验证 SmartScreen/安装卸载。
+- [ ] macOS：已完成 Developer ID 签名与公证，并确认沙盒下 JSON 导出保存对话框写盘正常（当前 `Release.entitlements` 仅只读用户所选文件权限，未实机验证）。
+- [ ] iOS：已配置 Apple Developer Team、证书与 Provisioning Profile，并完成模拟器/真机运行验证（当前仅 `--no-codesign` 模拟器 Debug 构建）。
+- [ ] 应用商店元数据（隐私政策链接、截图、年龄分级、权限说明）已按目标商店要求填写；隐私政策与 [PRIVACY.md](PRIVACY.md) 一致。
+- [ ] 未将 `--dart-define` 作为密钥存储，未提交 keystore、证书、token 或 `.env`。
+
+## 5. 数据安全与兼容性
+
+- [ ] JSON `schemaVersion: 1` 与 `2` 兼容策略未被改动或绕过；变更时已提升版本并提供迁移/回退测试。
+- [ ] SHA-256 完整性校验、`.tmp` 原子写入、`.bak` 恢复、导入前 `backups/pre-import-*.json` 快照与失败回滚均有测试通过。
+- [ ] 导入预览只读、合并/替换重复判定、空文件替换保护、20 MB/空文件/UTF-8 校验均正常。
+- [ ] 导出文件命名、UTF-8 JSON、原子写入与筛选规则未被破坏。
+- [ ] 手动执行一次“导出 → 修改事件 → 导入预览 → 合并/替换 → 查看备份”流程，确认不损坏现有数据。
+- [ ] 已知限制（媒体路径不随 JSON 迁移、macOS 沙盒导出未验证、Android/iOS/Linux/macOS 未真机验证）已写入 Release Notes。
+
+## 6. 依赖、许可证与素材
+
+- [ ] 运行 `flutter pub deps --style=compact`，核对 `docs/THIRD_PARTY_NOTICES.md` 覆盖全部直接运行时依赖与本地路径依赖（`liquid_glass_widgets`、`media_kit`、`media_kit_libs_audio`、`file_selector`、`launch_at_startup`、`crypto`、Flutter SDK 插件）。
+- [ ] 核对 `third_party/liquid_glass_widgets/LICENSE`、`third_party/liquid_glass/THIRD_PARTY_NOTICES.md`、`third_party/media_kit_libs_android_audio` 许可证说明存在且与上游一致。
+- [ ] 核对 14 张内置壁纸逐张来源与许可证：`assets/licenses/BACKGROUNDS-NOTICES.md`、`AESTHETIC-WALLPAPERS-MIT.txt`、`NORDIC-WALLPAPERS-MIT.txt`、`ROSE-PINE-WALLPAPERS-CC0-1.0.txt`、`DRACULA-WALLPAPER-MIT.txt`，确认打包后的 `assets/licenses/` 完整。
+- [ ] 确认仓库不包含未授权音频；若发布安装包内置 67 首 OGG，发布负责人确认版权/分发授权，并核对包内 `assets/audio/library/` 文件完整且通过 SHA-256 去重测试。
+- [ ] 检查 `dependency-audit` / OSV-Scanner 报告无未处理漏洞；如有，记录 CVE、影响范围、处置（升级/豁免理由）与复测结果。
+- [ ] 核对依赖变更没有引入未知许可证或新增遥测/网络行为；如隐私行为变化，已同步更新 `docs/PRIVACY.md`。
+
+## 7. 安全策略与社区文档
+
+- [ ] `SECURITY.md` 中的漏洞报告渠道可用且与实际仓库设置一致（GitHub Security Advisories / 私下渠道），不要求公开披露未修复漏洞。
+- [ ] `CONTRIBUTING.md` 的首次贡献流程、分支/PR 规范、提交前检查与代码签名要求仍准确。
+- [ ] Issue/PR 模板、许可证说明、行为守则（如启用）与仓库实际文件一致。
+- [ ] 文档链接检查无死链：README、ARCHITECTURE、TROUBLESHOOTING、PLATFORM_COMPATIBILITY、PRIVACY、RELEASE_CHECKLIST、DEVELOPMENT、THIRD_PARTY_NOTICES、COUNTDOWN_DAYS_SHOWCASE.pdf。
+
+## 8. 打标签与发布
+
+- [ ] 确认 `CHANGELOG.md` 的版本段与日期已提交并推送 `main`，且 CI 对 `main` 最新提交全绿。
+- [ ] （可选）手动运行 `release.yml` 的 `workflow_dispatch` 做 dry-run，确认 `validate` 与 `ci` 通过且不创建 Release。
+- [ ] 创建并推送标签：
+
+  ```bash
+  git tag vX.Y.Z
+  git push origin vX.Y.Z
+  ```
+
+- [ ] `release.yml` 的 `validate`、`ci`、`publish` 全部成功；`publish` 确认五类必需产物各恰好一个并生成合并 `SHA256SUMS.txt`。
+- [ ] 在 GitHub Releases 页面核对：
+  - [ ] 标题 `倒数日 vX.Y.Z`、标签指向发布提交、发布说明由 `tool/release_check.dart` 生成；
+  - [ ] 资产包含 Android APK、Windows ZIP 与安装包、Linux `tar.gz`、macOS ZIP、`SHA256SUMS.txt`（iOS 模拟器包仅 CI artifact，不进入 Release）；
+  - [ ] 下载资产后 `SHA256SUMS.txt` 校验通过；
+  - [ ] Release 说明准确标注签名状态、支持平台与未验证项，没有把未完成功能写成已上线。
+
+## 9. 发布后复核与回滚
+
+- [ ] 在 1–2 台设备（至少 Windows 本机）下载 Release 产物并启动，确认首次启动示例事件、导入导出与数据目录正常。
+- [ ] 检查 Release 页面链接、下载权限与 `SHA256SUMS.txt` 可访问。
+- [ ] 如发现严重回归：在 GitHub Release 标记问题并撤回/替换资产，发布修订版本 `X.Y.(Z+1)` 或 `X.(Y+1).0`；不要删除用户本地数据或强制覆盖用户事件。
+- [ ] 将本次发布日期、标签、CI run、覆盖率、平台验证范围与遗留风险记录到 `CHANGELOG.md` 或 Release Notes 的维护记录中。
+
+## 10. 当前已知阻塞项（首次正式 Release 前必须处理或明确声明）
+
+1. Android 仍为 debug 签名，缺模拟器/真机验证。
+2. iOS 无签名与模拟器/真机运行验证。
+3. macOS 未签名/未公证，x86_64 以外架构与沙盒导出写盘未验证。
+4. Linux 未在桌面环境运行验证。
+5. 除 Windows 本机外，其他平台没有真实设备验证记录；如按预发布（pre-release）发布，必须在 Release Notes 中明确标注。
+6. 仓库不包含 67 首内置 OGG 音频，需确认发布资产的音库授权与完整性。
+7. `SECURITY.md` 的私有漏洞报告渠道需要在 GitHub 仓库设置中启用并复核（见第五阶段审查记录/最终提交说明）。
