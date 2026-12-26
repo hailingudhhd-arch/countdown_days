@@ -1,16 +1,24 @@
 import 'dart:async';
-import 'dart:convert';
 
+import 'package:countdown_days/features/countdowns/data/countdown_store_codec.dart';
 import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:countdown_days/platform/platform_io.dart';
-import 'package:crypto/crypto.dart';
 
 abstract interface class CountdownRepository {
   /// Returns `null` when the app has never created its event store.
   Future<List<CountdownEvent>?> load();
 
   Future<void> save(List<CountdownEvent> events);
+
+  /// Writes a checksummed snapshot outside the active store and returns its
+  /// path, or `null` when the repository cannot expose a file path.
+  ///
+  /// Used before destructive operations such as a full JSON import.
+  Future<String?> createBackupSnapshot(
+    List<CountdownEvent> events, {
+    String reason = 'pre-import',
+  });
 }
 
 typedef CountdownDirectoryProvider = Future<Directory> Function();
@@ -22,11 +30,12 @@ class JsonFileCountdownRepository implements CountdownRepository {
 
   /// Schema written by this build. Version 1 stores remain readable and are
   /// upgraded atomically on the next successful save.
-  static const int currentSchemaVersion = 2;
-  static const int legacySchemaVersion = 1;
-  static const String _checksumAlgorithm = 'sha256';
+  static const int currentSchemaVersion =
+      CountdownStoreCodec.currentSchemaVersion;
+  static const int legacySchemaVersion =
+      CountdownStoreCodec.legacySchemaVersion;
   static const String _fileName = 'countdowns.v1.json';
-  static final RegExp _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
+  static const int _maximumSnapshotsPerReason = 10;
 
   final CountdownDirectoryProvider _directoryProvider;
   Future<void> _writeQueue = Future<void>.value();
@@ -69,19 +78,22 @@ class JsonFileCountdownRepository implements CountdownRepository {
     return operation;
   }
 
+  @override
+  Future<String?> createBackupSnapshot(
+    List<CountdownEvent> events, {
+    String reason = 'pre-import',
+  }) {
+    final snapshot = List<CountdownEvent>.unmodifiable(events);
+    final operation = _writeQueue.then(
+      (_) => _writeBackupSnapshot(snapshot, reason),
+    );
+    _writeQueue = operation.then<void>((_) {}).catchError((Object _) {});
+    return operation;
+  }
+
   Future<void> _write(List<CountdownEvent> events) async {
     final files = await _files(createDirectory: true);
-    final rawEvents = events
-        .map((event) => event.toJson())
-        .toList(growable: false);
-    final payload = jsonEncode(<String, Object>{
-      'schemaVersion': currentSchemaVersion,
-      'integrity': <String, Object>{
-        'algorithm': _checksumAlgorithm,
-        'digest': _digestFor(rawEvents),
-      },
-      'events': rawEvents,
-    });
+    final payload = CountdownStoreCodec.encode(events);
 
     await files.temporary.writeAsString(payload, flush: true);
 
@@ -156,94 +168,80 @@ class JsonFileCountdownRepository implements CountdownRepository {
   }
 
   Future<List<CountdownEvent>> _read(File file) async {
-    final decoded = jsonDecode(await file.readAsString());
-    if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('Countdown store must be a JSON object.');
-    }
-    final schemaVersion = decoded['schemaVersion'];
-    if (schemaVersion != currentSchemaVersion &&
-        schemaVersion != legacySchemaVersion) {
-      throw FormatException(
-        'Unsupported countdown schema version: $schemaVersion',
-      );
-    }
-
-    final rawEvents = decoded['events'];
-    if (rawEvents is! List<Object?>) {
-      throw const FormatException('Countdown store events must be a list.');
-    }
-    if (schemaVersion == currentSchemaVersion) {
-      _verifyIntegrity(decoded, rawEvents);
-    }
-
-    return rawEvents
-        .map((rawEvent) {
-          if (rawEvent is! Map<String, dynamic>) {
-            throw const FormatException('A countdown event must be an object.');
-          }
-          return CountdownEvent.fromJson(rawEvent);
-        })
-        .toList(growable: false);
+    return CountdownStoreCodec.decode(await file.readAsString()).events;
   }
 
-  static void _verifyIntegrity(
-    Map<String, dynamic> decoded,
-    List<Object?> rawEvents,
-  ) {
-    final integrity = decoded['integrity'];
-    if (integrity is! Map) {
-      throw const FormatException(
-        'Countdown store integrity metadata is missing.',
-      );
-    }
-    final algorithm = integrity['algorithm'];
-    if (algorithm != _checksumAlgorithm) {
-      throw FormatException(
-        'Unsupported countdown integrity algorithm: $algorithm',
-      );
-    }
-    final digest = integrity['digest'];
-    if (digest is! String || !_sha256Pattern.hasMatch(digest)) {
-      throw const FormatException(
-        'Countdown store integrity digest is malformed.',
-      );
-    }
-    if (_digestFor(rawEvents) != digest) {
-      throw const FormatException('Countdown store integrity check failed.');
-    }
-  }
-
-  /// Stable SHA-256 over a canonical JSON encoding (object keys sorted at
-  /// every depth), so harmless whitespace or key-order differences do not
-  /// break integrity while any edited value does.
-  static String _digestFor(Object? value) {
-    final canonical = _canonicalJson(value);
-    return sha256.convert(utf8.encode(canonical)).toString();
-  }
-
-  static String _canonicalJson(Object? value) {
-    if (value == null || value is num || value is bool || value is String) {
-      return jsonEncode(value);
-    }
-    if (value is List) {
-      return '[${value.map(_canonicalJson).join(',')}]';
-    }
-    if (value is Map) {
-      final entries =
-          value.entries
-              .map(
-                (entry) => MapEntry<String, Object?>(
-                  entry.key.toString(),
-                  entry.value,
-                ),
-              )
-              .toList(growable: false)
-            ..sort((left, right) => left.key.compareTo(right.key));
-      return '{${entries.map((entry) => '${jsonEncode(entry.key)}:${_canonicalJson(entry.value)}').join(',')}}';
-    }
-    throw FormatException(
-      'Countdown store contains an unsupported JSON value: ${value.runtimeType}',
+  Future<String> _writeBackupSnapshot(
+    List<CountdownEvent> events,
+    String reason,
+  ) async {
+    final files = await _files(createDirectory: true);
+    final backupDirectory = Directory(
+      '${files.primary.parent.path}${Platform.pathSeparator}backups',
     );
+    await backupDirectory.create(recursive: true);
+    final safeReason = _sanitizeReason(reason);
+    final timestamp = _snapshotTimestamp(DateTime.now().toUtc());
+    final path =
+        '${backupDirectory.path}${Platform.pathSeparator}'
+        '$safeReason-$timestamp.json';
+    final temporary = File('$path.tmp');
+    await temporary.writeAsString(
+      CountdownStoreCodec.encode(events),
+      flush: true,
+    );
+    await temporary.rename(path);
+    await _pruneBackupSnapshots(backupDirectory, safeReason);
+    return path;
+  }
+
+  Future<void> _pruneBackupSnapshots(
+    Directory backupDirectory,
+    String reason,
+  ) async {
+    try {
+      final prefix = '$reason-';
+      final snapshots = await backupDirectory
+          .list()
+          .where((entity) => entity is File)
+          .cast<File>()
+          .where((file) {
+            final name = file.uri.pathSegments.last;
+            return name.startsWith(prefix) &&
+                name.endsWith('.json') &&
+                !name.endsWith('.tmp');
+          })
+          .toList();
+      snapshots.sort((left, right) => right.path.compareTo(left.path));
+      for (final stale in snapshots.skip(_maximumSnapshotsPerReason)) {
+        try {
+          await stale.delete();
+        } on FileSystemException {
+          // A stale snapshot is harmless; never fail an import over cleanup.
+        }
+      }
+    } on FileSystemException {
+      // Cleanup is best-effort.
+    }
+  }
+
+  static String _sanitizeReason(String reason) {
+    final sanitized = reason
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9-]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    return sanitized.isEmpty ? 'backup' : sanitized;
+  }
+
+  static String _snapshotTimestamp(DateTime time) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    String three(int value) => value.toString().padLeft(3, '0');
+    String six(int value) => value.toString().padLeft(6, '0');
+    return '${time.year.toString().padLeft(4, '0')}'
+        '${two(time.month)}${two(time.day)}-'
+        '${two(time.hour)}${two(time.minute)}${two(time.second)}-'
+        '${three(time.millisecond)}${six(time.microsecond)}';
   }
 
   Future<_RepositoryFiles> _files({bool createDirectory = false}) async {
@@ -273,6 +271,7 @@ class MemoryCountdownRepository implements CountdownRepository {
           : List<CountdownEvent>.of(initialEvents);
 
   List<CountdownEvent>? _events;
+  final List<List<CountdownEvent>> backupSnapshots = <List<CountdownEvent>>[];
 
   @override
   Future<List<CountdownEvent>?> load() async {
@@ -283,6 +282,15 @@ class MemoryCountdownRepository implements CountdownRepository {
   @override
   Future<void> save(List<CountdownEvent> events) async {
     _events = List<CountdownEvent>.of(events);
+  }
+
+  @override
+  Future<String?> createBackupSnapshot(
+    List<CountdownEvent> events, {
+    String reason = 'pre-import',
+  }) async {
+    backupSnapshots.add(List<CountdownEvent>.of(events));
+    return 'memory://countdown_days/$reason-${backupSnapshots.length}.json';
   }
 }
 

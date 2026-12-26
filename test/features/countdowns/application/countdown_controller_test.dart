@@ -488,6 +488,14 @@ class _FailingSaveRepository implements CountdownRepository {
   }
 
   @override
+  Future<String?> createBackupSnapshot(
+    List<CountdownEvent> events, {
+    String reason = 'pre-import',
+  }) async {
+    return 'memory://countdown_days/$reason.json';
+  }
+
+  @override
   Future<void> save(List<CountdownEvent> events) async {
     throw StateError('save failed');
   }
@@ -502,6 +510,14 @@ class _ControlledRepository implements CountdownRepository {
   Future<List<CountdownEvent>?> load() => loadCompleter.future;
 
   @override
+  Future<String?> createBackupSnapshot(
+    List<CountdownEvent> events, {
+    String reason = 'pre-import',
+  }) async {
+    return 'memory://countdown_days/$reason.json';
+  }
+
+  @override
   Future<void> save(List<CountdownEvent> events) async {
     saveCount += 1;
     storedEvents = List<CountdownEvent>.of(events);
@@ -514,6 +530,14 @@ class _BrokenRepository implements CountdownRepository {
   @override
   Future<List<CountdownEvent>?> load() async {
     throw const FormatException('broken store');
+  }
+
+  @override
+  Future<String?> createBackupSnapshot(
+    List<CountdownEvent> events, {
+    String reason = 'pre-import',
+  }) async {
+    return 'memory://countdown_days/$reason.json';
   }
 
   @override

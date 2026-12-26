@@ -1353,5 +1353,13 @@ class _PendingRepository implements CountdownRepository {
   Future<List<CountdownEvent>?> load() => completer.future;
 
   @override
+  Future<String?> createBackupSnapshot(
+    List<CountdownEvent> events, {
+    String reason = 'pre-import',
+  }) async {
+    return null;
+  }
+
+  @override
   Future<void> save(List<CountdownEvent> events) async {}
 }

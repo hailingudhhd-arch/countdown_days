@@ -1,12 +1,29 @@
 import 'dart:async';
 
 import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
+import 'package:countdown_days/features/countdowns/data/countdown_exchange.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
 import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:flutter/foundation.dart';
 
 typedef CountdownClock = DateTime Function();
+
+class CountdownImportOutcome {
+  const CountdownImportOutcome({
+    required this.mode,
+    required this.importedCount,
+    required this.skippedDuplicateCount,
+    required this.totalCount,
+    required this.backupPath,
+  });
+
+  final CountdownImportMode mode;
+  final int importedCount;
+  final int skippedDuplicateCount;
+  final int totalCount;
+  final String? backupPath;
+}
 
 class CountdownController extends ChangeNotifier {
   CountdownController({
@@ -318,6 +335,90 @@ class CountdownController extends ChangeNotifier {
         ),
       );
     });
+  }
+
+  /// Imports already-validated events in a serialized, rollback-safe operation.
+  ///
+  /// A dedicated snapshot is written before any state changes. If the snapshot
+  /// or the final save fails, the in-memory list and on-disk store stay at the
+  /// pre-import revision.
+  Future<CountdownImportOutcome> importEvents(
+    List<CountdownEvent> incoming, {
+    required CountdownImportMode mode,
+  }) {
+    final incomingSnapshot = List<CountdownEvent>.unmodifiable(incoming);
+    final operation = _mutationQueue.then((_) async {
+      await initialize();
+      if (_hasReadError) {
+        throw StateError('Countdown storage is in read-only recovery mode.');
+      }
+      _validateImportedEvents(incomingSnapshot);
+      final previous = List<CountdownEvent>.of(_events);
+      final plan = CountdownExchange.buildPlan(
+        existing: previous,
+        incoming: incomingSnapshot,
+        mode: mode,
+      );
+      if (mode == CountdownImportMode.merge && plan.addedCount == 0) {
+        return CountdownImportOutcome(
+          mode: mode,
+          importedCount: 0,
+          skippedDuplicateCount: plan.skippedDuplicateCount,
+          totalCount: previous.length,
+          backupPath: null,
+        );
+      }
+
+      final String? backupPath;
+      try {
+        backupPath = await repository.createBackupSnapshot(
+          previous,
+          reason: 'pre-import',
+        );
+      } on Object catch (error, stackTrace) {
+        _errorMessage = '导入前自动备份失败，未修改本地数据。';
+        _notifySafely();
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+
+      try {
+        _events
+          ..clear()
+          ..addAll(plan.result);
+        _errorMessage = null;
+        _notifySafely();
+        await repository.save(_events);
+      } on Object catch (error, stackTrace) {
+        _events
+          ..clear()
+          ..addAll(previous);
+        _errorMessage = '导入失败，已回滚到导入前的数据。';
+        _notifySafely();
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+
+      return CountdownImportOutcome(
+        mode: mode,
+        importedCount: plan.addedCount,
+        skippedDuplicateCount: plan.skippedDuplicateCount,
+        totalCount: _events.length,
+        backupPath: backupPath,
+      );
+    });
+    _mutationQueue = operation.then<void>((_) {}).catchError((Object _) {});
+    return operation;
+  }
+
+  static void _validateImportedEvents(List<CountdownEvent> events) {
+    final ids = <String>{};
+    for (final event in events) {
+      if (event.id.trim().isEmpty || event.title.trim().isEmpty) {
+        throw const FormatException('导入事件缺少有效的 ID 或标题。');
+      }
+      if (!ids.add(event.id)) {
+        throw FormatException('导入事件 ID 重复：${event.id}');
+      }
+    }
   }
 
   void clearError() {

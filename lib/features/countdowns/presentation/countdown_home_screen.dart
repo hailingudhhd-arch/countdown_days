@@ -15,6 +15,7 @@ import 'package:countdown_days/features/countdowns/application/countdown_control
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_audio_player.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_calendar.dart';
+import 'package:countdown_days/features/countdowns/presentation/countdown_data_transfer_dialogs.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_editor_screen.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_overview_sheet.dart';
 import 'package:countdown_days/features/countdowns/presentation/music_waveform.dart';
@@ -593,6 +594,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
               color: Colors.transparent,
               child: _GlassSettingsSheet(
                 key: const ValueKey('glass-settings-sheet'),
+                controller: widget.controller,
                 initialTransparency: widget.glassTransparency,
                 onChanged: widget.onGlassTransparencyChanged,
                 onChangeStart: widget.onGlassTransparencyChangeStart,
@@ -3555,6 +3557,7 @@ class _ErrorNotice extends StatelessWidget {
 
 class _GlassSettingsSheet extends StatefulWidget {
   const _GlassSettingsSheet({
+    required this.controller,
     required this.initialTransparency,
     required this.onChanged,
     required this.onChangeStart,
@@ -3589,6 +3592,7 @@ class _GlassSettingsSheet extends StatefulWidget {
     super.key,
   });
 
+  final CountdownController controller;
   final double initialTransparency;
   final ValueChanged<double> onChanged;
   final VoidCallback onChangeStart;
@@ -3643,6 +3647,7 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
   bool _isLaunchAtStartupEnabled = false;
   bool _isLoadingLaunchAtStartup = false;
   bool _isSavingLaunchAtStartup = false;
+  bool _isDataTransferBusy = false;
 
   @override
   void initState() {
@@ -3681,6 +3686,34 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
     } finally {
       if (mounted) {
         setState(() => _isLoadingLaunchAtStartup = false);
+      }
+    }
+  }
+
+  Future<void> _runImportFlow() async {
+    if (_isDataTransferBusy) {
+      return;
+    }
+    setState(() => _isDataTransferBusy = true);
+    try {
+      await showCountdownImportFlow(context, widget.controller);
+    } finally {
+      if (mounted) {
+        setState(() => _isDataTransferBusy = false);
+      }
+    }
+  }
+
+  Future<void> _runExportFlow() async {
+    if (_isDataTransferBusy) {
+      return;
+    }
+    setState(() => _isDataTransferBusy = true);
+    try {
+      await showCountdownExportFlow(context, widget.controller);
+    } finally {
+      if (mounted) {
+        setState(() => _isDataTransferBusy = false);
       }
     }
   }
@@ -4274,6 +4307,59 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
                         ),
                       ),
                     ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Icon(
+                    Icons.swap_horizontal_circle_outlined,
+                    size: 20,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '数据迁移与备份',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '导出全部或按分类、目标日期筛选的事件为 JSON；导入会先校验 schemaVersion 与 SHA-256 摘要，'
+                '预览确认后才写入，并在导入前自动备份。兼容旧版 schemaVersion 1 文件。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  JellyButton(
+                    child: LiquidGlassCapsule(
+                      tintColor: theme.colorScheme.primary,
+                      child: TextButton.icon(
+                        key: const ValueKey('open-export-dialog-button'),
+                        onPressed: _isDataTransferBusy ? null : _runExportFlow,
+                        icon: const Icon(Icons.file_download_outlined),
+                        label: const Text('导出 JSON 数据'),
+                      ),
+                    ),
+                  ),
+                  JellyButton(
+                    child: LiquidGlassCapsule(
+                      child: TextButton.icon(
+                        key: const ValueKey('open-import-dialog-button'),
+                        onPressed: _isDataTransferBusy ? null : _runImportFlow,
+                        icon: const Icon(Icons.file_upload_outlined),
+                        label: const Text('导入 JSON 数据'),
+                      ),
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 10),

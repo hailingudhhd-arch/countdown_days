@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
+import 'package:countdown_days/features/countdowns/data/countdown_store_codec.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -269,6 +270,56 @@ void main() {
     await Future.wait<void>([repository.save(first), repository.save(second)]);
 
     expect(await repository.load(), second);
+  });
+
+  test(
+    'writes a checksummed pre-import snapshot outside the active store',
+    () async {
+      final events = <CountdownEvent>[
+        _event(id: 'snapshot', title: '导入前数据', targetAt: DateTime(2027, 4, 1)),
+      ];
+
+      final path = await repository.createBackupSnapshot(
+        events,
+        reason: 'pre-import',
+      );
+
+      expect(path, isNotNull);
+      final snapshot = File(path!);
+      expect(await snapshot.exists(), isTrue);
+      expect(
+        snapshot.uri.pathSegments.last,
+        allOf(startsWith('pre-import-'), endsWith('.json')),
+      );
+      expect(
+        CountdownStoreCodec.decode(await snapshot.readAsString()).events,
+        events,
+      );
+      expect(await _primaryFile(temporaryRoot).exists(), isFalse);
+    },
+  );
+
+  test('retains only the ten newest snapshots for the same reason', () async {
+    for (var index = 0; index < 12; index += 1) {
+      await repository.createBackupSnapshot(<CountdownEvent>[
+        _event(
+          id: 'snapshot-$index',
+          title: '快照 $index',
+          targetAt: DateTime(2027, 4, 1),
+        ),
+      ]);
+    }
+
+    final backupDirectory = Directory(
+      '${_primaryFile(temporaryRoot).parent.path}'
+      '${Platform.pathSeparator}backups',
+    );
+    final snapshots = backupDirectory
+        .listSync()
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.json'))
+        .toList();
+    expect(snapshots, hasLength(10));
   });
 }
 
