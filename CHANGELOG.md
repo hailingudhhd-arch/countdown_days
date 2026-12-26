@@ -58,6 +58,7 @@
 - 新增 GitHub Issue 表单（Bug / Feature）与 Pull Request 模板。
 - 新增 [开发指南](docs/DEVELOPMENT.md) 与 [第三方开源组件说明](docs/THIRD_PARTY_NOTICES.md)。
 - 修复 README 中指向未随仓库发布的历史审计文档的死链。
+- 新增 `docs/COUNTDOWN_DAYS_SHOWCASE.pdf` 项目视觉与功能说明书（12 页 A4 横向，使用真实运行界面截图，覆盖 Liquid Glass、核心功能、电子宠物、多平台构建、数据安全与技术架构）。
 
 ## [0.1.2] - 2026-12-26
 

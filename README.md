@@ -210,7 +210,7 @@ lib/
   platform/     平台通道与文件适配
 test/           尽量镜像 lib/ 结构
 scripts/        引导、诊断、质量检查
-docs/           开发指南、许可证说明与开源调研
+docs/           开发指南、项目说明书、许可证说明与开源调研
 third_party/    本地锁定的玻璃与音频适配包
 work/           本地 SDK 与临时文件，不提交
 ```
@@ -233,6 +233,7 @@ work/           本地 SDK 与临时文件，不提交
 ## 参考
 
 - [开发指南（二次开发与存储格式）](docs/DEVELOPMENT.md)
+- [项目视觉与功能说明书（PDF）](docs/COUNTDOWN_DAYS_SHOWCASE.pdf)
 - [贡献指南](CONTRIBUTING.md)
 - [项目路线图](ROADMAP.md)
 - [更新日志](CHANGELOG.md)
