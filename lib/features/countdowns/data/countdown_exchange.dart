@@ -113,6 +113,8 @@ class CountdownImportPreview {
     required this.warnings,
     required this.duplicateWithExistingCount,
     required this.duplicateInFileCount,
+    required this.duplicateWithExistingIds,
+    required this.duplicateInFileIds,
     required this.mergeAddedCount,
     required this.mergeSkippedCount,
     required this.mergeResultCount,
@@ -129,6 +131,12 @@ class CountdownImportPreview {
   final List<CountdownImportIssue> warnings;
   final int duplicateWithExistingCount;
   final int duplicateInFileCount;
+
+  /// Incoming event IDs whose ID or content signature already exists locally.
+  final Set<String> duplicateWithExistingIds;
+
+  /// Incoming event IDs that repeat an earlier content signature in the file.
+  final Set<String> duplicateInFileIds;
   final int mergeAddedCount;
   final int mergeSkippedCount;
   final int mergeResultCount;
@@ -145,6 +153,12 @@ class CountdownImportPreview {
 
 class CountdownExchange {
   const CountdownExchange._();
+
+  static final RegExp _isoDateTimePattern = RegExp(
+    r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})'
+    r'(?::(\d{2})(?:\.(\d{1,6}))?)?'
+    r'(Z|[+-]\d{2}:\d{2})?$',
+  );
 
   static String encodeForExport(List<CountdownEvent> events) {
     return CountdownStoreCodec.encode(events);
@@ -234,6 +248,8 @@ class CountdownExchange {
         warnings: List<CountdownImportIssue>.unmodifiable(warnings),
         duplicateWithExistingCount: 0,
         duplicateInFileCount: 0,
+        duplicateWithExistingIds: const <String>{},
+        duplicateInFileIds: const <String>{},
         mergeAddedCount: 0,
         mergeSkippedCount: 0,
         mergeResultCount: existing.length,
@@ -244,8 +260,6 @@ class CountdownExchange {
 
     final events = <CountdownEvent>[];
     final seenIds = <String>{};
-    final seenSignatures = <String>{};
-    var duplicateInFileCount = 0;
     final rawEvents = envelope.rawEvents;
     for (var index = 0; index < rawEvents.length; index++) {
       final rawEvent = rawEvents[index];
@@ -257,6 +271,20 @@ class CountdownExchange {
             eventIndex: index,
           ),
         );
+        continue;
+      }
+
+      final dateErrors = _validateRawEventDates(rawEvent);
+      if (dateErrors.isNotEmpty) {
+        for (final message in dateErrors) {
+          errors.add(
+            CountdownImportIssue(
+              severity: CountdownImportIssueSeverity.error,
+              message: '第 ${index + 1} 条事件字段或日期格式无效：$message',
+              eventIndex: index,
+            ),
+          );
+        }
         continue;
       }
 
@@ -274,7 +302,7 @@ class CountdownExchange {
         continue;
       }
 
-      final eventErrors = _validateEventFields(parsed);
+      final eventErrors = validateEventFields(parsed);
       for (final message in eventErrors) {
         errors.add(
           CountdownImportIssue(
@@ -285,7 +313,7 @@ class CountdownExchange {
         );
       }
 
-      final id = parsed.id.trim();
+      final id = parsed.id;
       if (id.isNotEmpty && !seenIds.add(id)) {
         errors.add(
           CountdownImportIssue(
@@ -294,10 +322,6 @@ class CountdownExchange {
             eventIndex: index,
           ),
         );
-      }
-      final signature = _contentSignature(parsed);
-      if (parsed.title.trim().isNotEmpty && !seenSignatures.add(signature)) {
-        duplicateInFileCount += 1;
       }
       // Only fully valid events become import candidates.
       if (eventErrors.isEmpty) {
@@ -308,17 +332,28 @@ class CountdownExchange {
     final validUniqueIdEvents = <CountdownEvent>[];
     final seenValidIds = <String>{};
     for (final event in events) {
-      if (seenValidIds.add(event.id.trim())) {
+      if (seenValidIds.add(event.id)) {
         validUniqueIdEvents.add(event);
       }
     }
 
     final existingIds = existing.map((event) => event.id).toSet();
     final existingSignatures = existing.map(_contentSignature).toSet();
-    final duplicateWithExistingCount = validUniqueIdEvents.where((event) {
-      return existingIds.contains(event.id) ||
-          existingSignatures.contains(_contentSignature(event));
-    }).length;
+    final duplicateWithExistingIds = <String>{};
+    final duplicateInFileIds = <String>{};
+    final seenFileSignatures = <String>{};
+    for (final event in validUniqueIdEvents) {
+      final signature = _contentSignature(event);
+      if (!seenFileSignatures.add(signature)) {
+        duplicateInFileIds.add(event.id);
+      }
+      if (existingIds.contains(event.id) ||
+          existingSignatures.contains(signature)) {
+        duplicateWithExistingIds.add(event.id);
+      }
+    }
+    final duplicateWithExistingCount = duplicateWithExistingIds.length;
+    final duplicateInFileCount = duplicateInFileIds.length;
     final mergePlan = buildPlan(
       existing: existing,
       incoming: validUniqueIdEvents,
@@ -337,7 +372,9 @@ class CountdownExchange {
       warnings.add(
         CountdownImportIssue(
           severity: CountdownImportIssueSeverity.warning,
-          message: '文件内有 $duplicateInFileCount 条内容相同的事件（名称、目标时间与重复规则一致）。',
+          message:
+              '文件内有 $duplicateInFileCount 条内容相同的事件（名称、目标时间与重复规则一致）；'
+              '合并导入时跳过重复项，完整替换时按文件保留。',
         ),
       );
     }
@@ -346,7 +383,7 @@ class CountdownExchange {
         CountdownImportIssue(
           severity: CountdownImportIssueSeverity.warning,
           message:
-              '有 $duplicateWithExistingCount 条事件与现有数据重复；合并导入时会跳过，完整替换会按文件覆盖。',
+              '有 $duplicateWithExistingCount 条事件与现有数据重复；合并导入时会跳过，完整替换会以文件内容为准。',
         ),
       );
     }
@@ -354,7 +391,7 @@ class CountdownExchange {
       warnings.add(
         const CountdownImportIssue(
           severity: CountdownImportIssueSeverity.warning,
-          message: '文件中没有事件；合并导入不会改变数据，完整替换会清空当前所有事件。',
+          message: '文件中没有事件；合并导入不会改变数据，完整替换不会清空现有事件。',
         ),
       );
     }
@@ -370,6 +407,10 @@ class CountdownExchange {
       warnings: List<CountdownImportIssue>.unmodifiable(warnings),
       duplicateWithExistingCount: duplicateWithExistingCount,
       duplicateInFileCount: duplicateInFileCount,
+      duplicateWithExistingIds: Set<String>.unmodifiable(
+        duplicateWithExistingIds,
+      ),
+      duplicateInFileIds: Set<String>.unmodifiable(duplicateInFileIds),
       mergeAddedCount: mergePlan.addedCount,
       mergeSkippedCount: mergePlan.skippedDuplicateCount,
       mergeResultCount: mergePlan.result.length,
@@ -378,10 +419,13 @@ class CountdownExchange {
     );
   }
 
-  static List<String> _validateEventFields(CountdownEvent event) {
+  /// Field validation shared by import previews and controller-side imports.
+  static List<String> validateEventFields(CountdownEvent event) {
     final messages = <String>[];
     if (event.id.trim().isEmpty) {
       messages.add('id 不能为空。');
+    } else if (event.id != event.id.trim()) {
+      messages.add('id 不能包含首尾空白。');
     }
     if (event.title.trim().isEmpty) {
       messages.add('标题不能为空。');
@@ -389,7 +433,100 @@ class CountdownExchange {
     if (event.colorValue < 0 || event.colorValue > 0xFFFFFFFF) {
       messages.add('颜色值超出有效范围。');
     }
+    if (!_isSupportedDate(event.targetAt) ||
+        !_isSupportedDate(event.createdAt)) {
+      messages.add('日期超出支持范围（0001–9999 年）。');
+    }
+    if (event.startAt != null && !_isSupportedDate(event.startAt!)) {
+      messages.add('startAt 超出支持范围（0001–9999 年）。');
+    }
+    if (event.milestones.any(
+      (milestone) => !_isSupportedDate(milestone.targetAt),
+    )) {
+      messages.add('里程碑日期超出支持范围（0001–9999 年）。');
+    }
     return messages;
+  }
+
+  static List<String> _validateRawEventDates(Map<String, dynamic> rawEvent) {
+    final messages = <String>[];
+    void checkField(String field, {bool optional = false}) {
+      final value = rawEvent[field];
+      if (optional && value == null) {
+        return;
+      }
+      final error = _validateIsoDateTime(value, field);
+      if (error != null) {
+        messages.add(error);
+      }
+    }
+
+    checkField('targetAt');
+    checkField('createdAt');
+    checkField('startAt', optional: true);
+
+    final rawMilestones = rawEvent['milestones'];
+    if (rawMilestones is List) {
+      for (var index = 0; index < rawMilestones.length; index++) {
+        final rawMilestone = rawMilestones[index];
+        if (rawMilestone is! Map) {
+          continue;
+        }
+        final error = _validateIsoDateTime(
+          rawMilestone['targetAt'],
+          'milestones[$index].targetAt',
+        );
+        if (error != null) {
+          messages.add(error);
+        }
+      }
+    }
+    return messages;
+  }
+
+  static String? _validateIsoDateTime(Object? value, String field) {
+    const message = '不是有效的 ISO-8601 日期时间（0001–9999 年）。';
+    if (value is! String) {
+      return '$field $message';
+    }
+    final match = _isoDateTimePattern.firstMatch(value);
+    if (match == null) {
+      return '$field $message';
+    }
+    final year = int.parse(match.group(1)!);
+    final month = int.parse(match.group(2)!);
+    final day = int.parse(match.group(3)!);
+    final hour = int.parse(match.group(4)!);
+    final minute = int.parse(match.group(5)!);
+    final second = int.parse(match.group(6) ?? '0');
+    if (year < 1 || year > 9999 || month < 1 || month > 12) {
+      return '$field $message';
+    }
+    final daysInMonth = DateTime.utc(year, month + 1, 0).day;
+    if (day < 1 || day > daysInMonth) {
+      return '$field $message';
+    }
+    if (hour > 23 || minute > 59 || second > 59) {
+      return '$field $message';
+    }
+    final offset = match.group(8);
+    if (offset != null && offset != 'Z') {
+      final offsetHour = int.parse(offset.substring(1, 3));
+      final offsetMinute = int.parse(offset.substring(4, 6));
+      if (offsetHour > 14 ||
+          offsetMinute > 59 ||
+          offsetHour * 60 + offsetMinute > 14 * 60) {
+        return '$field 的时区偏移超出有效范围。';
+      }
+    }
+    if (DateTime.tryParse(value) == null) {
+      return '$field $message';
+    }
+    return null;
+  }
+
+  static bool _isSupportedDate(DateTime value) {
+    return value.year >= 1 && value.year <= 9999;
   }
 
   static String _contentSignature(CountdownEvent event) {
@@ -403,6 +540,9 @@ class CountdownExchange {
 
   static String _friendlyEnvelopeError(FormatException error) {
     final message = error.message;
+    if (message == CountdownStoreCodec.legacyIntegrityNotAllowedMessage) {
+      return 'schemaVersion 1 文件不应包含 integrity 字段，可能被篡改或降级。';
+    }
     if (message == CountdownStoreCodec.integrityFailedMessage) {
       return 'SHA-256 完整性摘要不匹配，文件可能被修改或损坏。';
     }

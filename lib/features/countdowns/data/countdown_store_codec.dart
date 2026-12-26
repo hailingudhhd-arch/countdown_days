@@ -39,6 +39,8 @@ class CountdownStoreCodec {
   static const String checksumAlgorithm = 'sha256';
   static const String integrityFailedMessage =
       'Countdown store integrity check failed.';
+  static const String legacyIntegrityNotAllowedMessage =
+      'schemaVersion 1 stores must not contain integrity metadata.';
   static final RegExp _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
 
   static String encode(List<CountdownEvent> events) {
@@ -84,6 +86,10 @@ class CountdownStoreCodec {
     final rawEvents = decoded['events'];
     if (rawEvents is! List<Object?>) {
       throw const FormatException('Countdown store events must be a list.');
+    }
+    if (schemaVersion == legacySchemaVersion &&
+        decoded.containsKey('integrity')) {
+      throw const FormatException(legacyIntegrityNotAllowedMessage);
     }
     var integrityVerified = false;
     if (schemaVersion == currentSchemaVersion) {

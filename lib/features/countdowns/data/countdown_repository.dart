@@ -24,9 +24,12 @@ abstract interface class CountdownRepository {
 typedef CountdownDirectoryProvider = Future<Directory> Function();
 
 class JsonFileCountdownRepository implements CountdownRepository {
-  JsonFileCountdownRepository({CountdownDirectoryProvider? directoryProvider})
-    : _directoryProvider =
-          directoryProvider ?? getCountdownApplicationSupportDirectory;
+  JsonFileCountdownRepository({
+    CountdownDirectoryProvider? directoryProvider,
+    DateTime Function()? clock,
+  }) : _directoryProvider =
+           directoryProvider ?? getCountdownApplicationSupportDirectory,
+       _clock = clock ?? DateTime.now;
 
   /// Schema written by this build. Version 1 stores remain readable and are
   /// upgraded atomically on the next successful save.
@@ -38,6 +41,7 @@ class JsonFileCountdownRepository implements CountdownRepository {
   static const int _maximumSnapshotsPerReason = 10;
 
   final CountdownDirectoryProvider _directoryProvider;
+  final DateTime Function() _clock;
   Future<void> _writeQueue = Future<void>.value();
   bool _primaryNeedsRecovery = false;
 
@@ -97,26 +101,36 @@ class JsonFileCountdownRepository implements CountdownRepository {
 
     await files.temporary.writeAsString(payload, flush: true);
 
-    if (await files.primary.exists()) {
-      if (_primaryNeedsRecovery) {
-        await files.primary.delete();
-      } else {
-        if (await files.backup.exists()) {
-          await files.backup.delete();
-        }
-        await files.primary.rename(files.backup.path);
-      }
-    }
-
     try {
+      if (await files.primary.exists()) {
+        if (_primaryNeedsRecovery) {
+          await files.primary.delete();
+        } else {
+          if (await files.backup.exists()) {
+            await files.backup.delete();
+          }
+          await files.primary.rename(files.backup.path);
+        }
+      }
+
       await files.temporary.rename(files.primary.path);
       _primaryNeedsRecovery = false;
     } on Object {
-      if (!await files.primary.exists() && await files.backup.exists()) {
-        await files.backup.copy(files.primary.path);
+      try {
+        if (!await files.primary.exists() && await files.backup.exists()) {
+          await files.backup.copy(files.primary.path);
+        }
+      } on FileSystemException {
+        // Recovery from the .bak file remains available on the next load.
       }
+      // A failed save must never leave a valid .tmp behind that a later load
+      // would promote as if the save had succeeded.
       if (await files.temporary.exists()) {
-        await files.temporary.delete();
+        try {
+          await files.temporary.delete();
+        } on FileSystemException {
+          // Preserve the original write failure.
+        }
       }
       rethrow;
     }
@@ -181,16 +195,30 @@ class JsonFileCountdownRepository implements CountdownRepository {
     );
     await backupDirectory.create(recursive: true);
     final safeReason = _sanitizeReason(reason);
-    final timestamp = _snapshotTimestamp(DateTime.now().toUtc());
+    final timestamp = _snapshotTimestamp(_clock().toUtc());
     final path =
         '${backupDirectory.path}${Platform.pathSeparator}'
         '$safeReason-$timestamp.json';
     final temporary = File('$path.tmp');
-    await temporary.writeAsString(
-      CountdownStoreCodec.encode(events),
-      flush: true,
-    );
-    await temporary.rename(path);
+    try {
+      final payload = CountdownStoreCodec.encode(events);
+      await temporary.writeAsString(payload, flush: true);
+      final persisted = await temporary.readAsString();
+      if (persisted != payload) {
+        throw const FileSystemException('Backup snapshot verification failed.');
+      }
+      CountdownStoreCodec.decode(persisted);
+      await temporary.rename(path);
+    } on Object {
+      if (await temporary.exists()) {
+        try {
+          await temporary.delete();
+        } on FileSystemException {
+          // Preserve the original snapshot failure.
+        }
+      }
+      rethrow;
+    }
     await _pruneBackupSnapshots(backupDirectory, safeReason);
     return path;
   }

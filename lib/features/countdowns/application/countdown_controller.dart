@@ -354,6 +354,11 @@ class CountdownController extends ChangeNotifier {
       }
       _validateImportedEvents(incomingSnapshot);
       final previous = List<CountdownEvent>.of(_events);
+      if (mode == CountdownImportMode.replace &&
+          incomingSnapshot.isEmpty &&
+          previous.isNotEmpty) {
+        throw const FormatException('不能用空文件完整替换现有事件。');
+      }
       final plan = CountdownExchange.buildPlan(
         existing: previous,
         incoming: incomingSnapshot,
@@ -392,7 +397,16 @@ class CountdownController extends ChangeNotifier {
         _events
           ..clear()
           ..addAll(previous);
-        _errorMessage = '导入失败，已回滚到导入前的数据。';
+        var diskRolledBack = false;
+        try {
+          await repository.save(previous);
+          diskRolledBack = true;
+        } on Object {
+          // The pre-import snapshot remains available for manual recovery.
+        }
+        _errorMessage = diskRolledBack
+            ? '导入失败，已回滚到导入前的数据。'
+            : '导入失败，自动回滚写入也失败，请使用导入前备份恢复。';
         _notifySafely();
         Error.throwWithStackTrace(error, stackTrace);
       }
@@ -412,8 +426,9 @@ class CountdownController extends ChangeNotifier {
   static void _validateImportedEvents(List<CountdownEvent> events) {
     final ids = <String>{};
     for (final event in events) {
-      if (event.id.trim().isEmpty || event.title.trim().isEmpty) {
-        throw const FormatException('导入事件缺少有效的 ID 或标题。');
+      final messages = CountdownExchange.validateEventFields(event);
+      if (messages.isNotEmpty) {
+        throw FormatException('导入事件无效：${messages.join('；')}');
       }
       if (!ids.add(event.id)) {
         throw FormatException('导入事件 ID 重复：${event.id}');

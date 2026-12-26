@@ -101,7 +101,7 @@ void main() {
     expect(controller.errorMessage, '导入失败，已回滚到导入前的数据。');
     expect(repository.backupSnapshots.single, <CountdownEvent>[existing]);
     expect(repository.storedEvents, <CountdownEvent>[existing]);
-    expect(repository.saveCount, 1);
+    expect(repository.saveCount, 2);
 
     repository.failNextSave = false;
     final retry = await controller.importEvents(<CountdownEvent>[
@@ -130,6 +130,77 @@ void main() {
     expect(controller.errorMessage, '导入前自动备份失败，未修改本地数据。');
     expect(repository.saveCount, 0);
     expect(repository.storedEvents, <CountdownEvent>[existing]);
+  });
+
+  test('reports when the automatic disk rollback write also fails', () async {
+    final existing = _event(id: 'existing', title: '已有事件');
+    final repository = _FailableImportRepository(<CountdownEvent>[existing])
+      ..failNextSave = true
+      ..failRollbackSave = true;
+    final controller = CountdownController(repository: repository);
+    await controller.initialize();
+
+    await expectLater(
+      controller.importEvents(<CountdownEvent>[
+        _event(id: 'new', title: '导入事件'),
+      ], mode: CountdownImportMode.merge),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(controller.events, <CountdownEvent>[existing]);
+    expect(controller.errorMessage, contains('自动回滚写入也失败'));
+    expect(repository.backupSnapshots.single, <CountdownEvent>[existing]);
+    expect(repository.storedEvents, <CountdownEvent>[existing]);
+    expect(repository.saveCount, 2);
+  });
+
+  test(
+    'rejects replacing non-empty data with an empty file before backup',
+    () async {
+      final existing = _event(id: 'existing', title: '已有事件');
+      final repository = MemoryCountdownRepository(
+        initialEvents: <CountdownEvent>[existing],
+      );
+      final controller = CountdownController(repository: repository);
+      await controller.initialize();
+
+      await expectLater(
+        controller.importEvents(
+          const <CountdownEvent>[],
+          mode: CountdownImportMode.replace,
+        ),
+        throwsFormatException,
+      );
+
+      expect(repository.backupSnapshots, isEmpty);
+      expect(controller.events, <CountdownEvent>[existing]);
+      expect(controller.errorMessage, isNull);
+    },
+  );
+
+  test('rejects invalid imported fields before creating a backup', () async {
+    final existing = _event(id: 'existing', title: '已有事件');
+    final repository = MemoryCountdownRepository(
+      initialEvents: <CountdownEvent>[existing],
+    );
+    final controller = CountdownController(repository: repository);
+    await controller.initialize();
+
+    await expectLater(
+      controller.importEvents(<CountdownEvent>[
+        CountdownEvent(
+          id: 'bad-color',
+          title: '颜色越界',
+          targetAt: DateTime(2027, 1, 1),
+          createdAt: DateTime(2026, 1, 1),
+          colorValue: 0x1FFFFFFFF,
+        ),
+      ], mode: CountdownImportMode.merge),
+      throwsFormatException,
+    );
+
+    expect(repository.backupSnapshots, isEmpty);
+    expect(controller.events, <CountdownEvent>[existing]);
   });
 
   test('rejects duplicated IDs before writing a snapshot', () async {
@@ -167,6 +238,7 @@ class _FailableImportRepository implements CountdownRepository {
   final List<List<CountdownEvent>> backupSnapshots = <List<CountdownEvent>>[];
   bool failNextSave = false;
   bool failBackup = false;
+  bool failRollbackSave = false;
   int saveCount = 0;
 
   @override
@@ -192,6 +264,10 @@ class _FailableImportRepository implements CountdownRepository {
     if (failNextSave) {
       failNextSave = false;
       throw StateError('save failed');
+    }
+    if (failRollbackSave) {
+      failRollbackSave = false;
+      throw StateError('rollback save failed');
     }
     storedEvents = List<CountdownEvent>.of(events);
   }

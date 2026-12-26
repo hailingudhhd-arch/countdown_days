@@ -93,6 +93,8 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 
 JSON 导入导出接入后验证：全仓格式检查与静态分析通过，`flutter test --no-pub` 共 209 项全部通过（本轮新增 25 项导入导出、快照备份、回滚与预览测试）。
 
+第二阶段工程加固后验证：`dart format` 83 个文件 0 改动，`flutter analyze --no-pub` 无问题，`flutter test --no-pub` 共 225 项全部通过（本轮新增 16 项存储原子性、导入校验、回滚、预览与导出写入测试）；CI 已升级到 `actions/checkout@v7` 并补充 pub/Gradle 缓存，平台构建结果以 GitHub Actions 为准。
+
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
 
 ```powershell

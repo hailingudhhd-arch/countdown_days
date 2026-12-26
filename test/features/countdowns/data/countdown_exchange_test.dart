@@ -197,6 +197,125 @@ void main() {
       expect(preview.errors.single.message, contains('不是有效的 JSON'));
     });
 
+    test('rejects impossible calendar dates and non-ISO timestamps', () {
+      Map<String, Object> rawEvent(String id, String targetAt) {
+        return <String, Object>{
+          'id': id,
+          'title': '日期边界',
+          'targetAt': targetAt,
+          'createdAt': '2026-01-01T00:00:00.000',
+          'allDay': true,
+          'repeatRule': 'none',
+          'emoji': '📅',
+          'colorValue': 0xFF6750A4,
+          'isPinned': false,
+        };
+      }
+
+      final preview = CountdownExchange.inspect(
+        jsonEncode(<String, Object>{
+          'schemaVersion': 1,
+          'events': <Object>[
+            rawEvent('feb-30', '2027-02-30T00:00:00.000'),
+            rawEvent('space', '2027-01-01 08:00:00'),
+            rawEvent('offset', '2027-01-01T08:00:00+15:00'),
+            rawEvent('leap-day', '2028-02-29T00:00:00.000'),
+          ],
+        }),
+        existing: const <CountdownEvent>[],
+      );
+
+      expect(preview.canImport, isFalse);
+      expect(preview.events.map((event) => event.id), <String>['leap-day']);
+      expect(preview.errors, hasLength(3));
+      expect(
+        preview.errors.every(
+          (issue) =>
+              issue.message.contains('日期格式无效') ||
+              issue.message.contains('时区偏移'),
+        ),
+        isTrue,
+      );
+    });
+
+    test('rejects schemaVersion 1 files that carry integrity metadata', () {
+      final source = CountdownExchange.encodeForExport(<CountdownEvent>[
+        _event(id: 'a', title: '生日', targetAt: DateTime(2027, 1, 1)),
+      ]);
+      final payload = jsonDecode(source) as Map<String, dynamic>;
+      payload['schemaVersion'] = 1;
+
+      final preview = CountdownExchange.inspect(
+        jsonEncode(payload),
+        existing: const <CountdownEvent>[],
+      );
+
+      expect(preview.canImport, isFalse);
+      expect(preview.isLegacy, isFalse);
+      expect(preview.errors.single.message, contains('不应包含 integrity'));
+    });
+
+    test('identifies duplicate events by ID, content, and file position', () {
+      final existing = <CountdownEvent>[
+        _event(id: 'same-id', title: '旧事件', targetAt: DateTime(2027, 1, 1)),
+        _event(id: 'same-content', title: '生日', targetAt: DateTime(2027, 5, 1)),
+      ];
+      final incoming = <CountdownEvent>[
+        _event(id: 'same-id', title: '新事件', targetAt: DateTime(2027, 2, 1)),
+        _event(
+          id: 'same-content',
+          title: ' 生日 ',
+          targetAt: DateTime(2027, 5, 1),
+        ),
+        _event(id: 'unique', title: '周年', targetAt: DateTime(2027, 6, 1)),
+        _event(
+          id: 'duplicate-in-file',
+          title: '周年',
+          targetAt: DateTime(2027, 6, 1),
+        ),
+      ];
+
+      final preview = CountdownExchange.inspect(
+        CountdownExchange.encodeForExport(incoming),
+        existing: existing,
+      );
+
+      expect(preview.canImport, isTrue);
+      expect(preview.duplicateWithExistingIds, <String>{
+        'same-id',
+        'same-content',
+      });
+      expect(preview.duplicateInFileIds, <String>{'duplicate-in-file'});
+      expect(preview.duplicateWithExistingCount, 2);
+      expect(preview.duplicateInFileCount, 1);
+      expect(preview.mergeAddedCount, 1);
+      expect(preview.mergeSkippedCount, 3);
+      expect(preview.mergeResultCount, 3);
+      expect(preview.replaceCount, 4);
+      expect(
+        preview.warnings.any(
+          (issue) => issue.message.contains('合并导入时跳过重复项，完整替换时按文件保留'),
+        ),
+        isTrue,
+      );
+    });
+
+    test('rejects event IDs with leading or trailing whitespace', () {
+      final preview = CountdownExchange.inspect(
+        CountdownExchange.encodeForExport(<CountdownEvent>[
+          _event(id: ' spaced ', title: '事件', targetAt: DateTime(2027, 1, 1)),
+        ]),
+        existing: const <CountdownEvent>[],
+      );
+
+      expect(preview.canImport, isFalse);
+      expect(preview.events, isEmpty);
+      expect(
+        preview.errors.any((issue) => issue.message.contains('首尾空白')),
+        isTrue,
+      );
+    });
+
     test('rejects schema v2 when the SHA-256 digest does not match', () {
       final source = CountdownExchange.encodeForExport(<CountdownEvent>[
         _event(id: 'tampered', title: '原始标题', targetAt: DateTime(2027, 1, 1)),

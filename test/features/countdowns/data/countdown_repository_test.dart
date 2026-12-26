@@ -191,6 +191,52 @@ void main() {
     await expectLater(repository.load(), throwsFormatException);
   });
 
+  test(
+    'failed backup rotation cleans temporary file and keeps prior save',
+    () async {
+      final previous = <CountdownEvent>[
+        _event(id: 'previous', title: '旧版本', targetAt: DateTime(2027, 1, 1)),
+      ];
+      final latest = <CountdownEvent>[
+        _event(id: 'latest', title: '未提交版本', targetAt: DateTime(2027, 2, 1)),
+      ];
+      await repository.save(previous);
+
+      final primary = _primaryFile(temporaryRoot);
+      final blocker = Directory('${primary.path}.bak');
+      await blocker.create(recursive: true);
+      await File('${blocker.path}${Platform.pathSeparator}keep.txt')
+          .writeAsString('keep');
+
+      await expectLater(
+        repository.save(latest),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(await File('${primary.path}.tmp').exists(), isFalse);
+      await blocker.delete(recursive: true);
+      expect(await repository.load(), previous);
+    },
+  );
+
+  test(
+    'rejects a v2 store downgraded to schema v1 with integrity metadata',
+    () async {
+      final events = <CountdownEvent>[
+        _event(id: 'event', title: '事件', targetAt: DateTime(2027, 1, 1)),
+      ];
+      await repository.save(events);
+
+      final primary = _primaryFile(temporaryRoot);
+      final decoded =
+          jsonDecode(await primary.readAsString()) as Map<String, dynamic>;
+      decoded['schemaVersion'] = 1;
+      await primary.writeAsString(jsonEncode(decoded));
+
+      await expectLater(repository.load(), throwsFormatException);
+    },
+  );
+
   test('rejects a v2 store without integrity metadata', () async {
     final primary = _primaryFile(temporaryRoot);
     await primary.parent.create(recursive: true);
@@ -298,6 +344,41 @@ void main() {
       expect(await _primaryFile(temporaryRoot).exists(), isFalse);
     },
   );
+
+  test('failed backup snapshot cleans its temporary file', () async {
+    final fixedTime = DateTime.utc(2027, 1, 2, 3, 4, 5, 6, 7);
+    final deterministicRepository = JsonFileCountdownRepository(
+      directoryProvider: () async => temporaryRoot,
+      clock: () => fixedTime,
+    );
+    final events = <CountdownEvent>[
+      _event(id: 'snapshot', title: '导入前数据', targetAt: DateTime(2027, 4, 1)),
+    ];
+    final snapshotPath = await deterministicRepository.createBackupSnapshot(
+      events,
+    );
+    expect(snapshotPath, isNotNull);
+
+    final snapshotFile = File(snapshotPath!);
+    await snapshotFile.delete();
+    final blocker = Directory(snapshotPath);
+    await blocker.create(recursive: true);
+    await File('${blocker.path}${Platform.pathSeparator}keep.txt')
+        .writeAsString('keep');
+
+    await expectLater(
+      deterministicRepository.createBackupSnapshot(events),
+      throwsA(isA<FileSystemException>()),
+    );
+
+    final backupDirectory = snapshotFile.parent;
+    final leftovers = backupDirectory
+        .listSync()
+        .where((entity) => entity.path.endsWith('.tmp'))
+        .toList();
+    expect(leftovers, isEmpty);
+    expect(await blocker.exists(), isTrue);
+  });
 
   test('retains only the ten newest snapshots for the same reason', () async {
     for (var index = 0; index < 12; index += 1) {

@@ -8,7 +8,10 @@ import 'package:countdown_days/platform/platform_io.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
-const int _maximumImportBytes = 20 * 1024 * 1024;
+const int countdownImportMaxBytes = 20 * 1024 * 1024;
+const String countdownImportSizeErrorMessage = 'JSON 文件不能超过 20 MB';
+const String countdownImportEmptyErrorMessage = '所选 JSON 文件是空文件';
+const String countdownImportEncodingErrorMessage = '所选文件不是有效的 UTF-8 文本';
 
 class CountdownImportFile {
   const CountdownImportFile({required this.name, required this.content});
@@ -51,15 +54,32 @@ Future<CountdownImportFile?> pickCountdownJsonFile() async {
     return null;
   }
   final length = await selected.length();
-  if (length > _maximumImportBytes) {
-    throw const FormatException('JSON 文件不能超过 20 MB');
+  if (length > countdownImportMaxBytes) {
+    throw const FormatException(countdownImportSizeErrorMessage);
   }
   final bytes = await selected.readAsBytes();
+  return decodeCountdownImportBytes(name: selected.name, bytes: bytes);
+}
+
+/// Validates size and UTF-8 encoding before the JSON parser sees the file.
+CountdownImportFile decodeCountdownImportBytes({
+  required String name,
+  required List<int> bytes,
+  int maximumBytes = countdownImportMaxBytes,
+}) {
   if (bytes.isEmpty) {
-    throw const FormatException('所选 JSON 文件是空文件');
+    throw const FormatException(countdownImportEmptyErrorMessage);
   }
-  final content = utf8.decode(bytes);
-  return CountdownImportFile(name: selected.name, content: content);
+  if (bytes.length > maximumBytes) {
+    throw const FormatException(countdownImportSizeErrorMessage);
+  }
+  final String content;
+  try {
+    content = utf8.decode(bytes);
+  } on FormatException {
+    throw const FormatException(countdownImportEncodingErrorMessage);
+  }
+  return CountdownImportFile(name: name, content: content);
 }
 
 Future<String?> saveCountdownJsonFile({
@@ -74,11 +94,10 @@ Future<String?> saveCountdownJsonFile({
       '${root.path}${Platform.pathSeparator}countdown_days'
       '${Platform.pathSeparator}exports',
     );
-    await directory.create(recursive: true);
     final file = File(
       '${directory.path}${Platform.pathSeparator}$suggestedName',
     );
-    await file.writeAsString(content, flush: true);
+    await writeCountdownExportFile(file, content);
     return file.path;
   }
 
@@ -90,8 +109,54 @@ Future<String?> saveCountdownJsonFile({
     return null;
   }
   final file = File(location.path);
-  await file.writeAsString(content, flush: true);
+  await writeCountdownExportFile(file, content);
   return file.path;
+}
+
+/// Replaces [target] via a same-directory temporary file so an interrupted or
+/// failed export never leaves a truncated JSON file at the destination.
+Future<void> writeCountdownExportFile(File target, String content) async {
+  final parent = target.parent;
+  await parent.create(recursive: true);
+  final temporary = File('${target.path}.tmp');
+  final backup = File('${target.path}.bak');
+  try {
+    await temporary.writeAsString(content, flush: true);
+    if (await target.exists()) {
+      if (await backup.exists()) {
+        await backup.delete();
+      }
+      await target.rename(backup.path);
+    }
+    try {
+      await temporary.rename(target.path);
+    } on Object {
+      try {
+        if (!await target.exists() && await backup.exists()) {
+          await backup.copy(target.path);
+        }
+      } on FileSystemException {
+        // Keep the original failure; the backup remains beside the target.
+      }
+      rethrow;
+    }
+    if (await backup.exists()) {
+      try {
+        await backup.delete();
+      } on FileSystemException {
+        // A stale backup after a successful export is harmless.
+      }
+    }
+  } on Object {
+    if (await temporary.exists()) {
+      try {
+        await temporary.delete();
+      } on FileSystemException {
+        // Preserve the original export failure.
+      }
+    }
+    rethrow;
+  }
 }
 
 Future<void> showCountdownImportFlow(
@@ -212,10 +277,7 @@ class _CountdownImportPreviewDialogState
     if (_mode == CountdownImportMode.merge) {
       return preview.mergeAddedCount > 0;
     }
-    if (preview.events.isEmpty && preview.existingCount > 0) {
-      return false;
-    }
-    return true;
+    return preview.replaceCount > 0;
   }
 
   @override
@@ -294,8 +356,12 @@ class _CountdownImportPreviewDialogState
               _StatChip(label: '有效事件', value: '${preview.events.length}'),
               _StatChip(label: '现有事件', value: '${preview.existingCount}'),
               _StatChip(
-                label: '重复待跳过',
+                label: '与现有重复',
                 value: '${preview.duplicateWithExistingCount}',
+              ),
+              _StatChip(
+                label: '文件内重复',
+                value: '${preview.duplicateInFileCount}',
               ),
               _StatChip(label: '错误', value: '${preview.errors.length}'),
             ],
@@ -343,8 +409,8 @@ class _CountdownImportPreviewDialogState
             icon: Icons.swap_horiz_rounded,
             title: '完整替换',
             description:
-                '用文件中的 ${preview.replaceCount} 条事件替换当前 ${preview.existingCount} 条事件。'
-                '导入前会自动备份原数据。',
+                '用文件中的 ${preview.replaceCount} 条事件替换当前 ${preview.existingCount} 条事件；'
+                '文件内重复内容会按原样保留。导入前会自动备份原数据。',
             onTap: () => setState(() => _mode = CountdownImportMode.replace),
           ),
           if (preview.canImport &&
@@ -362,7 +428,7 @@ class _CountdownImportPreviewDialogState
               preview.existingCount > 0) ...[
             const SizedBox(height: 10),
             Text(
-              '文件为空，已阻止覆盖现有的 $preview.existingCount 条事件。',
+              '文件为空，已阻止覆盖现有的 ${preview.existingCount} 条事件。',
               style: theme.textTheme.bodySmall?.copyWith(color: Colors.red),
             ),
           ],
@@ -376,7 +442,12 @@ class _CountdownImportPreviewDialogState
             ),
             const SizedBox(height: 6),
             for (final event in preview.events.take(12))
-              _ImportEventRow(event: event),
+              _ImportEventRow(
+                event: event,
+                duplicateWithExisting: preview.duplicateWithExistingIds
+                    .contains(event.id),
+                duplicateInFile: preview.duplicateInFileIds.contains(event.id),
+              ),
             if (preview.events.length > 12)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -966,9 +1037,15 @@ class _ImportModeTile extends StatelessWidget {
 }
 
 class _ImportEventRow extends StatelessWidget {
-  const _ImportEventRow({required this.event});
+  const _ImportEventRow({
+    required this.event,
+    required this.duplicateWithExisting,
+    required this.duplicateInFile,
+  });
 
   final CountdownEvent event;
+  final bool duplicateWithExisting;
+  final bool duplicateInFile;
 
   @override
   Widget build(BuildContext context) {
@@ -986,13 +1063,39 @@ class _ImportEventRow extends StatelessWidget {
           Text(event.emoji, style: const TextStyle(fontSize: 18)),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              event.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  event.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (duplicateWithExisting || duplicateInFile) ...[
+                  const SizedBox(height: 2),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      if (duplicateWithExisting)
+                        _DuplicateTag(
+                          key: ValueKey('duplicate-existing-${event.id}'),
+                          label: '现有重复',
+                          color: Colors.deepOrange,
+                        ),
+                      if (duplicateInFile)
+                        _DuplicateTag(
+                          key: ValueKey('duplicate-in-file-${event.id}'),
+                          label: '文件内重复',
+                          color: Colors.purple,
+                        ),
+                    ],
+                  ),
+                ],
+              ],
             ),
           ),
           const SizedBox(width: 8),
@@ -1003,6 +1106,30 @@ class _ImportEventRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DuplicateTag extends StatelessWidget {
+  const _DuplicateTag({required this.label, required this.color, super.key});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: color, fontWeight: FontWeight.w700),
       ),
     );
   }
