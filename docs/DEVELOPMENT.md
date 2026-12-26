@@ -5,6 +5,7 @@
 ## 环境与工具链
 
 - 精确版本固定在 `toolchain_versions.json`：Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4`、OSV-Scanner `2.8.1`。`.fvmrc` 的 Flutter 版本与 `pubspec.yaml` 的 Dart SDK 约束必须与清单一致，`test/tooling_config_test.dart` 会校验。
+- 五平台应用标识与显示名：Android/Linux/Windows 单实例互斥量为 `io.github.hailingudhhd.countdown_days`，iOS/macOS Bundle ID 为 `io.github.hailingudhhd.countdownDays`，显示名统一为“倒数日”；版本号由 `pubspec.yaml` 的 `version` 派生，Windows 安装脚本默认版本需与之同步。
 - 校验本机工具链（可指定自定义 Flutter/Dart 路径；macOS 可追加 `--xcode`）：
 
 ```powershell
@@ -214,7 +215,7 @@ docs/                        调研、开发与许可证说明
 - 每个缺陷修复至少补一项回归测试；日期相关改动补闰年、月末、跨年、跨午夜或 UTC 边界用例。
 - 仓库测试使用 `Directory.systemTemp.createTemp` 并在 `tearDown` 删除目录。
 - 组件测试优先使用内存仓库和确定性时间，不依赖真实时钟与网络。
-- 配置一致性测试位于 `test/tooling_config_test.dart`；修改 `toolchain_versions.json`、`.fvmrc`、`pubspec.yaml` 版本/Dart 约束、安装脚本默认版本或 `CHANGELOG.md` 版本段时需同步维护。当前测试总数为 227 项。
+- 配置一致性测试位于 `test/tooling_config_test.dart`；修改 `toolchain_versions.json`、`.fvmrc`、`pubspec.yaml` 版本/Dart 约束、安装脚本默认版本、平台应用标识或 `CHANGELOG.md` 版本段时需同步维护。当前测试总数为 228 项。
 - 测试数量与结果以实际运行为准，不把 CI 构建通过写成真机验证通过。
 
 ## 发布检查清单

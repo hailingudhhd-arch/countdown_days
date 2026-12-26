@@ -1,4 +1,4 @@
-package com.example.countdown_days
+package io.github.hailingudhhd.countdown_days
 
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -24,7 +24,7 @@ internal data class CountdownAlarmSyncResult(
 internal object CountdownAlarmScheduler {
     private const val PREFERENCES = "countdown_alarm_registry_v1"
     private const val PAYLOADS_KEY = "payloads"
-    private const val ACTION_ALARM = "com.example.countdown_days.action.COUNTDOWN_ALARM"
+    private const val ACTION_ALARM = "io.github.hailingudhhd.countdown_days.action.COUNTDOWN_ALARM"
     private const val EXTRA_EVENT_ID = "event_id"
     private const val EXTRA_OCCURRENCE = "occurrence_millis"
     private const val MISSED_TIMED_GRACE_MILLIS = 5 * 60 * 1000L

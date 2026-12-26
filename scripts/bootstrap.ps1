@@ -104,7 +104,7 @@ try {
                 'create',
                 '--empty',
                 "--platforms=$($missingPlatforms -join ',')",
-                '--org', 'com.example',
+                '--org', 'io.github.hailingudhhd',
                 '--project-name', 'countdown_days',
                 '.'
             )

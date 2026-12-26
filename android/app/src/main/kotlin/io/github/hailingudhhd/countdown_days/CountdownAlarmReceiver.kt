@@ -1,4 +1,4 @@
-package com.example.countdown_days
+package io.github.hailingudhhd.countdown_days
 
 import android.content.BroadcastReceiver
 import android.content.Context

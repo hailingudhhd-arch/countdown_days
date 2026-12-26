@@ -2,7 +2,7 @@
 
 这是一个面向 **Windows、Linux、macOS、Android、iOS** 的 Flutter 单代码库起点。仓库锁定 Flutter `3.47.1`（Dart `3.13.1`），SDK 安装在工作区的 `work/toolchains/flutter`，不会写入系统级 Flutter 目录。
 
-工程名为 `countdown_days`，应用显示名为“倒数日”。组织标识 `com.example` 仍是占位值，发布前应替换为正式反向域名；发布后再改包名会增加迁移成本。
+工程名为 `countdown_days`，应用显示名为“倒数日”。应用标识统一为 `io.github.hailingudhhd.countdown_days`（Android、Linux、Windows 单实例互斥量）与 `io.github.hailingudhhd.countdownDays`（iOS/macOS Bundle ID，沿用 Flutter 对 Apple 平台的 camelCase 规则），单元测试 Bundle ID 为 `io.github.hailingudhhd.countdownDays.RunnerTests`。各平台应用版本统一由 `pubspec.yaml` 的 `version`（当前 `0.1.2+3`）生成，Windows 安装脚本默认版本为 `0.1.2`。
 
 ## 当前产品起点
 
@@ -57,7 +57,7 @@
 
 液态玻璃设置底部新增「数据迁移与备份」：可以把全部事件、置顶/重复/单次分类事件或指定目标日期范围内的事件导出为带版本与 SHA-256 摘要的 JSON；导入支持选择本地 JSON、查看校验与重复统计预览，再选择合并导入或完整替换。导入确认前不会改动数据，确认后先自动写入 `countdown_days/backups/pre-import-*.json` 快照；备份失败或保存失败会中止并回滚。旧版 `schemaVersion: 1` 文件可导入并提示无摘要。桌面端使用系统保存对话框，Android/iOS 当前写入应用私有 `countdown_days/exports/` 目录。详细规则见 [开发指南](docs/DEVELOPMENT.md)。
 
-后台运行方面，Windows/Linux/macOS 窗口隐藏或最小化后会继续保留倒数刷新定时器；Android/iOS 退到后台时由系统决定是否暂挂，重新回到前台会用当前真实时间重新计算，不会出现倒数跳停。系统级后台通知和锁屏提醒仍属于后续提醒功能。
+后台运行方面，Windows/Linux/macOS 窗口隐藏或最小化后会继续保留倒数刷新定时器；Android/iOS 退到后台时由系统决定是否暂挂，重新回到前台会用当前真实时间重新计算，不会出现倒数跳停。Android 端已接入系统 `AlarmManager` 到期闹钟、本地通知与自定义声音前台播放服务（需要通知权限；缺少精确闹钟权限时会提示），其他平台尚未接入系统级后台通知。
 
 Windows 版提供标准安装程序：安装时会把完整运行目录、67 首内置音频和音频解码器一起安装，并创建开始菜单入口；桌面快捷方式可按需勾选。应用右上角的“液态玻璃设置”内提供“开机自启动”开关，默认关闭。开启后会只为当前 Windows 用户登记启动项，关闭会立即移除该项，无需重装或管理员权限。
 
@@ -69,7 +69,7 @@ Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整�
 
 界面已加入液态玻璃层，包含背景模糊、半透明本体、与法线和形状相关的真实边缘折射、轻微 RGB 色散、Fresnel 和动态镜面高光。首页采用渐变徽章顶栏、宽屏 760 居中阅读列、emoji 渐变徽章卡片、加深对比的大数字与底部居中渐变主按钮。首页右上角的“液态玻璃设置”保留无刻度连续滑杆，数值实时作用于现有玻璃组件；透明度和透镜强度单独保存在 `glass-settings.v1.json`，下次启动自动恢复。设置内还提供 **4 套界面主题（极光 / 海湾 / 落日 / 薄荷）**、**卡片色调（多彩 / 清透）**、**卡片密度（舒展 / 紧凑）** 和 **按钮回弹与动态交互** 开关，全部立即生效并持久化。设置里还新增 **背景图库**：内置 14 张来自高星 GitHub 开源仓库（MIT / CC0）的壁纸，可随时一键切换，也可继续上传自己的照片；来源与许可证见 `assets/licenses/BACKGROUNDS-NOTICES.md`。关闭着色器时仍保留基础玻璃回退；回退不代表完整折射效果。GitHub 液态玻璃仓库调研、筛选与适配细节见 [液态玻璃开源界面调研记录](docs/liquid-glass-open-source-audit.md)。
 
-当前还未接入系统通知、桌面/锁屏组件和云同步。这些功能会建立在现有 Repository 和事件模型上逐步加入。
+当前 Android 已接入本地到期通知与闹钟；桌面/锁屏小组件、其他平台系统通知和云同步尚未接入。这些功能会建立在现有 Repository 和事件模型上逐步加入。
 
 ## 构建主机矩阵
 
@@ -83,19 +83,34 @@ Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整�
 
 Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生 C++ 工具链。仓库中的 GitHub Actions 使用固定工具链版本（Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4` 与固定运行器），执行质量检查、OSV-Scanner 依赖审计和五平台 Release 编译（iOS 为模拟器 Debug 验证），并归档 Android APK、Windows ZIP 与安装包、Linux `tar.gz`、macOS ZIP 与 iOS 模拟器包；各产物保留 30 天（iOS 模拟器包 14 天）。推送 `vMAJOR.MINOR.PATCH` 标签会触发校验、自动生成发布说明并发布 GitHub Release。
 
-## 当前这台 Windows 主机
+## 平台支持状态
 
-本次使用 `.fvmrc` 固定的 Flutter 3.47.1 / Dart 3.13.1、Visual Studio 2022 与便携 JBR SDK 25.0.2 构建。静态检查、155 个项目测试与 141 个相关上游控件测试通过，Windows release/安装包与 Android 通用/ARM64 release 已构建，普通 Windows 主入口已截图验证。doctor 仍有 SDK branch/PATH 提示；默认 JAVA_HOME 为 JRE，Android 命令需指定 JBR。本次没有 Android 实机或 Apple/Linux 原生运行验证。上述属于早期构建记录，当前开发与测试命令见 [开发指南](docs/DEVELOPMENT.md)。
+下表仅记录有可追溯证据的状态；CI 编译通过不等同于模拟器或真实设备运行验证。最近一次完整 CI 见 [Cross-platform CI 工作流](https://github.com/hailingudhhd-arch/countdown_days/actions/workflows/ci.yml)。
 
-交互效果接入后曾重新验证：`flutter analyze --no-pub` 无问题，`flutter test --no-pub` 共 163 项全部通过（含新增 8 项交互测试）。本轮未重建 Windows 安装包与 Android APK。
+| 平台 | Debug 编译通过 | Release 构建通过 | 模拟器运行验证 | 真实设备验证 | 证据与说明 |
+|---|---|---|---|---|---|
+| Windows | 未单独复核 | 是（CI + 本地） | 不适用（桌面平台） | 是（本机运行） | CI 构建 Release ZIP/安装包；本机 Windows 运行 `countdown_days.exe` 并截图（0.1.2 周期） |
+| Android | 未单独复核 | 是（CI Release APK，Debug 签名） | 未验证 | 未验证 | 当前 CI 执行 `flutter build apk --release`；未在模拟器或真机运行 |
+| iOS | 是（CI 模拟器 Debug 编译） | 未验证 | 未验证（仅构建，未启动模拟器） | 未验证 | CI 执行 `flutter build ios --simulator --debug --no-codesign` |
+| Linux | 未单独复核 | 是（CI `tar.gz`） | 不适用（桌面平台） | 未验证 | 未在 Linux 主机运行 |
+| macOS | 未单独复核 | 是（CI ZIP，未签名/未公证） | 不适用（桌面平台） | 未验证 | 未在 Mac 真机运行 |
 
-数据完整性升级后再次验证：全仓 `dart format --output=none --set-exit-if-changed lib test` 通过，`flutter analyze --no-pub` 无问题，`flutter test --no-pub` 共 184 项全部通过（新增 7 项存储完整性/迁移测试与 14 项日期边界测试）。
+> 仓库早期 0.1.2 的 CI 曾配置五平台 Debug 构建，但相关提交没有保留可追溯的 Actions 运行记录，因此这里不把“配置存在”写成“Debug 编译通过”。
 
-JSON 导入导出接入后验证：全仓格式检查与静态分析通过，`flutter test --no-pub` 共 209 项全部通过（本轮新增 25 项导入导出、快照备份、回滚与预览测试）。
+## 当前这台 Windows 主机与测试记录
 
-第二阶段工程加固后验证：`dart format` 83 个文件 0 改动，`flutter analyze --no-pub` 无问题，`flutter test --no-pub` 共 225 项全部通过（本轮新增 16 项存储原子性、导入校验、回滚、预览与导出写入测试）；CI 已升级到 `actions/checkout@v7` 并补充 pub/Gradle 缓存，平台构建结果以 GitHub Actions 为准。
+当前验证环境使用 `.fvmrc` 固定的 Flutter 3.47.1 / Dart 3.13.1、Visual Studio 2022 与便携 JBR SDK 25.0.2；`flutter doctor` 仍有 SDK branch/PATH 提示，默认 `JAVA_HOME` 为 JRE，运行 Android 命令需指定 JBR。下列测试数量均对应实际运行或历史提交记录，测试日期为提交日期（Asia/Shanghai）：
 
-工程化发布改进后验证：新增工具链固定清单与校验、覆盖率报告门槛、五平台 Release 产物归档、OSV-Scanner 依赖审计和语义化标签 Release 流程；本地 `dart format`、`flutter analyze --no-pub` 无问题，`flutter test --no-pub --coverage` 共 227 项全部通过，覆盖率门槛全部达标（核心 92.67%、存储 85.16%、导入导出 86.49%、整体 84.91%）；`dart tool/release_check.dart` 与 `scripts/package_windows.ps1 -SkipInstaller` 本地校验通过；[GitHub Actions 运行 51954285092](https://github.com/hailingudhhd-arch/countdown_days/actions/runs/51954285092) 的七个 job（质量检查、依赖审计与五平台构建）全部通过并归档产物。`release.yml` 已通过 actionlint 静态校验，首次正式标签发布尚未执行。
+| 日期 | 提交 | 测试数 | 覆盖变化 | 验证范围与备注 |
+|---|---|---:|---|---|
+| 2026-12-26 | `b870ea4` | 155 | 里程碑/模板功能后 | 含 141 个相关上游控件测试；Windows Release/安装包与 Android 通用/ARM64 Release 已构建，普通 Windows 主入口已截图验证；无 Android 实机或 Apple/Linux 原生运行验证 |
+| 2026-12-26 | `7de10e2` | 163 | 新增 8 项交互测试 | 交互效果接入；`flutter analyze --no-pub` 通过；该轮未重建 Windows 安装包与 Android APK |
+| 2026-12-26 | `f7f559b` | 184 | 新增 7 项存储完整性/迁移与 14 项日期边界测试 | 数据完整性升级；全仓格式与静态分析通过 |
+| 2026-12-26 | `f11d572` | 209 | 新增 25 项导入导出、快照备份、回滚与预览测试 | JSON 导入导出接入；全仓格式检查与静态分析通过 |
+| 2026-12-26 | `3c9deff` | 225 | 新增 16 项存储原子性、导入校验、回滚、预览与导出写入测试 | 第二阶段工程加固；`dart format` 83 个文件 0 改动；CI 升级到 `actions/checkout@v7` 并补充 pub/Gradle 缓存 |
+| 2026-12-26 | `f1c3784` | 227 | 新增 2 项工具链/版本一致性测试 | 固定工具链、覆盖率门槛、五平台 Release 产物归档、OSV-Scanner 依赖审计与语义化标签 Release 流程；本地覆盖率 92.67% / 85.16% / 86.49% / 84.91%；`dart tool/release_check.dart` 与 `scripts/package_windows.ps1 -SkipInstaller` 通过 |
+| 2026-12-26 | CI run `51954285092`（head `9fb6f79`） | 227 | — | 七个 job（质量检查、依赖审计与五平台构建）全部通过并归档产物；`release.yml` 已通过 actionlint 静态校验，首次正式标签发布尚未执行 |
+| 2026-12-26 | 第三轮审查（基线 `ece36f9`） | 228 | 新增 1 项应用标识/名称/版本一致性测试 | 移除占位应用标识，补齐四类平台支持状态与测试记录；`dart format`、`flutter analyze`、`flutter test` 结果见本轮提交说明 |
 
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
 

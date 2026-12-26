@@ -77,7 +77,7 @@ if (( ${#missing_platforms[@]} > 0 )); then
   "$flutter_cmd" create \
     --empty \
     --platforms="$platform_csv" \
-    --org com.example \
+    --org io.github.hailingudhhd \
     --project-name countdown_days \
     .
 fi

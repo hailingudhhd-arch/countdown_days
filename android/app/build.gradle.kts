@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.countdown_days"
+    namespace = "io.github.hailingudhhd.countdown_days"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,8 +15,9 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.countdown_days"
+        // Stable reverse-DNS identifier derived from the repository owner.
+        // Keep in sync with iOS/macOS/linux/Windows project identifiers.
+        applicationId = "io.github.hailingudhhd.countdown_days"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

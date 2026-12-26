@@ -1,4 +1,4 @@
-package com.example.countdown_days
+package io.github.hailingudhhd.countdown_days
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -96,7 +96,7 @@ internal object CountdownNotification {
         }
         if (ongoingAudio) {
             val stopIntent = Intent(context, CountdownStopSoundReceiver::class.java).apply {
-                action = "com.example.countdown_days.action.STOP_COUNTDOWN_SOUND"
+                action = "io.github.hailingudhhd.countdown_days.action.STOP_COUNTDOWN_SOUND"
             }
             val stopPendingIntent = PendingIntent.getBroadcast(
                 context,

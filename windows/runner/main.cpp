@@ -82,7 +82,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // Unicode escapes keep this runner source portable across Windows code pages.
   constexpr wchar_t kWindowTitle[] = L"\u5012\u6570\u65e5";
   HANDLE single_instance_mutex = ::CreateMutexW(
-      nullptr, TRUE, L"Local\\com.example.countdown_days.single_instance");
+      nullptr, TRUE, L"Local\\io.github.hailingudhhd.countdown_days.single_instance");
   if (single_instance_mutex != nullptr &&
       ::GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND existing_window = ::FindWindowW(nullptr, kWindowTitle);

@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### 应用标识与文档一致性
+
+- 移除五平台占位应用标识 `com.example`：Android/Linux/Windows 单实例互斥量使用 `io.github.hailingudhhd.countdown_days`，iOS/macOS Bundle ID 使用 `io.github.hailingudhhd.countdownDays`；同步 Android Kotlin 包路径与通知/闹钟 Action、Linux `APPLICATION_ID`、macOS RunnerTests 宿主路径和引导脚本 `--org`。
+- `test/tooling_config_test.dart` 新增 1 项应用标识、显示名与版本来源一致性测试，测试总数 228。
+- README 增加四类平台支持状态表，并按提交与日期补齐 155/163/184/209/225/227 项历史测试记录；修正“系统通知尚未接入”的过时描述，明确当前仅 Android 接入本地到期通知与闹钟。
+
 ### 工程化与发布
 
 - 新增 `toolchain_versions.json` 固定 Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4` 与 OSV-Scanner `2.8.1`；新增复合 action `.github/actions/setup-toolchain` 与 `tool/verify_toolchain.dart`，CI 按 `.fvmrc` 安装并校验实际版本，macOS/iOS 显式选择 Xcode `16.4`。
@@ -13,7 +19,7 @@
 - 新增 `scripts/package_windows.ps1` 统一生成 Windows ZIP、安装包与校验文件；`.gitignore` 忽略 `dist/`。
 - 新增 OSV-Scanner 依赖安全审计：下载后先校验 SHA-256，再扫描 `pubspec.lock`，在 CI 与每周定时工作流中运行并归档文本/JSON 报告。
 - 新增 `.github/workflows/release.yml` 与 `tool/release_check.dart`：校验 `vMAJOR.MINOR.PATCH` 标签、`pubspec.yaml`、安装脚本默认版本与 `CHANGELOG.md` 日期段一致，自动生成发布说明，合并五平台资产及统一 `SHA256SUMS.txt` 后创建或更新 GitHub Release；手动 `workflow_dispatch` 仅执行校验与构建。
-- `scripts/check.ps1` / `check.sh` 接入工具链校验、`tool/` 格式检查与覆盖率门槛；新增 `test/tooling_config_test.dart` 2 项配置一致性测试，测试总数 227。
+- `scripts/check.ps1` / `check.sh` 接入工具链校验、`tool/` 格式检查与覆盖率门槛；新增 `test/tooling_config_test.dart` 2 项配置一致性测试，测试总数 227（第三轮第一阶段新增 1 项后为 228）。
 
 ### 测试与构建
 
@@ -78,9 +84,9 @@
 
 ### 已知限制
 
-- 尚未接入系统通知、桌面/锁屏小组件与云同步。
+- 仅 Android 接入本地到期通知与闹钟；其他平台系统通知、桌面/锁屏小组件与云同步尚未接入。
 - 尚未完成五个平台的真实设备矩阵验证。
-- Linux/macOS/iOS 仅通过 CI 构建检查，未做真机运行验证。
+- Android/Linux/macOS/iOS 未做真机运行验证；Linux/macOS Release 与 iOS 模拟器 Debug 仅通过 CI 构建检查。
 
 ## [0.1.0] - 2026-12-25
 

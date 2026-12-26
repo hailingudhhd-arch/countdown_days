@@ -8,7 +8,7 @@
 PRODUCT_NAME = 倒数日
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.example.countdownDays
+PRODUCT_BUNDLE_IDENTIFIER = io.github.hailingudhhd.countdownDays
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 com.example. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 hailingudhhd-arch. All rights reserved.

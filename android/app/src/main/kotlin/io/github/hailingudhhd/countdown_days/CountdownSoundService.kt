@@ -1,4 +1,4 @@
-package com.example.countdown_days
+package io.github.hailingudhhd.countdown_days
 
 import android.app.Service
 import android.content.Intent
@@ -20,7 +20,7 @@ import java.util.ArrayDeque
  */
 class CountdownSoundService : Service() {
     companion object {
-        const val ACTION_PLAY = "com.example.countdown_days.action.PLAY_COUNTDOWN_SOUND"
+        const val ACTION_PLAY = "io.github.hailingudhhd.countdown_days.action.PLAY_COUNTDOWN_SOUND"
         const val EXTRA_PAYLOAD_JSON = "payload_json"
     }
 
