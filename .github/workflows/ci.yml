@@ -271,7 +271,14 @@ jobs:
           slug="$(printf '%s' "$raw" | tr '+' '-')"
           archive="countdown-days-${slug}-macos-x64.zip"
           mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/countdown_days.app "dist/$archive"
+          app_path="$(find build/macos/Build/Products/Release -maxdepth 1 -type d -name '*.app' -print | head -n 1)"
+          if [ -z "$app_path" ]; then
+            echo "::error::No macOS .app bundle found in build/macos/Build/Products/Release"
+            ls -la build/macos/Build/Products/Release || true
+            exit 1
+          fi
+          echo "Packaging macOS bundle: $app_path"
+          ditto -c -k --sequesterRsrc --keepParent "$app_path" "dist/$archive"
           (cd dist && shasum -a 256 "$archive" > SHA256SUMS-macos.txt)
       - name: Upload macOS build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
