@@ -14,6 +14,10 @@ abstract interface class GlassSettingsStore {
 
   Future<void> saveBackgroundPath(String? path);
 
+  Future<String?> loadBackgroundPresetId();
+
+  Future<void> saveBackgroundPresetId(String? presetId);
+
   Future<bool?> loadMusicVisualizerEnabled();
 
   Future<void> saveMusicVisualizerEnabled(bool enabled);
@@ -87,6 +91,24 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
   Future<void> saveBackgroundPath(String? path) {
     return _update(<String, Object?>{
       'backgroundPath': path?.trim().isEmpty ?? true ? null : path!.trim(),
+    });
+  }
+
+  @override
+  Future<String?> loadBackgroundPresetId() async {
+    final rawValue = (await _readSettings())['backgroundPresetId'];
+    if (rawValue is! String || rawValue.trim().isEmpty) {
+      return null;
+    }
+    return rawValue.trim();
+  }
+
+  @override
+  Future<void> saveBackgroundPresetId(String? presetId) {
+    return _update(<String, Object?>{
+      'backgroundPresetId': presetId?.trim().isEmpty ?? true
+          ? null
+          : presetId!.trim(),
     });
   }
 
@@ -237,6 +259,7 @@ class MemoryGlassSettingsStore implements GlassSettingsStore {
   MemoryGlassSettingsStore({
     double? initialTransparency,
     String? initialBackgroundPath,
+    String? initialBackgroundPresetId,
     bool? initialMusicVisualizerEnabled,
     bool initialLensShaderEnabled = true,
     bool initialHighPerformanceGpuEnabled = false,
@@ -247,6 +270,7 @@ class MemoryGlassSettingsStore implements GlassSettingsStore {
     bool initialButtonBounceEnabled = true,
   }) : _transparency = initialTransparency,
        _backgroundPath = initialBackgroundPath,
+       _backgroundPresetId = initialBackgroundPresetId,
        _musicVisualizerEnabled = initialMusicVisualizerEnabled,
        _lensShaderEnabled = initialLensShaderEnabled,
        _highPerformanceGpuEnabled = initialHighPerformanceGpuEnabled,
@@ -258,6 +282,7 @@ class MemoryGlassSettingsStore implements GlassSettingsStore {
 
   double? _transparency;
   String? _backgroundPath;
+  String? _backgroundPresetId;
   bool? _musicVisualizerEnabled;
   bool _lensShaderEnabled;
   bool _highPerformanceGpuEnabled;
@@ -281,6 +306,14 @@ class MemoryGlassSettingsStore implements GlassSettingsStore {
   @override
   Future<void> saveBackgroundPath(String? path) async {
     _backgroundPath = path;
+  }
+
+  @override
+  Future<String?> loadBackgroundPresetId() async => _backgroundPresetId;
+
+  @override
+  Future<void> saveBackgroundPresetId(String? presetId) async {
+    _backgroundPresetId = presetId;
   }
 
   @override

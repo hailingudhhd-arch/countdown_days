@@ -90,6 +90,22 @@
 | 卡片密度 | 舒展 / 紧凑 | `cardDensity` |
 | 按钮回弹动效 | 开 / 关 | `buttonBounceEnabled` |
 
+### 4.1 内置开源背景图库（2026-12-26）
+
+设置面板新增“背景图库”横向画廊，内置 **14 张**来自高星 GitHub 壁纸仓库的预设背景，点击缩略图即可立即切换；保留原有“选择照片”自定义上传与“恢复默认”按钮。背景优先级为：自定义照片 > 预设背景 > 内置默认照片，选择写入 `backgroundPresetId` / `backgroundPath` 并在下次启动恢复。
+
+| 来源仓库 | 调研时星标 | 许可证 | 内置张数 | 应用内名称 |
+|---|---|---|---|---|
+| [D3Ext/aesthetic-wallpapers](https://github.com/D3Ext/aesthetic-wallpapers) | 约 3,754 ★ | MIT | 4 | 极光波谷、月夜雪山、暮色湖面、林间旅人 |
+| [linuxdotexe/nordic-wallpapers](https://github.com/linuxdotexe/nordic-wallpapers) | 约 1,907 ★ | MIT | 4 | 彩岩海岸、冰川蓝湖、浅雾流体、沙丘微光 |
+| [rose-pine/wallpapers](https://github.com/rose-pine/wallpapers) | 约 607 ★ | CC0-1.0 | 3 | 几何星屑、留白点阵、云上塔影 |
+| [dracula/wallpaper](https://github.com/dracula/wallpaper) | 约 450 ★ | MIT | 3 | 紫夜山影、粉雾流体、星环旅途 |
+
+- 图片统一压缩为最长边 ≤ 1920 px 的 JPEG（质量 86），14 张合计约 1.8 MB，位图文件位于 `assets/images/backgrounds/`。
+- 4 份原始许可证全文与逐图来源、原始路径、未采用仓库说明见 `assets/licenses/BACKGROUNDS-NOTICES.md` 及 `assets/licenses/` 下对应 `.txt` 文件。
+- 新增 `lib/app/background_catalog.dart` 作为唯一的预设目录与来源元数据；新增 `test/app/background_presets_test.dart` 验证目录资源完整性、设置持久化与 UI 切换。
+- 调研时排除 `dharmx/walls`（9,794 ★，无许可证）、`SniperGER/iOS-Wallpapers`（1,882 ★，无许可证且含 Apple 版权素材）、`AngelJumbo/gruvbox-wallpapers`（1,321 ★，无许可证）、`niumoo/bing-wallpaper`（3,935 ★，Apache-2.0 但图片来自 Bing，图片再分发许可不明）。
+
 原有透明度、透镜折射强度、液态玻璃折射、Windows 高性能 GPU 后端、开机自启动、自定义背景、音乐律动条等入口全部保留，且未改变顶部透明度滑杆的位置，避免破坏既有操作路径。
 
 ### 5. 许可与合规

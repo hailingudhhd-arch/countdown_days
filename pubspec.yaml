@@ -36,6 +36,7 @@ flutter:
   assets:
     - assets/audio/library/
     - assets/images/
+    - assets/images/backgrounds/
     - assets/licenses/
   shaders:
     - shaders/liquid_glass.frag

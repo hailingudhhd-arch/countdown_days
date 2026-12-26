@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:countdown_days/app/app_background_store.dart';
 import 'package:countdown_days/app/app_theme.dart';
+import 'package:countdown_days/app/background_catalog.dart';
 import 'package:countdown_days/app/glass_settings.dart';
 import 'package:countdown_days/app/jelly_button.dart';
 import 'package:countdown_days/app/launch_at_startup_service.dart';
@@ -75,6 +76,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       const AndroidCountdownAlarmBridge();
   double _glassTransparency = _defaultGlassTransparency;
   String? _backgroundPath;
+  String? _backgroundPresetId;
   bool _musicVisualizerEnabled = true;
   bool _lensShaderEnabled = true;
   // The native Windows runner follows the same low-memory first-run default.
@@ -320,8 +322,10 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         onGlassTransparencyChangeStart: _beginGlassTransparencyChange,
         onGlassTransparencyChangeEnd: _persistGlassTransparency,
         backgroundPath: _backgroundPath,
+        backgroundPresetId: _backgroundPresetId,
         onPickBackground: _pickBackground,
         onResetBackground: _resetBackground,
+        onSelectBackgroundPreset: _selectBackgroundPreset,
         musicVisualizerEnabled: _musicVisualizerEnabled,
         onMusicVisualizerChanged: _changeMusicVisualizerEnabled,
         lensShaderEnabled: _lensShaderEnabled,
@@ -353,12 +357,16 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       title: '倒数日',
       builder: (context, child) {
         final nativeDwmActive = _windowsDwmState?.nativeBackdropActive ?? false;
+        final activePreset = _backgroundPath == null
+            ? countdownBackgroundPresetById(_backgroundPresetId)
+            : null;
         final content = LiquidGlassBackdrop(
           transparency: _glassTransparency,
           lensShaderEnabled: _lensShaderEnabled,
           lensIntensity: _lensIntensity,
           lensShaderSupportedOverride: widget.lensShaderSupportedOverride,
           backgroundPath: _backgroundPath,
+          backgroundAssetPath: activePreset?.assetPath,
           nativeDwmBackdropEnabled: nativeDwmActive,
           child: child ?? const SizedBox.shrink(),
         );
@@ -414,6 +422,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         _glassSettingsStore.loadCardToneMode(),
         _glassSettingsStore.loadCardDensity(),
         _glassSettingsStore.loadButtonBounceEnabled(),
+        _glassSettingsStore.loadBackgroundPresetId(),
       ]);
       if (mounted) {
         final transparency = values[0] as double?;
@@ -426,11 +435,15 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         final cardToneMode = values[7] as CardToneMode;
         final cardDensity = values[8] as GlassCardDensity;
         final buttonBounceEnabled = values[9] as bool;
+        final backgroundPresetId = values[10] as String?;
         setState(() {
           if (transparency != null) {
             _glassTransparency = transparency.clamp(0.0, 1.0).toDouble();
           }
           _backgroundPath = backgroundPath;
+          _backgroundPresetId = countdownBackgroundPresetById(
+            backgroundPresetId,
+          )?.id;
           _musicVisualizerEnabled = visualizerEnabled ?? true;
           _lensShaderEnabled = lensShaderEnabled;
           _lensIntensity = lensIntensity.clamp(0.0, 1.0).toDouble();
@@ -581,8 +594,16 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         extension: selection.extension,
       );
       await _glassSettingsStore.saveBackgroundPath(path);
+      try {
+        await _glassSettingsStore.saveBackgroundPresetId(null);
+      } on Object {
+        // The photo path already takes visual priority; keep the selection.
+      }
       if (mounted) {
-        setState(() => _backgroundPath = path);
+        setState(() {
+          _backgroundPath = path;
+          _backgroundPresetId = null;
+        });
       }
       return path;
     } on FormatException {
@@ -596,18 +617,49 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     final previousPath = _backgroundPath;
     try {
       await _glassSettingsStore.saveBackgroundPath(null);
+      try {
+        await _glassSettingsStore.saveBackgroundPresetId(null);
+      } on Object {
+        // Keep restoring the photo even if the preset flag cannot be saved.
+      }
       if (previousPath != null) {
         await _backgroundStore.delete(previousPath);
       }
       if (mounted) {
-        setState(() => _backgroundPath = null);
+        setState(() {
+          _backgroundPath = null;
+          _backgroundPresetId = null;
+        });
       }
     } on Object {
       // The default photo remains usable even if an obsolete file cannot be
       // cleaned up; do not make a visual preference disruptive.
       if (mounted) {
-        setState(() => _backgroundPath = null);
+        setState(() {
+          _backgroundPath = null;
+          _backgroundPresetId = null;
+        });
       }
+    }
+  }
+
+  Future<void> _selectBackgroundPreset(String? presetId) async {
+    final previousPath = _backgroundPath;
+    final selectedId = countdownBackgroundPresetById(presetId)?.id;
+    try {
+      await _glassSettingsStore.saveBackgroundPresetId(selectedId);
+      await _glassSettingsStore.saveBackgroundPath(null);
+      if (previousPath != null) {
+        await _backgroundStore.delete(previousPath);
+      }
+    } on Object {
+      // A failed preference write must not interrupt the live preview.
+    }
+    if (mounted) {
+      setState(() {
+        _backgroundPath = null;
+        _backgroundPresetId = selectedId;
+      });
     }
   }
 

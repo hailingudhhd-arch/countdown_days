@@ -26,6 +26,7 @@ void main() {
     expect(await store.loadCardToneMode(), CardToneMode.vivid);
     expect(await store.loadCardDensity(), GlassCardDensity.comfortable);
     expect(await store.loadButtonBounceEnabled(), isTrue);
+    expect(await store.loadBackgroundPresetId(), isNull);
 
     await store.saveTransparency(0.4375);
     expect(await store.loadTransparency(), closeTo(0.4375, 0.0001));
@@ -45,6 +46,7 @@ void main() {
     await store.saveCardToneMode(CardToneMode.clear);
     await store.saveCardDensity(GlassCardDensity.compact);
     await store.saveButtonBounceEnabled(false);
+    await store.saveBackgroundPresetId('aurora_waves');
     expect(await store.loadBackgroundPath(), r'C:\photos\lake.png');
     expect(await store.loadMusicVisualizerEnabled(), isFalse);
     expect(await store.loadLensShaderEnabled(), isFalse);
@@ -54,12 +56,16 @@ void main() {
     expect(await store.loadCardToneMode(), CardToneMode.clear);
     expect(await store.loadCardDensity(), GlassCardDensity.compact);
     expect(await store.loadButtonBounceEnabled(), isFalse);
+    expect(await store.loadBackgroundPresetId(), 'aurora_waves');
     // Saving one preference must retain the other settings in the same
     // small preferences document.
     expect(await store.loadTransparency(), 0);
 
     await store.saveBackgroundPath(null);
     expect(await store.loadBackgroundPath(), isNull);
+    expect(await store.loadBackgroundPresetId(), 'aurora_waves');
+    await store.saveBackgroundPresetId('  ');
+    expect(await store.loadBackgroundPresetId(), isNull);
     expect(await store.loadLensShaderEnabled(), isFalse);
     expect(await store.loadHighPerformanceGpuEnabled(), isTrue);
     expect(await store.loadLensIntensity(), closeTo(0.42, 0.0001));
@@ -81,6 +87,7 @@ void main() {
       expect(await store.loadCardToneMode(), CardToneMode.vivid);
       expect(await store.loadCardDensity(), GlassCardDensity.comfortable);
       expect(await store.loadButtonBounceEnabled(), isTrue);
+      expect(await store.loadBackgroundPresetId(), isNull);
 
       await store.saveLensShaderEnabled(false);
       await store.saveHighPerformanceGpuEnabled(true);
@@ -89,6 +96,7 @@ void main() {
       await store.saveCardToneMode(CardToneMode.clear);
       await store.saveCardDensity(GlassCardDensity.compact);
       await store.saveButtonBounceEnabled(false);
+      await store.saveBackgroundPresetId('glacier_lake');
       expect(await store.loadLensShaderEnabled(), isFalse);
       expect(await store.loadHighPerformanceGpuEnabled(), isTrue);
       expect(await store.loadLensIntensity(), closeTo(0.28, 0.0001));
@@ -96,6 +104,7 @@ void main() {
       expect(await store.loadCardToneMode(), CardToneMode.clear);
       expect(await store.loadCardDensity(), GlassCardDensity.compact);
       expect(await store.loadButtonBounceEnabled(), isFalse);
+      expect(await store.loadBackgroundPresetId(), 'glacier_lake');
 
       final initiallyDisabled = MemoryGlassSettingsStore(
         initialLensShaderEnabled: false,
@@ -104,6 +113,7 @@ void main() {
         initialCardToneMode: CardToneMode.clear,
         initialCardDensity: GlassCardDensity.compact,
         initialButtonBounceEnabled: false,
+        initialBackgroundPresetId: 'cloud_tower',
       );
       expect(await initiallyDisabled.loadLensShaderEnabled(), isFalse);
       expect(await initiallyDisabled.loadHighPerformanceGpuEnabled(), isTrue);
@@ -114,6 +124,7 @@ void main() {
         GlassCardDensity.compact,
       );
       expect(await initiallyDisabled.loadButtonBounceEnabled(), isFalse);
+      expect(await initiallyDisabled.loadBackgroundPresetId(), 'cloud_tower');
       await initiallyDisabled.saveLensIntensity(2);
       expect(await initiallyDisabled.loadLensIntensity(), 1);
     },

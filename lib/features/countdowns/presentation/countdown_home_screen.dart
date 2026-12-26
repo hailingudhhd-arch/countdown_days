@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:countdown_days/app/background_catalog.dart';
 import 'package:countdown_days/app/glass_motion.dart';
 import 'package:countdown_days/app/jelly_button.dart';
 import 'package:countdown_days/app/launch_at_startup_service.dart';
@@ -29,8 +30,10 @@ class CountdownHomeScreen extends StatefulWidget {
     required this.onGlassTransparencyChangeStart,
     required this.onGlassTransparencyChangeEnd,
     required this.backgroundPath,
+    required this.backgroundPresetId,
     required this.onPickBackground,
     required this.onResetBackground,
+    required this.onSelectBackgroundPreset,
     required this.musicVisualizerEnabled,
     required this.onMusicVisualizerChanged,
     required this.lensShaderEnabled,
@@ -67,8 +70,10 @@ class CountdownHomeScreen extends StatefulWidget {
   final VoidCallback onGlassTransparencyChangeStart;
   final ValueChanged<double> onGlassTransparencyChangeEnd;
   final String? backgroundPath;
+  final String? backgroundPresetId;
   final Future<String?> Function() onPickBackground;
   final Future<void> Function() onResetBackground;
+  final Future<void> Function(String? presetId) onSelectBackgroundPreset;
   final bool musicVisualizerEnabled;
   final ValueChanged<bool> onMusicVisualizerChanged;
   final bool lensShaderEnabled;
@@ -302,7 +307,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                                               // every card after index zero.
                                               enableLensShader:
                                                   !_glassSettingsOpen &&
-                                                  !widget.audioSession
+                                                  !widget
+                                                      .audioSession
                                                       .isPlaying &&
                                                   index == _heroLensIndex,
                                               cardToneMode: widget.cardToneMode,
@@ -318,14 +324,14 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                                                   event.soundPath == null
                                                   ? null
                                                   : () => _playSound(event),
-                                              isSoundPlaying: widget.audioSession
+                                              isSoundPlaying: widget
+                                                  .audioSession
                                                   .isPlayingFor(event.id),
                                               audioProgress:
                                                   widget.audioSession.progress,
-                                              audioProgressListenable:
-                                                  widget
-                                                      .audioSession
-                                                      .progressListenable,
+                                              audioProgressListenable: widget
+                                                  .audioSession
+                                                  .progressListenable,
                                               showMusicVisualizer:
                                                   widget.musicVisualizerEnabled,
                                             ),
@@ -397,7 +403,10 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                   icon: const Icon(Icons.add_rounded),
                   label: const Text(
                     '新建倒数日',
-                    style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 0.2),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.2,
+                    ),
                   ),
                 ),
               ),
@@ -501,8 +510,10 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                 onChangeStart: widget.onGlassTransparencyChangeStart,
                 onChangeEnd: widget.onGlassTransparencyChangeEnd,
                 backgroundPath: widget.backgroundPath,
+                backgroundPresetId: widget.backgroundPresetId,
                 onPickBackground: widget.onPickBackground,
                 onResetBackground: widget.onResetBackground,
+                onSelectBackgroundPreset: widget.onSelectBackgroundPreset,
                 musicVisualizerEnabled: widget.musicVisualizerEnabled,
                 onMusicVisualizerChanged: widget.onMusicVisualizerChanged,
                 lensShaderEnabled: widget.lensShaderEnabled,
@@ -1079,8 +1090,7 @@ class CountdownCard extends StatelessWidget {
               child: _DefaultCoverBackdrop(
                 key: ValueKey('countdown-default-cover-${event.id}'),
                 color: color,
-                opacity:
-                    math.pow(glassOpacity, 0.55).toDouble() * toneStrength,
+                opacity: math.pow(glassOpacity, 0.55).toDouble() * toneStrength,
               ),
             ),
           if (event.coverImagePath case final path?)
@@ -1195,7 +1205,12 @@ class CountdownCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 5),
-                          _buildMeta(theme, status, foreground, mutedForeground),
+                          _buildMeta(
+                            theme,
+                            status,
+                            foreground,
+                            mutedForeground,
+                          ),
                         ],
                       );
                       final badge = _EventEmojiBadge(
@@ -1227,7 +1242,10 @@ class CountdownCard extends StatelessWidget {
                             ],
                           ),
                           const SizedBox(height: 8),
-                          Align(alignment: Alignment.centerRight, child: actions),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: actions,
+                          ),
                         ],
                       );
                     },
@@ -1795,7 +1813,10 @@ class _CountdownValueState extends State<_CountdownValue> {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.onCreate, this.visualTheme = GlassVisualTheme.aurora});
+  const _EmptyState({
+    required this.onCreate,
+    this.visualTheme = GlassVisualTheme.aurora,
+  });
 
   final VoidCallback? onCreate;
   final GlassVisualTheme visualTheme;
@@ -1854,7 +1875,9 @@ class _EmptyState extends StatelessWidget {
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: visualTheme.seedColor.withValues(alpha: 0.32),
+                            color: visualTheme.seedColor.withValues(
+                              alpha: 0.32,
+                            ),
                             blurRadius: 20,
                             offset: const Offset(0, 8),
                           ),
@@ -1940,8 +1963,10 @@ class _GlassSettingsSheet extends StatefulWidget {
     required this.onChangeStart,
     required this.onChangeEnd,
     required this.backgroundPath,
+    required this.backgroundPresetId,
     required this.onPickBackground,
     required this.onResetBackground,
+    required this.onSelectBackgroundPreset,
     required this.musicVisualizerEnabled,
     required this.onMusicVisualizerChanged,
     required this.lensShaderEnabled,
@@ -1972,8 +1997,10 @@ class _GlassSettingsSheet extends StatefulWidget {
   final VoidCallback onChangeStart;
   final ValueChanged<double> onChangeEnd;
   final String? backgroundPath;
+  final String? backgroundPresetId;
   final Future<String?> Function() onPickBackground;
   final Future<void> Function() onResetBackground;
+  final Future<void> Function(String? presetId) onSelectBackgroundPreset;
   final bool musicVisualizerEnabled;
   final ValueChanged<bool> onMusicVisualizerChanged;
   final bool lensShaderEnabled;
@@ -2014,6 +2041,7 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
   late GlassCardDensity _cardDensity;
   late bool _buttonBounceEnabled;
   String? _backgroundPath;
+  String? _backgroundPresetId;
   bool _isPickingBackground = false;
   bool _isLaunchAtStartupEnabled = false;
   bool _isLoadingLaunchAtStartup = false;
@@ -2024,6 +2052,7 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
     super.initState();
     _transparency = widget.initialTransparency.clamp(0.0, 1.0).toDouble();
     _backgroundPath = widget.backgroundPath;
+    _backgroundPresetId = widget.backgroundPresetId;
     _musicVisualizerEnabled = widget.musicVisualizerEnabled;
     _lensShaderEnabled = widget.lensShaderEnabled;
     _highPerformanceGpuEnabled = widget.highPerformanceGpuEnabled;
@@ -2087,7 +2116,12 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
     try {
       final path = await widget.onPickBackground();
       if (mounted) {
-        setState(() => _backgroundPath = path);
+        setState(() {
+          _backgroundPath = path;
+          if (path != null) {
+            _backgroundPresetId = null;
+          }
+        });
       }
     } finally {
       if (mounted) {
@@ -2104,13 +2138,36 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
     try {
       await widget.onResetBackground();
       if (mounted) {
-        setState(() => _backgroundPath = null);
+        setState(() {
+          _backgroundPath = null;
+          _backgroundPresetId = null;
+        });
       }
     } finally {
       if (mounted) {
         setState(() => _isPickingBackground = false);
       }
     }
+  }
+
+  String get _backgroundSummary {
+    if (_backgroundPath != null) {
+      return '已使用自定义照片背景';
+    }
+    final preset = countdownBackgroundPresetById(_backgroundPresetId);
+    if (preset != null) {
+      return '当前为「${preset.label}」· ${preset.sourceLabel}';
+    }
+    return '当前为默认照片背景，也可以上传自己的照片';
+  }
+
+  Future<void> _selectBackgroundPreset(String? presetId) async {
+    final preset = countdownBackgroundPresetById(presetId);
+    setState(() {
+      _backgroundPath = null;
+      _backgroundPresetId = preset?.id;
+    });
+    await widget.onSelectBackgroundPreset(preset?.id);
   }
 
   @override
@@ -2479,17 +2536,105 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
                   ),
                 ),
               ],
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Icon(
+                    Icons.wallpaper_rounded,
+                    size: 20,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '背景图库',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '内置 ${countdownBackgroundPresets.length} 张来自高星 GitHub 开源仓库的壁纸'
+                '（MIT / CC0），点一下立即切换；也可以继续上传自己的照片。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
               const SizedBox(height: 10),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns = constraints.maxWidth >= 520
+                      ? 4
+                      : constraints.maxWidth >= 360
+                      ? 3
+                      : 2;
+                  final tileWidth =
+                      (constraints.maxWidth - (columns - 1) * 10) / columns;
+                  return Wrap(
+                    key: const ValueKey('background-preset-gallery'),
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      SizedBox(
+                        width: tileWidth,
+                        child: _BackgroundPresetCard(
+                          key: const ValueKey('background-preset-default'),
+                          label: '默认照片',
+                          image: memorySafeImageProvider(
+                            const AssetImage(
+                              'assets/images/default_background.png',
+                            ),
+                            maxWidth: 256,
+                            maxHeight: 160,
+                          ),
+                          sourceLabel: '内置',
+                          selected:
+                              _backgroundPath == null &&
+                              _backgroundPresetId == null,
+                          onTap: _isPickingBackground
+                              ? null
+                              : () => unawaited(_selectBackgroundPreset(null)),
+                        ),
+                      ),
+                      for (final preset in countdownBackgroundPresets)
+                        SizedBox(
+                          width: tileWidth,
+                          child: _BackgroundPresetCard(
+                            key: ValueKey('background-preset-${preset.id}'),
+                            label: preset.label,
+                            image: memorySafeImageProvider(
+                              AssetImage(preset.assetPath),
+                              maxWidth: 256,
+                              maxHeight: 160,
+                            ),
+                            sourceLabel: preset.sourceLabel,
+                            selected:
+                                _backgroundPath == null &&
+                                _backgroundPresetId == preset.id,
+                            onTap: _isPickingBackground
+                                ? null
+                                : () => unawaited(
+                                    _selectBackgroundPreset(preset.id),
+                                  ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
               LiquidGlassCapsule(
                 radius: 26,
                 child: ListTile(
-                  leading: _backgroundPath == null
-                      ? const _BackgroundThumbnail()
-                      : _BackgroundThumbnail(path: _backgroundPath),
-                  title: const Text('自定义背景'),
-                  subtitle: Text(
-                    _backgroundPath == null ? '当前为默认照片背景' : '已使用自定义照片背景',
+                  leading: _BackgroundThumbnail(
+                    path: _backgroundPath,
+                    preset: _backgroundPath == null
+                        ? countdownBackgroundPresetById(_backgroundPresetId)
+                        : null,
                   ),
+                  title: const Text('自定义背景'),
+                  subtitle: Text(_backgroundSummary),
                 ),
               ),
               const SizedBox(height: 8),
@@ -2826,45 +2971,200 @@ class _JellyTransparencySliderState extends State<_JellyTransparencySlider> {
   }
 }
 
-class _BackgroundThumbnail extends StatelessWidget {
-  const _BackgroundThumbnail({this.path});
+class _BackgroundPresetCard extends StatelessWidget {
+  const _BackgroundPresetCard({
+    required this.label,
+    required this.image,
+    required this.sourceLabel,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
 
-  final String? path;
+  final String label;
+  final ImageProvider<Object> image;
+  final String sourceLabel;
+  final bool selected;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      enabled: onTap != null,
+      label: '背景：$label，来源 $sourceLabel',
+      child: JellyButton(
+        pressedScale: 0.94,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  height: 84,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: selected
+                          ? colors.primary
+                          : Colors.white.withValues(alpha: 0.45),
+                      width: selected ? 2 : 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: selected ? 0.26 : 0.14,
+                        ),
+                        blurRadius: selected ? 16 : 10,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image(
+                        image: image,
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.medium,
+                        gaplessPlayback: true,
+                        excludeFromSemantics: true,
+                        errorBuilder: (_, _, _) => DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                colors.primaryContainer,
+                                colors.tertiaryContainer,
+                              ],
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.image_outlined,
+                            color: colors.onPrimaryContainer,
+                          ),
+                        ),
+                      ),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.transparent, Color(0x33000000)],
+                          ),
+                        ),
+                      ),
+                      if (selected)
+                        Positioned(
+                          top: 6,
+                          right: 6,
+                          child: Container(
+                            width: 24,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              color: colors.primary,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.8),
+                                width: 1.2,
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.check_rounded,
+                              size: 15,
+                              color: colors.onPrimary,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.onSurface,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    height: 1.15,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  sourceLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.onSurfaceVariant,
+                    fontSize: 10.5,
+                    height: 1.15,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
+  }
+}
+
+class _BackgroundThumbnail extends StatelessWidget {
+  const _BackgroundThumbnail({this.path, this.preset});
+
+  final String? path;
+  final CountdownBackgroundPreset? preset;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final ImageProvider<Object> preview;
+    if (path != null) {
+      preview = memorySafeImageProvider(
+        platformFileImage(path!),
+        maxWidth: 128,
+        maxHeight: 128,
+      );
+    } else if (preset != null) {
+      preview = memorySafeImageProvider(
+        AssetImage(preset!.assetPath),
+        maxWidth: 128,
+        maxHeight: 128,
+      );
+    } else {
+      preview = memorySafeImageProvider(
+        const AssetImage('assets/images/default_background.png'),
+        maxWidth: 128,
+        maxHeight: 128,
+      );
+    }
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: SizedBox(
         width: 48,
         height: 48,
-        child: path == null
-            ? Image(
-                image: memorySafeImageProvider(
-                  const AssetImage('assets/images/default_background.png'),
-                  maxWidth: 128,
-                  maxHeight: 128,
-                ),
-                fit: BoxFit.cover,
-              )
-            : Image(
-                image: memorySafeImageProvider(
-                  platformFileImage(path!),
-                  maxWidth: 128,
-                  maxHeight: 128,
-                ),
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => DecoratedBox(
-                  decoration: ShapeDecoration(
-                    color: Theme.of(context).colorScheme.secondaryContainer,
-                    shape: shape,
-                  ),
-                  child: const Icon(Icons.image_not_supported_outlined),
-                ),
-              ),
+        child: Image(
+          image: preview,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => DecoratedBox(
+            decoration: BoxDecoration(color: colors.secondaryContainer),
+            child: Icon(
+              Icons.image_not_supported_outlined,
+              color: colors.onSecondaryContainer,
+            ),
+          ),
+        ),
       ),
     );
   }

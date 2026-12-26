@@ -271,6 +271,7 @@ class LiquidGlassBackdrop extends StatelessWidget {
     required this.lensIntensity,
     required this.child,
     this.backgroundPath,
+    this.backgroundAssetPath,
     this.lensShaderSupportedOverride,
     this.nativeDwmBackdropEnabled = false,
     super.key,
@@ -280,7 +281,13 @@ class LiquidGlassBackdrop extends StatelessWidget {
   final bool lensShaderEnabled;
   final double lensIntensity;
   final Widget child;
+
+  /// A user-selected photo stored on disk. Takes priority over presets.
   final String? backgroundPath;
+
+  /// A bundled wallpaper from [countdownBackgroundPresets].
+  final String? backgroundAssetPath;
+
   final bool? lensShaderSupportedOverride;
   final bool nativeDwmBackdropEnabled;
 
@@ -288,7 +295,10 @@ class LiquidGlassBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final value = transparency.clamp(0.0, 1.0).toDouble();
-    final backgroundImage = _liquidGlassBackgroundProvider(backgroundPath);
+    final backgroundImage = _liquidGlassBackgroundProvider(
+      backgroundPath,
+      backgroundAssetPath,
+    );
     // Sample the actual photograph at full opacity. DWM is window chrome;
     // fading the photo here washed out the shared optical input texture.
     // The user's transparency still controls the local glass body and blur.
@@ -1381,15 +1391,25 @@ class _LiquidGlassGradient extends StatelessWidget {
   }
 }
 
-ImageProvider<Object> _liquidGlassBackgroundProvider(String? backgroundPath) {
-  if (backgroundPath == null) {
-    return _defaultLiquidGlassBackground;
+ImageProvider<Object> _liquidGlassBackgroundProvider(
+  String? backgroundPath,
+  String? backgroundAssetPath,
+) {
+  if (backgroundPath != null) {
+    return memorySafeImageProvider(
+      platformFileImage(backgroundPath),
+      maxWidth: memorySafeBackgroundWidth,
+      maxHeight: memorySafeBackgroundHeight,
+    );
   }
-  return memorySafeImageProvider(
-    platformFileImage(backgroundPath),
-    maxWidth: memorySafeBackgroundWidth,
-    maxHeight: memorySafeBackgroundHeight,
-  );
+  if (backgroundAssetPath != null) {
+    return memorySafeImageProvider(
+      AssetImage(backgroundAssetPath),
+      maxWidth: memorySafeBackgroundWidth,
+      maxHeight: memorySafeBackgroundHeight,
+    );
+  }
+  return _defaultLiquidGlassBackground;
 }
 
 class _LiquidGlassPhotoBackground extends StatelessWidget {
