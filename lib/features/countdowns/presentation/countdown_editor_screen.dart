@@ -10,6 +10,7 @@ import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:countdown_days/features/countdowns/presentation/bundled_sound_catalog.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_audio_player.dart';
+import 'package:countdown_days/features/countdowns/presentation/countdown_templates.dart';
 import 'package:countdown_days/features/countdowns/presentation/music_waveform.dart';
 import 'package:countdown_days/platform/platform_io.dart';
 import 'package:file_selector/file_selector.dart';
@@ -144,6 +145,7 @@ class CountdownEditorResult {
     required this.colorValue,
     this.note = '',
     this.startAt,
+    this.milestones = const <CountdownMilestone>[],
     required this.removeCover,
     required this.removeSound,
     this.coverBytes,
@@ -161,6 +163,7 @@ class CountdownEditorResult {
   final int colorValue;
   final String note;
   final DateTime? startAt;
+  final List<CountdownMilestone> milestones;
   final Uint8List? coverBytes;
   final String? coverExtension;
   final bool removeCover;
@@ -228,6 +231,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
   late bool _allDay;
   late RepeatRule _repeatRule;
   late int _colorValue;
+  final List<CountdownMilestone> _milestones = <CountdownMilestone>[];
   String? _previewFilePath;
   Uint8List? _selectedCoverBytes;
   String? _selectedCoverExtension;
@@ -272,6 +276,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
     _allDay = event?.allDay ?? false;
     _repeatRule = event?.repeatRule ?? RepeatRule.none;
     _colorValue = event?.colorValue ?? _colors.first;
+    _milestones.addAll(event?.milestones ?? const <CountdownMilestone>[]);
     _isPreviewingSound = widget.audioSession.isPlayingFor(_previewSourceId);
     widget.audioSession.addListener(_onAudioSessionChanged);
   }
@@ -371,6 +376,60 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
             children: [
+              if (!_isEditing) ...[
+                _SectionLabel(label: '快速模板'),
+                const SizedBox(height: 4),
+                Text(
+                  '点一下就能填入常用设置，保存前仍可自由修改。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: countdownTemplates
+                      .map(
+                        (template) => JellyButton(
+                          child: LiquidGlassCapsule(
+                            radius: 20,
+                            elevation: 0.12,
+                            child: InkWell(
+                              key: ValueKey('template-${template.id}'),
+                              borderRadius: BorderRadius.circular(20),
+                              onTap: () => _applyTemplate(template),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      template.emoji,
+                                      style: const TextStyle(fontSize: 15),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      template.label,
+                                      style: theme.textTheme.labelLarge
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                      .toList(growable: false),
+                ),
+                const SizedBox(height: 16),
+              ],
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -529,6 +588,15 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
                     }
                   },
                 ),
+              ),
+              const SizedBox(height: 20),
+              _SectionLabel(label: '里程碑（可选）'),
+              const SizedBox(height: 8),
+              _MilestonesEditor(
+                milestones: _sortedMilestones,
+                enabled: _repeatRule == RepeatRule.none,
+                onAdd: _addMilestone,
+                onRemove: _removeMilestone,
               ),
               const SizedBox(height: 20),
               _SectionLabel(label: '自定义封面'),
@@ -1038,6 +1106,83 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  List<CountdownMilestone> get _sortedMilestones {
+    final sorted = List<CountdownMilestone>.of(_milestones);
+    sorted.sort((left, right) {
+      final leftDay = DateUtils.dateOnly(left.targetAt);
+      final rightDay = DateUtils.dateOnly(right.targetAt);
+      final byDate = leftDay.compareTo(rightDay);
+      return byDate != 0 ? byDate : left.label.compareTo(right.label);
+    });
+    return sorted;
+  }
+
+  void _applyTemplate(CountdownTemplate template) {
+    final now = widget.initialDate;
+    final target = template.resolveTarget(now);
+    setState(() {
+      _titleController.text = template.title;
+      _emojiController.text = template.emoji;
+      _noteController.text = template.note;
+      _date = DateUtils.dateOnly(target);
+      _time = TimeOfDay(hour: target.hour, minute: target.minute);
+      _second = 0;
+      _allDay = template.allDay;
+      _repeatRule = template.repeatRule;
+      _colorValue = template.colorValue;
+      _startAt = template.resolveStartAt(now);
+      _milestones
+        ..clear()
+        ..addAll(template.resolveMilestones(now));
+    });
+  }
+
+  Future<void> _addMilestone() async {
+    final today = DateUtils.dateOnly(widget.initialDate);
+    final targetDay = DateUtils.dateOnly(_date);
+    final firstDate = targetDay.isBefore(today) ? targetDay : today;
+    var initialDate = DateTime(
+      targetDay.year,
+      targetDay.month,
+      targetDay.day - 7,
+    );
+    if (initialDate.isBefore(firstDate)) {
+      initialDate = firstDate;
+    }
+    if (initialDate.isAfter(targetDay)) {
+      initialDate = targetDay;
+    }
+    final draft = await showDialog<_MilestoneDraft>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.18),
+      builder: (context) => _AddMilestoneDialog(
+        initialDate: initialDate,
+        firstDate: firstDate,
+        lastDate: targetDay,
+      ),
+    );
+    if (draft == null || !mounted) {
+      return;
+    }
+    setState(() {
+      _milestones.add(
+        CountdownMilestone(
+          label: draft.label,
+          targetAt: DateUtils.dateOnly(draft.targetAt),
+        ),
+      );
+    });
+  }
+
+  void _removeMilestone(int sortedIndex) {
+    final sorted = _sortedMilestones;
+    if (sortedIndex < 0 || sortedIndex >= sorted.length) {
+      return;
+    }
+    final milestone = sorted[sortedIndex];
+    setState(() => _milestones.remove(milestone));
+  }
+
   void _save() {
     if (!_formKey.currentState!.validate()) {
       return;
@@ -1052,6 +1197,9 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
             _time.minute,
             _second,
           );
+    final cleanMilestones = _repeatRule == RepeatRule.none
+        ? List<CountdownMilestone>.unmodifiable(_sortedMilestones)
+        : const <CountdownMilestone>[];
     Navigator.of(context).pop(
       CountdownEditorResult(
         title: _titleController.text.trim(),
@@ -1066,6 +1214,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
         startAt: _startAt == null
             ? null
             : DateTime(_startAt!.year, _startAt!.month, _startAt!.day),
+        milestones: cleanMilestones,
         coverBytes: _selectedCoverBytes,
         coverExtension: _selectedCoverExtension,
         removeCover: _removeExistingCover,
@@ -2049,6 +2198,242 @@ String _formatDate(DateTime date) {
   final month = date.month.toString().padLeft(2, '0');
   final day = date.day.toString().padLeft(2, '0');
   return '${date.year}-$month-$day';
+}
+
+class _MilestonesEditor extends StatelessWidget {
+  const _MilestonesEditor({
+    required this.milestones,
+    required this.enabled,
+    required this.onAdd,
+    required this.onRemove,
+  });
+
+  final List<CountdownMilestone> milestones;
+  final bool enabled;
+  final VoidCallback onAdd;
+  final ValueChanged<int> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (!enabled) {
+      return _GlassAction(
+        child: ListTile(
+          key: const ValueKey('milestones-disabled'),
+          leading: const Icon(Icons.flag_outlined),
+          title: const Text('重复倒数日暂不使用里程碑'),
+          subtitle: const Text('切换为“不重复”后，就可以把大目标拆成带日期的小节点。'),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (milestones.isEmpty)
+          _GlassAction(
+            child: Padding(
+              key: const ValueKey('milestones-empty-hint'),
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.flag_outlined,
+                    size: 20,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '把大目标拆成几个有日期的小节点，首页会优先显示下一个里程碑。',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        for (var index = 0; index < milestones.length; index++) ...[
+          if (index > 0 || milestones.isNotEmpty) const SizedBox(height: 8),
+          _GlassAction(
+            child: ListTile(
+              key: ValueKey('milestone-row-$index'),
+              dense: true,
+              leading: Icon(
+                Icons.flag_rounded,
+                color: theme.colorScheme.primary,
+              ),
+              title: Text(
+                milestones[index].label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(_formatDate(milestones[index].targetAt)),
+              trailing: IconButton(
+                key: ValueKey('remove-milestone-$index'),
+                tooltip: '删除里程碑',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => onRemove(index),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        JellyButton(
+          child: LiquidGlassCapsule(
+            radius: 22,
+            child: TextButton.icon(
+              key: const ValueKey('add-milestone'),
+              onPressed: onAdd,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('添加里程碑'),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MilestoneDraft {
+  const _MilestoneDraft({required this.label, required this.targetAt});
+
+  final String label;
+  final DateTime targetAt;
+}
+
+class _AddMilestoneDialog extends StatefulWidget {
+  const _AddMilestoneDialog({
+    required this.initialDate,
+    required this.firstDate,
+    required this.lastDate,
+  });
+
+  final DateTime initialDate;
+  final DateTime firstDate;
+  final DateTime lastDate;
+
+  @override
+  State<_AddMilestoneDialog> createState() => _AddMilestoneDialogState();
+}
+
+class _AddMilestoneDialogState extends State<_AddMilestoneDialog> {
+  late final TextEditingController _labelController;
+  late DateTime _selectedDate;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _labelController = TextEditingController();
+    _selectedDate = widget.initialDate;
+  }
+
+  @override
+  void dispose() {
+    _labelController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: widget.firstDate,
+      lastDate: widget.lastDate,
+    );
+    if (picked != null && mounted) {
+      setState(() => _selectedDate = DateUtils.dateOnly(picked));
+    }
+  }
+
+  void _submit() {
+    final label = _labelController.text.trim();
+    if (label.isEmpty) {
+      setState(() => _errorText = '请输入里程碑名称');
+      return;
+    }
+    Navigator.of(context)
+        .pop(_MilestoneDraft(label: label, targetAt: _selectedDate));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      child: LiquidGlassSurface(
+        borderRadius: BorderRadius.circular(28),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '添加里程碑',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '给这个阶段设一个名字和截止日期，首页会显示距离它还有多久。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                key: const ValueKey('milestone-label'),
+                controller: _labelController,
+                autofocus: true,
+                maxLength: 24,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submit(),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.flag_outlined),
+                  labelText: '阶段目标',
+                  hintText: '例如：完成一轮复习',
+                  errorText: _errorText,
+                ),
+              ),
+              const SizedBox(height: 6),
+              _GlassAction(
+                child: ListTile(
+                  key: const ValueKey('milestone-date'),
+                  leading: const Icon(Icons.event_outlined),
+                  title: const Text('目标日期'),
+                  trailing: Text(_formatDate(_selectedDate)),
+                  onTap: _pickDate,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    key: const ValueKey('milestone-cancel'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('取消'),
+                  ),
+                  const SizedBox(width: 6),
+                  FilledButton(
+                    key: const ValueKey('milestone-save'),
+                    onPressed: _submit,
+                    child: const Text('添加'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _SectionLabel extends StatelessWidget {

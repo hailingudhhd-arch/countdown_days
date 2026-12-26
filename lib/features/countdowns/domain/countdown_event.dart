@@ -4,6 +4,93 @@ const Object _startAtNotProvided = Object();
 const Object _coverImagePathNotProvided = Object();
 const Object _soundPathNotProvided = Object();
 const Object _soundNameNotProvided = Object();
+const Object _milestonesNotProvided = Object();
+
+/// A dated checkpoint on the way to a one-off countdown's target.
+///
+/// Milestones are intentionally small plain values so they serialize cleanly
+/// and stay immutable alongside their parent [CountdownEvent].
+class CountdownMilestone {
+  const CountdownMilestone({required this.label, required this.targetAt});
+
+  factory CountdownMilestone.fromJson(Map<String, dynamic> json) {
+    final rawLabel = json['label'];
+    if (rawLabel is! String) {
+      throw const FormatException('milestone label must be a string');
+    }
+    final label = rawLabel.trim();
+    if (label.isEmpty) {
+      throw const FormatException('milestone label must not be empty');
+    }
+    final rawTarget = json['targetAt'];
+    final parsedTarget = rawTarget is String
+        ? DateTime.tryParse(rawTarget)
+        : null;
+    if (parsedTarget == null) {
+      throw const FormatException(
+        'milestone targetAt must be an ISO-8601 date-time',
+      );
+    }
+    return CountdownMilestone(label: label, targetAt: parsedTarget);
+  }
+
+  final String label;
+  final DateTime targetAt;
+
+  Map<String, Object> toJson() {
+    return <String, Object>{
+      'label': label,
+      'targetAt': targetAt.toIso8601String(),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is CountdownMilestone &&
+            label == other.label &&
+            targetAt == other.targetAt;
+  }
+
+  @override
+  int get hashCode => Object.hash(label, targetAt);
+}
+
+bool _sameMilestones(
+  List<CountdownMilestone> left,
+  List<CountdownMilestone> right,
+) {
+  if (identical(left, right)) {
+    return true;
+  }
+  if (left.length != right.length) {
+    return false;
+  }
+  for (var index = 0; index < left.length; index++) {
+    if (left[index] != right[index]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+List<CountdownMilestone> _readMilestones(Map<String, dynamic> json) {
+  final raw = json['milestones'];
+  if (raw == null) {
+    return const <CountdownMilestone>[];
+  }
+  if (raw is! List) {
+    throw const FormatException('milestones must be a list');
+  }
+  return raw
+      .map<CountdownMilestone>((item) {
+        if (item is! Map) {
+          throw const FormatException('milestone must be an object');
+        }
+        return CountdownMilestone.fromJson(Map<String, dynamic>.from(item));
+      })
+      .toList(growable: false);
+}
 
 /// A user-facing snapshot of an event relative to a point in time.
 class CountdownStatus {
@@ -61,6 +148,7 @@ class CountdownEvent {
     this.coverImagePath,
     this.soundPath,
     this.soundName,
+    this.milestones = const <CountdownMilestone>[],
   });
 
   factory CountdownEvent.fromJson(Map<String, dynamic> json) {
@@ -87,6 +175,7 @@ class CountdownEvent {
       coverImagePath: _readNullableString(json, 'coverImagePath'),
       soundPath: _readNullableString(json, 'soundPath'),
       soundName: _readNullableString(json, 'soundName'),
+      milestones: _readMilestones(json),
     );
   }
 
@@ -110,6 +199,12 @@ class CountdownEvent {
   final String? soundName;
   final DateTime createdAt;
 
+  /// Optional dated checkpoints reserved for one-off countdowns.
+  ///
+  /// Repeating events keep the field readable in older JSON, but milestone
+  /// helpers ignore it because a rolling occurrence has no fixed finish line.
+  final List<CountdownMilestone> milestones;
+
   CountdownEvent copyWith({
     String? id,
     String? title,
@@ -125,6 +220,7 @@ class CountdownEvent {
     Object? coverImagePath = _coverImagePathNotProvided,
     Object? soundPath = _soundPathNotProvided,
     Object? soundName = _soundNameNotProvided,
+    Object? milestones = _milestonesNotProvided,
   }) {
     return CountdownEvent(
       id: id ?? this.id,
@@ -149,7 +245,58 @@ class CountdownEvent {
       soundName: identical(soundName, _soundNameNotProvided)
           ? this.soundName
           : soundName as String?,
+      milestones: identical(milestones, _milestonesNotProvided)
+          ? this.milestones
+          : milestones as List<CountdownMilestone>,
     );
+  }
+
+  /// Milestones ordered by date, then label, without mutating [milestones].
+  List<CountdownMilestone> get sortedMilestones {
+    final sorted = List<CountdownMilestone>.of(milestones);
+    sorted.sort((left, right) {
+      final byDate = _calendarDate(left.targetAt)
+          .compareTo(_calendarDate(right.targetAt));
+      return byDate != 0 ? byDate : left.label.compareTo(right.label);
+    });
+    return List<CountdownMilestone>.unmodifiable(sorted);
+  }
+
+  /// The earliest milestone that is today or still ahead, or `null` when the
+  /// event repeats, has no milestones, or has completed all of them.
+  CountdownMilestone? nextMilestoneAt(DateTime now) {
+    if (repeatRule != RepeatRule.none) {
+      return null;
+    }
+    final today = _calendarDate(now);
+    for (final milestone in sortedMilestones) {
+      if (!_calendarDate(milestone.targetAt).isBefore(today)) {
+        return milestone;
+      }
+    }
+    return null;
+  }
+
+  /// Number of dated milestones whose calendar day is before [now].
+  int completedMilestoneCountAt(DateTime now) {
+    if (repeatRule != RepeatRule.none || milestones.isEmpty) {
+      return 0;
+    }
+    final today = _calendarDate(now);
+    var completed = 0;
+    for (final milestone in milestones) {
+      if (_calendarDate(milestone.targetAt).isBefore(today)) {
+        completed += 1;
+      }
+    }
+    return completed;
+  }
+
+  /// Whole calendar days from [now] to [milestone], negative once overdue.
+  static int daysUntilMilestone(CountdownMilestone milestone, DateTime now) {
+    return _calendarDate(milestone.targetAt)
+        .difference(_calendarDate(now))
+        .inDays;
   }
 
   Map<String, Object> toJson() {
@@ -168,6 +315,10 @@ class CountdownEvent {
       'coverImagePath': ?coverImagePath,
       'soundPath': ?soundPath,
       'soundName': ?soundName,
+      if (milestones.isNotEmpty)
+        'milestones': milestones
+            .map((milestone) => milestone.toJson())
+            .toList(growable: false),
     };
   }
 
@@ -514,7 +665,8 @@ class CountdownEvent {
             coverImagePath == other.coverImagePath &&
             soundPath == other.soundPath &&
             soundName == other.soundName &&
-            createdAt == other.createdAt;
+            createdAt == other.createdAt &&
+            _sameMilestones(milestones, other.milestones);
   }
 
   @override
@@ -533,5 +685,6 @@ class CountdownEvent {
     soundPath,
     soundName,
     createdAt,
+    Object.hashAll(milestones),
   );
 }

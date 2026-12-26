@@ -27,6 +27,8 @@ class CountdownOverviewSheet extends StatelessWidget {
     var pinned = 0;
     CountdownEvent? nextEvent;
     CountdownStatus? nextStatus;
+    CountdownEvent? nextMilestoneEvent;
+    CountdownMilestone? nextMilestone;
     final monthCounts = List<int>.filled(12, 0);
     final monthStart = DateTime(now.year, now.month);
 
@@ -53,6 +55,13 @@ class CountdownOverviewSheet extends StatelessWidget {
       }
       if (event.isPinned) {
         pinned += 1;
+      }
+      final milestone = event.nextMilestoneAt(now);
+      if (milestone != null &&
+          (nextMilestone == null ||
+              milestone.targetAt.isBefore(nextMilestone.targetAt))) {
+        nextMilestoneEvent = event;
+        nextMilestone = milestone;
       }
     }
     final monthsWithUpcoming = monthCounts.fold<int>(
@@ -137,6 +146,18 @@ class CountdownOverviewSheet extends StatelessWidget {
                 event: nextEvent,
                 status: nextStatus,
               ),
+              if (nextMilestoneEvent != null && nextMilestone != null) ...[
+                const SizedBox(height: 12),
+                _NextMilestoneSpotlight(
+                  key: const ValueKey('countdown-overview-next-milestone'),
+                  event: nextMilestoneEvent,
+                  milestone: nextMilestone,
+                  daysRemaining: CountdownEvent.daysUntilMilestone(
+                    nextMilestone,
+                    now,
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               _StatsGrid(
                 key: const ValueKey('countdown-overview-stats'),
@@ -154,6 +175,107 @@ class CountdownOverviewSheet extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NextMilestoneSpotlight extends StatelessWidget {
+  const _NextMilestoneSpotlight({
+    required this.event,
+    required this.milestone,
+    required this.daysRemaining,
+    super.key,
+  });
+
+  final CountdownEvent event;
+  final CountdownMilestone milestone;
+  final int daysRemaining;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final eventTitle = event.title.trim().isEmpty
+        ? '未命名倒数日'
+        : event.title.trim();
+    final isToday = daysRemaining <= 0;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        color: colors.surface.withValues(alpha: 0.34),
+        border: Border.all(color: colors.primary.withValues(alpha: 0.18)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Row(
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: colors.primary.withValues(alpha: 0.14),
+              ),
+              child: SizedBox.square(
+                dimension: 36,
+                child: Icon(
+                  Icons.flag_rounded,
+                  size: 18,
+                  color: colors.primary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '最近里程碑 · ${event.emoji} $eventTitle',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    milestone.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: colors.onSurface,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  isToday ? '就是今天' : '还有 $daysRemaining 天',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${milestone.targetAt.month}月${milestone.targetAt.day}日',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

@@ -115,6 +115,7 @@ class CountdownController extends ChangeNotifier {
     String? soundName,
     String note = '',
     DateTime? startAt,
+    List<CountdownMilestone> milestones = const <CountdownMilestone>[],
   }) {
     final createdAt = now;
     String? newCoverPath;
@@ -153,6 +154,7 @@ class CountdownController extends ChangeNotifier {
             colorValue: colorValue,
             note: note.trim(),
             startAt: startAt,
+            milestones: List<CountdownMilestone>.unmodifiable(milestones),
             createdAt: createdAt,
             coverImagePath: newCoverPath,
             soundPath: newSoundPath,

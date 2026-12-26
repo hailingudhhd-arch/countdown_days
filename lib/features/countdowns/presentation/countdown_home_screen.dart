@@ -897,6 +897,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
             event.emoji,
             _formatTarget(status.target, event.allDay),
             repeatLabel,
+            ...event.milestones.map((milestone) => milestone.label),
           ].join('\n').toLowerCase();
           return tokens.every(haystack.contains);
         })
@@ -1087,6 +1088,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         onDelete: () => _confirmDelete(event),
         onEdit: () => _edit(event),
         onDuplicate: () => _duplicate(event),
+        onCopySummary: () => _copySummary(event),
         onTogglePinned: () => _togglePinned(event),
         onPlaySound: event.soundPath == null ? null : () => _playSound(event),
         isSoundPlaying: widget.audioSession.isPlayingFor(event.id),
@@ -1371,6 +1373,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         colorValue: result.colorValue,
         note: result.note,
         startAt: result.startAt,
+        milestones: result.milestones,
         coverBytes: result.coverBytes,
         coverExtension: result.coverExtension,
         soundBytes: result.soundBytes,
@@ -1407,6 +1410,27 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     _queuedCompletionRewardIds.retainAll(currentPastIds);
   }
 
+  Future<void> _copySummary(CountdownEvent event) async {
+    final status = event.statusAt(widget.controller.now);
+    final title = event.title.trim().isEmpty ? '未命名倒数日' : event.title.trim();
+    final String body;
+    if (status.prefix == '就是今天' || status.prefix == '就是现在') {
+      body = status.prefix;
+    } else if (event.allDay) {
+      body = '${status.prefix} ${status.value} ${status.unit}';
+    } else {
+      body = '${status.prefix} ${_formatClockStatus(status)}';
+    }
+    final summary = '$title：$body';
+    await Clipboard.setData(ClipboardData(text: summary));
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('已复制摘要：$summary')));
+  }
+
   Future<void> _edit(CountdownEvent event) async {
     final result = await Navigator.of(context).push<CountdownEditorResult>(
       MaterialPageRoute<CountdownEditorResult>(
@@ -1436,6 +1460,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
           colorValue: result.colorValue,
           note: result.note,
           startAt: result.startAt,
+          milestones: result.milestones,
         ),
         coverBytes: result.coverBytes,
         coverExtension: result.coverExtension,
@@ -2164,6 +2189,7 @@ class CountdownCard extends StatelessWidget {
     this.compact = false,
     required this.onEdit,
     this.onDuplicate,
+    this.onCopySummary,
     required this.onDelete,
     required this.onTogglePinned,
     required this.onPlaySound,
@@ -2182,6 +2208,7 @@ class CountdownCard extends StatelessWidget {
   final bool compact;
   final VoidCallback onEdit;
   final VoidCallback? onDuplicate;
+  final VoidCallback? onCopySummary;
   final VoidCallback onDelete;
   final VoidCallback onTogglePinned;
   final VoidCallback? onPlaySound;
@@ -2447,6 +2474,19 @@ class CountdownCard extends StatelessWidget {
                       },
                     ),
                   ],
+                  if (event.repeatRule == RepeatRule.none &&
+                      event.milestones.isNotEmpty) ...[
+                    SizedBox(height: compact ? 8 : 10),
+                    _CountdownMilestoneStrip(
+                      key: ValueKey('countdown-milestones-${event.id}'),
+                      event: event,
+                      nowListenable: nowListenable,
+                      foreground: foreground,
+                      mutedForeground: mutedForeground,
+                      accent: accent,
+                      overCover: hasCover && !solidCoverGlass,
+                    ),
+                  ],
                   if (event.note.trim().isNotEmpty) ...[
                     SizedBox(height: compact ? 8 : 10),
                     _CountdownNote(
@@ -2582,6 +2622,8 @@ class CountdownCard extends StatelessWidget {
                     onEdit();
                   case _EventAction.duplicate:
                     onDuplicate?.call();
+                  case _EventAction.copySummary:
+                    onCopySummary?.call();
                   case _EventAction.pin:
                     onTogglePinned();
                   case _EventAction.delete:
@@ -2599,6 +2641,12 @@ class CountdownCard extends StatelessWidget {
                     value: _EventAction.duplicate,
                     icon: Icons.copy_all_rounded,
                     label: '复制一份',
+                  ),
+                if (onCopySummary != null)
+                  _glassMenuItem(
+                    value: _EventAction.copySummary,
+                    icon: Icons.content_copy_rounded,
+                    label: '复制摘要',
                   ),
                 _glassMenuItem(
                   value: _EventAction.pin,
@@ -2643,6 +2691,120 @@ class CountdownCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _CountdownMilestoneStrip extends StatelessWidget {
+  const _CountdownMilestoneStrip({
+    required this.event,
+    required this.nowListenable,
+    required this.foreground,
+    required this.mutedForeground,
+    required this.accent,
+    required this.overCover,
+    super.key,
+  });
+
+  final CountdownEvent event;
+  final ValueListenable<DateTime> nowListenable;
+  final Color foreground;
+  final Color mutedForeground;
+  final Color accent;
+  final bool overCover;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ValueListenableBuilder<DateTime>(
+      valueListenable: nowListenable,
+      builder: (context, tickNow, _) {
+        final total = event.milestones.length;
+        final next = event.nextMilestoneAt(tickNow);
+        final completed = event
+            .completedMilestoneCountAt(tickNow)
+            .clamp(0, total);
+        final String trailing;
+        if (next == null) {
+          trailing = '已达成';
+        } else {
+          final remaining = CountdownEvent.daysUntilMilestone(next, tickNow);
+          trailing = remaining <= 0 ? '今天' : '还有 $remaining 天';
+        }
+        return Semantics(
+          label: next == null
+              ? '里程碑已全部达成，已完成 $completed/$total'
+              : '下一里程碑 ${next.label}，已完成 $completed/$total，$trailing',
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: foreground.withValues(alpha: overCover ? 0.15 : 0.065),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: accent.withValues(alpha: overCover ? 0.28 : 0.16),
+                width: 0.8,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    next == null
+                        ? Icons.flag_circle_rounded
+                        : Icons.flag_rounded,
+                    size: 16,
+                    color: accent,
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          next == null ? '里程碑已全部达成' : '下一里程碑 · ${next.label}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: foreground,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          next == null
+                              ? '已完成 $completed/$total'
+                              : '${next.targetAt.month}月${next.targetAt.day}日 · 已完成 $completed/$total',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: mutedForeground,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w500,
+                            height: 1.15,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    trailing,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: accent,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      height: 1.1,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -4525,7 +4687,7 @@ class _BackgroundThumbnail extends StatelessWidget {
   }
 }
 
-enum _EventAction { edit, duplicate, pin, delete }
+enum _EventAction { edit, duplicate, copySummary, pin, delete }
 
 String _formatClockStatus(CountdownStatus status) {
   final hour = status.hours.toString().padLeft(2, '0');
