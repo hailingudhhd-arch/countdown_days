@@ -142,6 +142,7 @@ class CountdownEditorResult {
     required this.repeatRule,
     required this.emoji,
     required this.colorValue,
+    this.note = '',
     required this.removeCover,
     required this.removeSound,
     this.coverBytes,
@@ -157,6 +158,7 @@ class CountdownEditorResult {
   final RepeatRule repeatRule;
   final String emoji;
   final int colorValue;
+  final String note;
   final Uint8List? coverBytes;
   final String? coverExtension;
   final bool removeCover;
@@ -211,6 +213,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleController;
   late final TextEditingController _emojiController;
+  late final TextEditingController _noteController;
   late DateTime _date;
   late TimeOfDay _time;
   late int _second;
@@ -248,6 +251,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
     final target = event?.targetAt ?? defaultTarget;
     _titleController = TextEditingController(text: event?.title ?? '');
     _emojiController = TextEditingController(text: event?.emoji ?? '📅');
+    _noteController = TextEditingController(text: event?.note ?? '');
     _date = DateUtils.dateOnly(target);
     _time = event == null
         ? const TimeOfDay(hour: 9, minute: 0)
@@ -268,6 +272,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
     widget.audioSession.removeListener(_onAudioSessionChanged);
     _titleController.dispose();
     _emojiController.dispose();
+    _noteController.dispose();
     if (widget.audioSession.isPlayingFor(_previewSourceId)) {
       unawaited(widget.audioSession.stop());
     }
@@ -399,7 +404,24 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+              LiquidGlassCapsule(
+                radius: 22,
+                child: TextFormField(
+                  key: const ValueKey('countdown-note'),
+                  controller: _noteController,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.edit_note_rounded),
+                    labelText: '备注（可选）',
+                    hintText: '记下礼物清单、地点或想说的话',
+                  ),
+                  maxLength: 240,
+                  minLines: 1,
+                  maxLines: 3,
+                  textInputAction: TextInputAction.newline,
+                ),
+              ),
+              const SizedBox(height: 12),
               _SectionLabel(label: '时间'),
               const SizedBox(height: 8),
               _GlassAction(
@@ -968,6 +990,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
             ? '📅'
             : _emojiController.text.trim(),
         colorValue: _colorValue,
+        note: _noteController.text.trim(),
         coverBytes: _selectedCoverBytes,
         coverExtension: _selectedCoverExtension,
         removeCover: _removeExistingCover,

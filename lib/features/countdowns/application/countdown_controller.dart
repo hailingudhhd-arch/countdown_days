@@ -113,6 +113,7 @@ class CountdownController extends ChangeNotifier {
     List<int>? soundBytes,
     String? soundExtension,
     String? soundName,
+    String note = '',
   }) {
     final createdAt = now;
     String? newCoverPath;
@@ -149,6 +150,7 @@ class CountdownController extends ChangeNotifier {
             repeatRule: repeatRule,
             emoji: emoji,
             colorValue: colorValue,
+            note: note.trim(),
             createdAt: createdAt,
             coverImagePath: newCoverPath,
             soundPath: newSoundPath,
@@ -229,6 +231,7 @@ class CountdownController extends ChangeNotifier {
             : events[index].soundName;
         events[index] = event.copyWith(
           title: event.title.trim(),
+          note: event.note.trim(),
           coverImagePath: coverPath,
           soundPath: soundPath,
           soundName: selectedSoundName,
@@ -278,6 +281,38 @@ class CountdownController extends ChangeNotifier {
         throw StateError('Countdown event $id does not exist.');
       }
       events[index] = events[index].copyWith(isPinned: !events[index].isPinned);
+    });
+  }
+
+  /// Creates an independent copy of [id] that shares only text fields.
+  ///
+  /// Managed cover and sound files belong to the original event, so the copy
+  /// starts without media and is never pinned to avoid crowding the top list.
+  /// The 40-character title limit is preserved by shortening the base title.
+  Future<void> duplicate(String id) {
+    final createdAt = now;
+    return _mutate((events) {
+      final index = events.indexWhere((event) => event.id == id);
+      if (index == -1) {
+        throw StateError('Countdown event $id does not exist.');
+      }
+      final source = events[index];
+      const suffix = ' 副本';
+      final maxBaseLength = 40 - suffix.runes.length;
+      final baseTitle = String.fromCharCodes(
+        source.title.runes.take(maxBaseLength),
+      ).trimRight();
+      events.add(
+        source.copyWith(
+          id: _nextId(createdAt),
+          title: '$baseTitle$suffix',
+          isPinned: false,
+          createdAt: createdAt,
+          coverImagePath: null,
+          soundPath: null,
+          soundName: null,
+        ),
+      );
     });
   }
 

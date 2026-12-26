@@ -55,6 +55,7 @@ class CountdownEvent {
     this.emoji = '📅',
     this.colorValue = 0xFF6750A4,
     this.isPinned = false,
+    this.note = '',
     this.coverImagePath,
     this.soundPath,
     this.soundName,
@@ -79,6 +80,7 @@ class CountdownEvent {
       emoji: _readString(json, 'emoji'),
       colorValue: _readInt(json, 'colorValue'),
       isPinned: _readBool(json, 'isPinned'),
+      note: _readNullableString(json, 'note') ?? '',
       coverImagePath: _readNullableString(json, 'coverImagePath'),
       soundPath: _readNullableString(json, 'soundPath'),
       soundName: _readNullableString(json, 'soundName'),
@@ -93,6 +95,9 @@ class CountdownEvent {
   final String emoji;
   final int colorValue;
   final bool isPinned;
+
+  /// Optional free-form note shown on the card and matched by search.
+  final String note;
   final String? coverImagePath;
   final String? soundPath;
   final String? soundName;
@@ -107,6 +112,7 @@ class CountdownEvent {
     String? emoji,
     int? colorValue,
     bool? isPinned,
+    String? note,
     DateTime? createdAt,
     Object? coverImagePath = _coverImagePathNotProvided,
     Object? soundPath = _soundPathNotProvided,
@@ -121,6 +127,7 @@ class CountdownEvent {
       emoji: emoji ?? this.emoji,
       colorValue: colorValue ?? this.colorValue,
       isPinned: isPinned ?? this.isPinned,
+      note: note ?? this.note,
       createdAt: createdAt ?? this.createdAt,
       coverImagePath: identical(coverImagePath, _coverImagePathNotProvided)
           ? this.coverImagePath
@@ -145,6 +152,7 @@ class CountdownEvent {
       'colorValue': colorValue,
       'isPinned': isPinned,
       'createdAt': createdAt.toIso8601String(),
+      if (note.isNotEmpty) 'note': note,
       'coverImagePath': ?coverImagePath,
       'soundPath': ?soundPath,
       'soundName': ?soundName,
@@ -411,6 +419,7 @@ class CountdownEvent {
             emoji == other.emoji &&
             colorValue == other.colorValue &&
             isPinned == other.isPinned &&
+            note == other.note &&
             coverImagePath == other.coverImagePath &&
             soundPath == other.soundPath &&
             soundName == other.soundName &&
@@ -427,6 +436,7 @@ class CountdownEvent {
     emoji,
     colorValue,
     isPinned,
+    note,
     coverImagePath,
     soundPath,
     soundName,

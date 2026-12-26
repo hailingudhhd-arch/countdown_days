@@ -21,6 +21,7 @@ import 'package:countdown_days/features/pet/presentation/pet_desktop_overlay.dar
 import 'package:countdown_days/platform/platform_io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class CountdownHomeScreen extends StatefulWidget {
   const CountdownHomeScreen({
@@ -111,6 +112,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   static const _estimatedCountdownCardExtent = 264.0;
 
   final _listScrollController = ScrollController();
+  final _searchController = TextEditingController();
+  final _searchFocusNode = FocusNode();
   Timer? _refreshTimer;
   late ValueNotifier<DateTime> _nowTicker;
   late DateTime _lastStructuralMinute;
@@ -121,11 +124,15 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   int _eventCount = 0;
   List<CountdownEvent>? _tickEvents;
   bool _glassSettingsOpen = false;
+  String _searchQuery = '';
+  _CountdownFilter _filter = _CountdownFilter.all;
+  ModalRoute<dynamic>? _route;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
     _listScrollController.addListener(_trackHeroLens);
     _nowTicker = ValueNotifier<DateTime>(widget.controller.now);
     _lastStructuralMinute = _minuteOf(_nowTicker.value);
@@ -133,6 +140,12 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     widget.controller.addListener(_scheduleRefresh);
     widget.audioSession.addListener(_onAudioSessionChanged);
     _scheduleRefresh();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
   }
 
   @override
@@ -186,8 +199,11 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     _listScrollController
       ..removeListener(_trackHeroLens)
       ..dispose();
+    _searchController.dispose();
+    _searchFocusNode.dispose();
     widget.controller.removeListener(_scheduleRefresh);
     widget.audioSession.removeListener(_onAudioSessionChanged);
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     WidgetsBinding.instance.removeObserver(this);
     _nowTicker.dispose();
     super.dispose();
@@ -252,9 +268,21 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                         final events = widget.controller.events;
                         _eventCount = events.length;
                         _queueCompletedCountdownRewards(events);
+                        final visibleEvents = _visibleEvents(events);
                         return Expanded(
                           child: Column(
                             children: [
+                              if (events.isNotEmpty)
+                                _CountdownToolbar(
+                                  searchController: _searchController,
+                                  searchFocusNode: _searchFocusNode,
+                                  query: _searchQuery,
+                                  selectedFilter: _filter,
+                                  counts: _filterCounts(events),
+                                  onQueryChanged: _onSearchChanged,
+                                  onClearQuery: _clearSearch,
+                                  onFilterChanged: _selectFilter,
+                                ),
                               if (widget.controller.errorMessage
                                   case final message?)
                                 _ErrorNotice(
@@ -274,6 +302,12 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                                             ? _create
                                             : null,
                                       )
+                                    : visibleEvents.isEmpty
+                                    ? _FilteredEmptyState(
+                                        query: _searchQuery,
+                                        filter: _filter,
+                                        onReset: _resetListFilters,
+                                      )
                                     : ListView.separated(
                                         key: const ValueKey('countdown-list'),
                                         controller: _listScrollController,
@@ -284,7 +318,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                                           124,
                                         ),
                                         itemBuilder: (context, index) {
-                                          final event = events[index];
+                                          final event = visibleEvents[index];
                                           return MouseRegion(
                                             key: ValueKey(
                                               'countdown-hover-${event.id}',
@@ -318,6 +352,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                                               onDelete: () =>
                                                   _confirmDelete(event),
                                               onEdit: () => _edit(event),
+                                              onDuplicate: () =>
+                                                  _duplicate(event),
                                               onTogglePinned: () =>
                                                   _togglePinned(event),
                                               onPlaySound:
@@ -337,7 +373,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                                             ),
                                           );
                                         },
-                                        itemCount: events.length,
+                                        itemCount: visibleEvents.length,
                                         separatorBuilder: (_, _) =>
                                             SizedBox(height: densityGap),
                                       ),
@@ -716,6 +752,185 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     }
   }
 
+  bool _handleHardwareKey(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) {
+      return false;
+    }
+    if (_route != null && !_route!.isCurrent) {
+      return false;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed) {
+      if (event.logicalKey == LogicalKeyboardKey.keyF) {
+        _focusSearch();
+        return true;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.keyN &&
+          widget.controller.canMutate) {
+        unawaited(_create());
+        return true;
+      }
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape &&
+        (_searchFocusNode.hasFocus || _searchQuery.isNotEmpty)) {
+      _handleEscape();
+      return true;
+    }
+    return false;
+  }
+
+  void _focusSearch() {
+    if (!mounted || _eventCount == 0) {
+      return;
+    }
+    _searchFocusNode.requestFocus();
+    final length = _searchController.text.length;
+    _searchController.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: length,
+    );
+  }
+
+  void _handleEscape() {
+    if (_searchQuery.isEmpty && !_searchFocusNode.hasFocus) {
+      return;
+    }
+    _searchFocusNode.unfocus();
+    _clearSearch();
+  }
+
+  void _onSearchChanged(String value) {
+    if (value == _searchQuery) {
+      return;
+    }
+    setState(() {
+      _searchQuery = value;
+      _heroLensIndex = 0;
+    });
+    _scrollListToTop();
+  }
+
+  void _clearSearch() {
+    if (_searchQuery.isEmpty) {
+      return;
+    }
+    _searchController.clear();
+    setState(() {
+      _searchQuery = '';
+      _heroLensIndex = 0;
+    });
+    _scrollListToTop();
+  }
+
+  void _selectFilter(_CountdownFilter filter) {
+    if (_filter == filter) {
+      return;
+    }
+    setState(() {
+      _filter = filter;
+      _heroLensIndex = 0;
+    });
+    _scrollListToTop();
+  }
+
+  void _resetListFilters() {
+    if (_searchQuery.isEmpty && _filter == _CountdownFilter.all) {
+      return;
+    }
+    _searchController.clear();
+    _searchFocusNode.unfocus();
+    setState(() {
+      _searchQuery = '';
+      _filter = _CountdownFilter.all;
+      _heroLensIndex = 0;
+    });
+    _scrollListToTop();
+  }
+
+  void _scrollListToTop() {
+    if (_listScrollController.hasClients) {
+      _listScrollController.jumpTo(0);
+    }
+  }
+
+  List<CountdownEvent> _visibleEvents(List<CountdownEvent> events) {
+    final now = widget.controller.now;
+    final tokens = _searchQuery
+        .trim()
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((token) => token.isNotEmpty)
+        .toList(growable: false);
+    return events
+        .where((event) {
+          final status = event.statusAt(now);
+          final matchesFilter = switch (_filter) {
+            _CountdownFilter.all => true,
+            _CountdownFilter.upcoming => !status.isPast,
+            _CountdownFilter.today => status.isToday,
+            _CountdownFilter.past => status.isPast,
+            _CountdownFilter.pinned => event.isPinned,
+          };
+          if (!matchesFilter) {
+            return false;
+          }
+          if (tokens.isEmpty) {
+            return true;
+          }
+          final repeatLabel = event.repeatRule == RepeatRule.none
+              ? ''
+              : repeatRuleLabel(event.repeatRule);
+          final haystack = <String>[
+            event.title,
+            event.note,
+            event.emoji,
+            _formatTarget(status.target, event.allDay),
+            repeatLabel,
+          ].join('\n').toLowerCase();
+          return tokens.every(haystack.contains);
+        })
+        .toList(growable: false);
+  }
+
+  Map<_CountdownFilter, int> _filterCounts(List<CountdownEvent> events) {
+    final now = widget.controller.now;
+    var upcoming = 0;
+    var today = 0;
+    var past = 0;
+    var pinned = 0;
+    for (final event in events) {
+      final status = event.statusAt(now);
+      if (status.isPast) {
+        past += 1;
+      } else {
+        upcoming += 1;
+      }
+      if (status.isToday) {
+        today += 1;
+      }
+      if (event.isPinned) {
+        pinned += 1;
+      }
+    }
+    return <_CountdownFilter, int>{
+      _CountdownFilter.all: events.length,
+      _CountdownFilter.upcoming: upcoming,
+      _CountdownFilter.today: today,
+      _CountdownFilter.past: past,
+      _CountdownFilter.pinned: pinned,
+    };
+  }
+
+  Future<void> _duplicate(CountdownEvent event) async {
+    await _runMutation(
+      () => widget.controller.duplicate(event.id),
+      successMessage: '已创建副本',
+    );
+    if (mounted) {
+      _resetListFilters();
+    }
+  }
+
   Future<void> _create() async {
     final result = await Navigator.of(context).push<CountdownEditorResult>(
       MaterialPageRoute<CountdownEditorResult>(
@@ -741,6 +956,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         repeatRule: result.repeatRule,
         emoji: result.emoji,
         colorValue: result.colorValue,
+        note: result.note,
         coverBytes: result.coverBytes,
         coverExtension: result.coverExtension,
         soundBytes: result.soundBytes,
@@ -749,6 +965,9 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       );
       await widget.petController.rewardForCountdownCreated();
     }, successMessage: '倒数日已创建');
+    if (mounted) {
+      _resetListFilters();
+    }
   }
 
   void _queueCompletedCountdownRewards(List<CountdownEvent> events) {
@@ -801,6 +1020,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
           repeatRule: result.repeatRule,
           emoji: result.emoji,
           colorValue: result.colorValue,
+          note: result.note,
         ),
         coverBytes: result.coverBytes,
         coverExtension: result.coverExtension,
@@ -997,6 +1217,316 @@ class _HomeHeader extends StatelessWidget {
   }
 }
 
+enum _CountdownFilter { all, upcoming, today, past, pinned }
+
+extension on _CountdownFilter {
+  String get label => switch (this) {
+    _CountdownFilter.all => '全部',
+    _CountdownFilter.upcoming => '进行中',
+    _CountdownFilter.today => '今天',
+    _CountdownFilter.past => '已过去',
+    _CountdownFilter.pinned => '置顶',
+  };
+}
+
+class _CountdownToolbar extends StatelessWidget {
+  const _CountdownToolbar({
+    required this.searchController,
+    required this.searchFocusNode,
+    required this.query,
+    required this.selectedFilter,
+    required this.counts,
+    required this.onQueryChanged,
+    required this.onClearQuery,
+    required this.onFilterChanged,
+  });
+
+  final TextEditingController searchController;
+  final FocusNode searchFocusNode;
+  final String query;
+  final _CountdownFilter selectedFilter;
+  final Map<_CountdownFilter, int> counts;
+  final ValueChanged<String> onQueryChanged;
+  final VoidCallback onClearQuery;
+  final ValueChanged<_CountdownFilter> onFilterChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final search = LiquidGlassCapsule(
+      radius: 20,
+      elevation: 0.38,
+      child: SizedBox(
+        height: 44,
+        child: TextField(
+          key: const ValueKey('countdown-search'),
+          controller: searchController,
+          focusNode: searchFocusNode,
+          onChanged: onQueryChanged,
+          textInputAction: TextInputAction.search,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurface,
+            fontSize: 13.5,
+            fontWeight: FontWeight.w500,
+          ),
+          decoration: InputDecoration(
+            hintText: '搜索名称、备注或日期',
+            hintStyle: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant.withValues(alpha: 0.7),
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              size: 20,
+              color: colors.onSurfaceVariant.withValues(alpha: 0.86),
+            ),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 38,
+              minHeight: 40,
+            ),
+            suffixIcon: query.isEmpty
+                ? null
+                : IconButton(
+                    key: const ValueKey('clear-countdown-search'),
+                    tooltip: '清空搜索',
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 18,
+                    onPressed: onClearQuery,
+                    icon: Icon(
+                      Icons.close_rounded,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+            suffixIconConstraints: const BoxConstraints(
+              minWidth: 38,
+              minHeight: 40,
+            ),
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            contentPadding: const EdgeInsets.symmetric(vertical: 11),
+            isDense: true,
+          ),
+        ),
+      ),
+    );
+
+    final filters = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final filter in _CountdownFilter.values) ...[
+            _FilterPill(
+              filter: filter,
+              count: counts[filter] ?? 0,
+              selected: filter == selectedFilter,
+              onTap: () => onFilterChanged(filter),
+            ),
+            if (filter != _CountdownFilter.values.last)
+              const SizedBox(width: 7),
+          ],
+        ],
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 620) {
+            return Row(
+              children: [
+                SizedBox(width: 226, child: search),
+                const SizedBox(width: 10),
+                Expanded(child: filters),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [search, const SizedBox(height: 8), filters],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _FilterPill extends StatelessWidget {
+  const _FilterPill({
+    required this.filter,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final _CountdownFilter filter;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final foreground = selected ? colors.onSurface : colors.onSurfaceVariant;
+    return JellyButton(
+      pressedScale: 0.94,
+      child: LiquidGlassCapsule(
+        tintColor: selected ? colors.primary.withValues(alpha: 0.24) : null,
+        elevation: selected ? 0.48 : 0.12,
+        child: InkWell(
+          key: ValueKey('countdown-filter-${filter.name}'),
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (selected) ...[
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: colors.primary,
+                    ),
+                    child: const SizedBox.square(dimension: 6),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Text(
+                  filter.label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: foreground,
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    height: 1.1,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  '$count',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: foreground.withValues(alpha: 0.72),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    height: 1.1,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FilteredEmptyState extends StatelessWidget {
+  const _FilteredEmptyState({
+    required this.query,
+    required this.filter,
+    required this.onReset,
+  });
+
+  final String query;
+  final _CountdownFilter filter;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final trimmedQuery = query.trim();
+    final queryRunes = trimmedQuery.runes;
+    final displayQuery = queryRunes.length > 24
+        ? '${String.fromCharCodes(queryRunes.take(24))}…'
+        : trimmedQuery;
+    final String message;
+    if (displayQuery.isNotEmpty && filter != _CountdownFilter.all) {
+      message = '没有找到同时符合「$displayQuery」和「${filter.label}」的倒数日。';
+    } else if (displayQuery.isNotEmpty) {
+      message = '没有找到包含「$displayQuery」的倒数日，换个关键词试试。';
+    } else {
+      message = '「${filter.label}」里暂时没有倒数日。';
+    }
+    return ListView(
+      key: const ValueKey('countdown-filter-empty'),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 124),
+      children: [
+        LiquidGlassSurface(
+          borderRadius: BorderRadius.circular(28),
+          elevation: 0.62,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 28, 24, 26),
+            child: Column(
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: colors.primary.withValues(alpha: 0.14),
+                    border: Border.all(
+                      color: colors.primary.withValues(alpha: 0.22),
+                    ),
+                  ),
+                  child: SizedBox.square(
+                    dimension: 56,
+                    child: Icon(
+                      Icons.manage_search_rounded,
+                      color: colors.primary,
+                      size: 30,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  '没有匹配的倒数日',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: colors.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                JellyButton(
+                  child: LiquidGlassCapsule(
+                    tintColor: colors.primary.withValues(alpha: 0.2),
+                    child: TextButton(
+                      key: const ValueKey('clear-countdown-filters'),
+                      onPressed: onReset,
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.onSurface,
+                        textStyle: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      child: const Text('清除搜索与筛选'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class CountdownCard extends StatelessWidget {
   const CountdownCard({
     required this.event,
@@ -1006,6 +1536,7 @@ class CountdownCard extends StatelessWidget {
     this.cardToneMode = CardToneMode.vivid,
     this.compact = false,
     required this.onEdit,
+    this.onDuplicate,
     required this.onDelete,
     required this.onTogglePinned,
     required this.onPlaySound,
@@ -1023,6 +1554,7 @@ class CountdownCard extends StatelessWidget {
   final CardToneMode cardToneMode;
   final bool compact;
   final VoidCallback onEdit;
+  final VoidCallback? onDuplicate;
   final VoidCallback onDelete;
   final VoidCallback onTogglePinned;
   final VoidCallback? onPlaySound;
@@ -1268,6 +1800,16 @@ class CountdownCard extends StatelessWidget {
                     nowListenable: nowListenable,
                     color: valueInk,
                   ),
+                  if (event.note.trim().isNotEmpty) ...[
+                    SizedBox(height: compact ? 8 : 10),
+                    _CountdownNote(
+                      key: ValueKey('countdown-note-${event.id}'),
+                      note: event.note.trim(),
+                      foreground: foreground,
+                      mutedForeground: mutedForeground,
+                      overCover: hasCover && !solidCoverGlass,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1391,6 +1933,8 @@ class CountdownCard extends StatelessWidget {
                 switch (action) {
                   case _EventAction.edit:
                     onEdit();
+                  case _EventAction.duplicate:
+                    onDuplicate?.call();
                   case _EventAction.pin:
                     onTogglePinned();
                   case _EventAction.delete:
@@ -1403,6 +1947,12 @@ class CountdownCard extends StatelessWidget {
                   icon: Icons.edit_outlined,
                   label: '编辑',
                 ),
+                if (onDuplicate != null)
+                  _glassMenuItem(
+                    value: _EventAction.duplicate,
+                    icon: Icons.copy_all_rounded,
+                    label: '复制一份',
+                  ),
                 _glassMenuItem(
                   value: _EventAction.pin,
                   icon: event.isPinned
@@ -1444,6 +1994,65 @@ class CountdownCard extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CountdownNote extends StatelessWidget {
+  const _CountdownNote({
+    required this.note,
+    required this.foreground,
+    required this.mutedForeground,
+    required this.overCover,
+    super.key,
+  });
+
+  final String note;
+  final Color foreground;
+  final Color mutedForeground;
+  final bool overCover;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: foreground.withValues(alpha: overCover ? 0.15 : 0.065),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: foreground.withValues(alpha: overCover ? 0.18 : 0.09),
+          width: 0.8,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(
+                Icons.sticky_note_2_outlined,
+                size: 15,
+                color: mutedForeground,
+              ),
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                note,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: mutedForeground,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -3170,7 +3779,7 @@ class _BackgroundThumbnail extends StatelessWidget {
   }
 }
 
-enum _EventAction { edit, pin, delete }
+enum _EventAction { edit, duplicate, pin, delete }
 
 String _formatClockStatus(CountdownStatus status) {
   final hour = status.hours.toString().padLeft(2, '0');

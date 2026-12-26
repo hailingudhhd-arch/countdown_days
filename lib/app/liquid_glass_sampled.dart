@@ -265,7 +265,7 @@ class _BackdropTexture extends ChangeNotifier {
     _schedule();
   }
 
-  void _schedule() {
+  void _schedule({bool requestFrame = true}) {
     if (_scheduled || _disposed) return;
     _scheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -277,14 +277,20 @@ class _BackdropTexture extends ChangeNotifier {
         unawaited(_capture());
       }
     });
-    WidgetsBinding.instance.scheduleFrame();
+    if (requestFrame) {
+      WidgetsBinding.instance.scheduleFrame();
+    }
   }
 
   Future<void> _capture() async {
     final boundary = boundaryKey.currentContext?.findRenderObject();
     if (boundary is! RenderRepaintBoundary || !boundary.hasSize) return;
     if (boundary.debugNeedsPaint) {
-      _schedule();
+      // A covered/offstage background is intentionally not painted, so asking
+      // for another frame here would schedule frames forever. Wait for the next
+      // naturally scheduled frame (for example a transition or route pop)
+      // instead of driving an idle animation loop.
+      _schedule(requestFrame: false);
       return;
     }
     _busy = true;
