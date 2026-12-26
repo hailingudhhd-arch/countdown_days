@@ -95,7 +95,7 @@ JSON 导入导出接入后验证：全仓格式检查与静态分析通过，`fl
 
 第二阶段工程加固后验证：`dart format` 83 个文件 0 改动，`flutter analyze --no-pub` 无问题，`flutter test --no-pub` 共 225 项全部通过（本轮新增 16 项存储原子性、导入校验、回滚、预览与导出写入测试）；CI 已升级到 `actions/checkout@v7` 并补充 pub/Gradle 缓存，平台构建结果以 GitHub Actions 为准。
 
-工程化发布改进后验证：新增工具链固定清单与校验、覆盖率报告门槛、五平台 Release 产物归档、OSV-Scanner 依赖审计和语义化标签 Release 流程；本地 `dart format`、`flutter analyze --no-pub` 无问题，`flutter test --no-pub --coverage` 共 227 项全部通过，覆盖率门槛全部达标（核心 92.67%、存储 85.16%、导入导出 86.49%、整体 84.91%）；`dart tool/release_check.dart` 与 `scripts/package_windows.ps1 -SkipInstaller` 本地校验通过，六平台 CI 结果以 GitHub Actions 为准。
+工程化发布改进后验证：新增工具链固定清单与校验、覆盖率报告门槛、五平台 Release 产物归档、OSV-Scanner 依赖审计和语义化标签 Release 流程；本地 `dart format`、`flutter analyze --no-pub` 无问题，`flutter test --no-pub --coverage` 共 227 项全部通过，覆盖率门槛全部达标（核心 92.67%、存储 85.16%、导入导出 86.49%、整体 84.91%）；`dart tool/release_check.dart` 与 `scripts/package_windows.ps1 -SkipInstaller` 本地校验通过；[GitHub Actions 运行 51954285092](https://github.com/hailingudhhd-arch/countdown_days/actions/runs/51954285092) 的七个 job（质量检查、依赖审计与五平台构建）全部通过并归档产物。`release.yml` 已通过 actionlint 静态校验，首次正式标签发布尚未执行。
 
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
 

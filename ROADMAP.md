@@ -49,7 +49,7 @@
 | 工作项 | 状态 | 说明 |
 |---|---|---|
 | Windows 桌面构建与安装包 | 已完成 | 本机持续验证 |
-| 五平台 Release 构建与产物归档 | 进行中 | CI 工作流已改为 Release 构建并归档 Android APK / Windows ZIP+安装包 / Linux tar.gz / macOS ZIP / iOS 模拟器包，待首次远端运行验证 |
+| 五平台 Release 构建与产物归档 | 已完成 | CI 七个 job 全部通过（run `51954285092`），已归档 Android APK / Windows ZIP+安装包 / Linux tar.gz / macOS ZIP / iOS 模拟器包 |
 | 五平台真实设备验证矩阵 | 计划中 | 需真实硬件与测试记录 |
 | 多分辨率/DPI/窗口缩放适配 | 进行中 | 当前 760 宽阅读列与自适应卡片 |
 | 各 GPU 环境渲染回退 | 进行中 | 已记录 Intel HD 4000 兼容回退 |
@@ -63,9 +63,9 @@
 | 跨时区 / 闰年 / 月末 / 跨年测试 | 已完成 | 本轮补齐边界用例 |
 | CI 工具链版本矩阵与校验 | 已完成 | `toolchain_versions.json` 固定 Flutter/Dart/Xcode/OSV-Scanner，复合 action 安装并校验 |
 | 测试覆盖率报告与门槛 | 已完成 | 核心 90% / 存储 83% / JSON 导入导出 84% / 整体 82%，上传 `coverage-report` |
-| 依赖安全审计 | 进行中 | OSV-Scanner 2.8.1 已本地验证并写入 CI 与每周定时工作流，待首次远端运行验证 |
+| 依赖安全审计 | 已完成 | OSV-Scanner 2.8.1 已通过本地与远端 CI 校验，每周定时工作流已配置并归档报告 |
 | 渲染与 golden 回归测试 | 计划中 | 补齐关键界面快照 |
-| 发布流程与版本标签 | 进行中 | `release.yml` 与 `release_check.dart` 已完成本地校验，待首次正式标签发布验证 |
+| 发布流程与版本标签 | 进行中 | `release.yml` / `release_check.dart` 已通过 actionlint 与本地校验，待首次推送 `v*.*.*` 标签完成正式发布验证 |
 
 ## 阶段六：电子宠物系统
 
