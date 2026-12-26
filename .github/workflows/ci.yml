@@ -82,6 +82,37 @@ jobs:
           key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
+      - name: Use Maven Central mirror for Gradle
+        shell: bash
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/00-maven-central-mirror.gradle <<'GRADLE'
+          def mirror = URI.create('https://maven-central.storage-download.googleapis.com/maven2/')
+
+          def redirect = { org.gradle.api.artifacts.dsl.RepositoryHandler handler ->
+              handler.all { repo ->
+                  if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository) {
+                      def current = repo.url.toString()
+                      if (current.startsWith('https://repo.maven.apache.org/maven2') ||
+                          current.startsWith('https://repo1.maven.org/maven2')) {
+                          repo.setUrl(mirror)
+                      }
+                  }
+              }
+          }
+
+          beforeSettings { settings ->
+              redirect(settings.pluginManagement.repositories)
+              redirect(settings.dependencyResolutionManagement.repositories)
+          }
+
+          gradle.projectsLoaded {
+              gradle.rootProject.allprojects { p ->
+                  redirect(p.buildscript.repositories)
+                  redirect(p.repositories)
+              }
+          }
+          GRADLE
       - uses: subosito/flutter-action@v2
         with:
           flutter-version-file: .fvmrc

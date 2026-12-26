@@ -139,6 +139,7 @@ docs/                        调研、开发与许可证说明
 - `.github/workflows/ci.yml` 共 6 个 job：`quality`（格式、静态分析、测试）与 Android / Linux / Windows / macOS / iOS 五个 Debug 构建。
 - 所有 job 使用 `actions/checkout@v7`；`actions/cache@v5` 按 `pubspec.lock` 缓存各平台 pub 缓存（Windows 为 `~/AppData/Local/Pub/Cache`，其余为 `~/.pub-cache`），Android 额外按 Gradle 配置缓存 `~/.gradle/caches` 与 `~/.gradle/wrapper`。
 - `subosito/flutter-action@v2` 继续按 `.fvmrc` 安装并缓存 Flutter SDK；不缓存 Xcode DerivedData 等构建产物，避免陈旧编译缓存影响结果。
+- Android job 在构建前写入临时 Gradle init 脚本，把对 `repo.maven.apache.org` / `repo1.maven.org` 的请求重定向到 Google 托管的 Maven Central 镜像，避免共享 runner 被 Maven Central 返回 HTTP 429 时构建失败；该脚本只存在于 CI 运行环境，不改变项目本地构建配置。
 
 ## 扩展指南
 

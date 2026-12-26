@@ -9,6 +9,7 @@
 - 内置音库测试兼容不含 `.ogg` 音频的干净 Git 检出：缺少本地音频时仍校验 67 条曲目元数据、唯一性与 `暮春` 标签，并验证选择内置曲目后的“改用本地导入”提示；本地存在完整音库时继续执行磁盘清单、资源加载与 SHA-256 去重断言。
 - CI 的 `flutter test` 失败时输出失败用例详情注解；README、DEVELOPMENT 与第三方素材说明补充“仓库不跟踪音频、安装包保留 67 首”的差异说明。
 - 全部 6 个 CI job 升级到 `actions/checkout@v7`，消除 Node.js 20 弃用警告；所有 job 增加以 `pubspec.lock` 为键的 pub 缓存，Android 额外缓存 Gradle 依赖与 wrapper，缓存动作统一使用 Node.js 24 运行时的 `actions/cache@v5`。
+- Android CI 增加临时 Gradle init 脚本，将 Maven Central 请求重定向到 Google 托管的 Maven Central 镜像，规避 GitHub 共享 runner 遇到的 HTTP 429 限流；本地与其他平台构建配置不受影响。
 
 ### JSON 批量导入 / 导出
 
