@@ -114,6 +114,7 @@ class CountdownController extends ChangeNotifier {
     String? soundExtension,
     String? soundName,
     String note = '',
+    DateTime? startAt,
   }) {
     final createdAt = now;
     String? newCoverPath;
@@ -151,6 +152,7 @@ class CountdownController extends ChangeNotifier {
             emoji: emoji,
             colorValue: colorValue,
             note: note.trim(),
+            startAt: startAt,
             createdAt: createdAt,
             coverImagePath: newCoverPath,
             soundPath: newSoundPath,

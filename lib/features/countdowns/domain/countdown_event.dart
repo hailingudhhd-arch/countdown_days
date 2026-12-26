@@ -1,5 +1,6 @@
 enum RepeatRule { none, weekly, monthly, yearly }
 
+const Object _startAtNotProvided = Object();
 const Object _coverImagePathNotProvided = Object();
 const Object _soundPathNotProvided = Object();
 const Object _soundNameNotProvided = Object();
@@ -56,6 +57,7 @@ class CountdownEvent {
     this.colorValue = 0xFF6750A4,
     this.isPinned = false,
     this.note = '',
+    this.startAt,
     this.coverImagePath,
     this.soundPath,
     this.soundName,
@@ -81,6 +83,7 @@ class CountdownEvent {
       colorValue: _readInt(json, 'colorValue'),
       isPinned: _readBool(json, 'isPinned'),
       note: _readNullableString(json, 'note') ?? '',
+      startAt: _readNullableDateTime(json, 'startAt'),
       coverImagePath: _readNullableString(json, 'coverImagePath'),
       soundPath: _readNullableString(json, 'soundPath'),
       soundName: _readNullableString(json, 'soundName'),
@@ -98,6 +101,10 @@ class CountdownEvent {
 
   /// Optional free-form note shown on the card and matched by search.
   final String note;
+
+  /// Optional starting point used to draw a completion bar for non-repeating
+  /// events. Older JSON files do not contain this field.
+  final DateTime? startAt;
   final String? coverImagePath;
   final String? soundPath;
   final String? soundName;
@@ -113,6 +120,7 @@ class CountdownEvent {
     int? colorValue,
     bool? isPinned,
     String? note,
+    Object? startAt = _startAtNotProvided,
     DateTime? createdAt,
     Object? coverImagePath = _coverImagePathNotProvided,
     Object? soundPath = _soundPathNotProvided,
@@ -128,6 +136,9 @@ class CountdownEvent {
       colorValue: colorValue ?? this.colorValue,
       isPinned: isPinned ?? this.isPinned,
       note: note ?? this.note,
+      startAt: identical(startAt, _startAtNotProvided)
+          ? this.startAt
+          : startAt as DateTime?,
       createdAt: createdAt ?? this.createdAt,
       coverImagePath: identical(coverImagePath, _coverImagePathNotProvided)
           ? this.coverImagePath
@@ -153,6 +164,7 @@ class CountdownEvent {
       'isPinned': isPinned,
       'createdAt': createdAt.toIso8601String(),
       if (note.isNotEmpty) 'note': note,
+      if (startAt != null) 'startAt': startAt!.toIso8601String(),
       'coverImagePath': ?coverImagePath,
       'soundPath': ?soundPath,
       'soundName': ?soundName,
@@ -181,6 +193,69 @@ class CountdownEvent {
     return allDay
         ? _allDayStatus(target: target, now: now)
         : _timedStatus(target: target, now: now);
+  }
+
+  /// Completion ratio from [startAt] to [targetAt], or `null` when a progress
+  /// bar does not apply.
+  ///
+  /// Progress is only shown for one-off events with an explicit start date
+  /// earlier than the target, so repeating events never jump backwards after
+  /// rolling over to their next occurrence.
+  double? progressAt(DateTime now) {
+    final start = startAt;
+    if (start == null ||
+        repeatRule != RepeatRule.none ||
+        !start.isBefore(targetAt)) {
+      return null;
+    }
+    final totalMicros = targetAt.difference(start).inMicroseconds;
+    if (totalMicros <= 0) {
+      return null;
+    }
+    final elapsedMicros = now.difference(start).inMicroseconds;
+    return (elapsedMicros / totalMicros).clamp(0.0, 1.0).toDouble();
+  }
+
+  /// Returns the occurrence on [day]'s calendar date, or `null` if this event
+  /// does not fall on that date.
+  ///
+  /// Used by the month calendar to mark every recurring occurrence, including
+  /// occurrences that are further in the future than the next one shown on the
+  /// card. Monthly and yearly events clamp to the last day of shorter months,
+  /// so a 31st-of-the-month event also falls on February 28/29.
+  DateTime? occurrenceOn(DateTime day) {
+    final targetDate = _calendarDate(targetAt);
+    final candidateDate = _calendarDate(day);
+    if (candidateDate.isBefore(targetDate)) {
+      return null;
+    }
+
+    final matches = switch (repeatRule) {
+      RepeatRule.none => candidateDate == targetDate,
+      RepeatRule.weekly => candidateDate.weekday == targetDate.weekday,
+      RepeatRule.monthly =>
+        candidateDate.day ==
+            targetAt.day.clamp(
+              1,
+              _daysInMonth(candidateDate.year, candidateDate.month),
+            ),
+      RepeatRule.yearly =>
+        candidateDate.month == targetAt.month &&
+            candidateDate.day ==
+                targetAt.day.clamp(
+                  1,
+                  _daysInMonth(candidateDate.year, candidateDate.month),
+                ),
+    };
+    if (!matches) {
+      return null;
+    }
+    return _withDate(
+      targetAt,
+      year: candidateDate.year,
+      month: candidateDate.month,
+      day: candidateDate.day,
+    );
   }
 
   DateTime _weeklyTargetAt(DateTime now) {
@@ -407,6 +482,21 @@ class CountdownEvent {
     return parsed;
   }
 
+  static DateTime? _readNullableDateTime(
+    Map<String, dynamic> json,
+    String key,
+  ) {
+    final value = _readNullableString(json, key);
+    if (value == null) {
+      return null;
+    }
+    final parsed = DateTime.tryParse(value);
+    if (parsed == null) {
+      throw FormatException('$key must be an ISO-8601 date-time or null');
+    }
+    return parsed;
+  }
+
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
@@ -420,6 +510,7 @@ class CountdownEvent {
             colorValue == other.colorValue &&
             isPinned == other.isPinned &&
             note == other.note &&
+            startAt == other.startAt &&
             coverImagePath == other.coverImagePath &&
             soundPath == other.soundPath &&
             soundName == other.soundName &&
@@ -437,6 +528,7 @@ class CountdownEvent {
     colorValue,
     isPinned,
     note,
+    startAt,
     coverImagePath,
     soundPath,
     soundName,

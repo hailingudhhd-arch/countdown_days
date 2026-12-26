@@ -143,6 +143,7 @@ class CountdownEditorResult {
     required this.emoji,
     required this.colorValue,
     this.note = '',
+    this.startAt,
     required this.removeCover,
     required this.removeSound,
     this.coverBytes,
@@ -159,6 +160,7 @@ class CountdownEditorResult {
   final String emoji;
   final int colorValue;
   final String note;
+  final DateTime? startAt;
   final Uint8List? coverBytes;
   final String? coverExtension;
   final bool removeCover;
@@ -171,6 +173,7 @@ class CountdownEditorResult {
 class CountdownEditorScreen extends StatefulWidget {
   const CountdownEditorScreen({
     required this.initialDate,
+    this.presetDate,
     this.event,
     this.coverPicker = pickCountdownCover,
     this.soundPicker = pickCountdownSound,
@@ -181,6 +184,10 @@ class CountdownEditorScreen extends StatefulWidget {
   });
 
   final DateTime initialDate;
+
+  /// Optional pre-selected date for a new event, used when adding from the
+  /// month calendar on a specific day.
+  final DateTime? presetDate;
   final CountdownEvent? event;
   final CountdownCoverPicker coverPicker;
   final CountdownSoundPicker soundPicker;
@@ -215,6 +222,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
   late final TextEditingController _emojiController;
   late final TextEditingController _noteController;
   late DateTime _date;
+  DateTime? _startAt;
   late TimeOfDay _time;
   late int _second;
   late bool _allDay;
@@ -243,12 +251,14 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
     super.initState();
     final event = widget.event;
     final initialDate = widget.initialDate;
-    final defaultTarget = DateTime(
-      initialDate.year,
-      initialDate.month,
-      initialDate.day + 30,
-    );
+    final presetDate = widget.presetDate;
+    final defaultTarget = presetDate == null
+        ? DateTime(initialDate.year, initialDate.month, initialDate.day + 30)
+        : DateTime(presetDate.year, presetDate.month, presetDate.day);
     final target = event?.targetAt ?? defaultTarget;
+    _startAt = event?.startAt == null
+        ? null
+        : DateUtils.dateOnly(event!.startAt!);
     _titleController = TextEditingController(text: event?.title ?? '');
     _emojiController = TextEditingController(text: event?.emoji ?? '📅');
     _noteController = TextEditingController(text: event?.note ?? '');
@@ -436,6 +446,43 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
               ),
               const SizedBox(height: 10),
               _GlassAction(
+                child: ListTile(
+                  key: const ValueKey('pick-start-date'),
+                  enabled: _repeatRule == RepeatRule.none,
+                  leading: const Icon(Icons.flag_outlined),
+                  title: const Text('起始日期（可选）'),
+                  subtitle: Text(
+                    _repeatRule == RepeatRule.none
+                        ? '设置后在单次倒数卡片上显示时间进度'
+                        : '重复倒数日暂不显示时间进度',
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(_startAt == null ? '未设置' : _formatDate(_startAt!)),
+                      if (_startAt != null) ...[
+                        const SizedBox(width: 2),
+                        IconButton(
+                          key: const ValueKey('clear-start-date'),
+                          tooltip: '清除起始日期',
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 30,
+                            minHeight: 30,
+                          ),
+                          iconSize: 18,
+                          onPressed: () => setState(() => _startAt = null),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ],
+                  ),
+                  onTap: _repeatRule == RepeatRule.none ? _pickStartDate : null,
+                ),
+              ),
+              const SizedBox(height: 10),
+              _GlassAction(
                 child: LiquidGlassSwitchTile(
                   key: const ValueKey('all-day-switch'),
                   secondary: const Icon(Icons.schedule_outlined),
@@ -587,6 +634,31 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
     );
     if (selected != null && mounted) {
       setState(() => _date = selected);
+    }
+  }
+
+  Future<void> _pickStartDate() async {
+    final firstDate = DateTime(1900);
+    final dayBeforeTarget = _date.subtract(const Duration(days: 1));
+    final lastDate = dayBeforeTarget.isBefore(firstDate)
+        ? _date
+        : dayBeforeTarget;
+    final existing = _startAt;
+    final initialDate =
+        existing != null &&
+            !existing.isBefore(firstDate) &&
+            !existing.isAfter(lastDate)
+        ? existing
+        : lastDate;
+    final selected = await showDatePicker(
+      context: context,
+      firstDate: firstDate,
+      initialDate: initialDate,
+      lastDate: lastDate,
+      builder: _glassPickerBuilder,
+    );
+    if (selected != null && mounted) {
+      setState(() => _startAt = DateUtils.dateOnly(selected));
     }
   }
 
@@ -991,6 +1063,9 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
             : _emojiController.text.trim(),
         colorValue: _colorValue,
         note: _noteController.text.trim(),
+        startAt: _startAt == null
+            ? null
+            : DateTime(_startAt!.year, _startAt!.month, _startAt!.day),
         coverBytes: _selectedCoverBytes,
         coverExtension: _selectedCoverExtension,
         removeCover: _removeExistingCover,
