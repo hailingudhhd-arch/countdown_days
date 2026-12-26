@@ -53,6 +53,8 @@
 
 当前存储格式已升级为 `schemaVersion: 2`：每次保存都会为事件数组的规范 JSON 编码写入 SHA-256 完整性摘要，读取时先校验再解析；篡改或损坏的主文件会被拒绝并尝试回退 `.bak`。`schemaVersion: 1` 旧数据仍可直接读取，下一次成功保存时原子升级为 v2 并保留旧版 `.bak`。格式、迁移和恢复机制见 [开发指南](docs/DEVELOPMENT.md)。
 
+液态玻璃设置底部新增「数据迁移与备份」：可以把全部事件、置顶/重复/单次分类事件或指定目标日期范围内的事件导出为带版本与 SHA-256 摘要的 JSON；导入支持选择本地 JSON、查看校验与重复统计预览，再选择合并导入或完整替换。导入确认前不会改动数据，确认后先自动写入 `countdown_days/backups/pre-import-*.json` 快照；备份失败或保存失败会中止并回滚。旧版 `schemaVersion: 1` 文件可导入并提示无摘要。桌面端使用系统保存对话框，Android/iOS 当前写入应用私有 `countdown_days/exports/` 目录。详细规则见 [开发指南](docs/DEVELOPMENT.md)。
+
 后台运行方面，Windows/Linux/macOS 窗口隐藏或最小化后会继续保留倒数刷新定时器；Android/iOS 退到后台时由系统决定是否暂挂，重新回到前台会用当前真实时间重新计算，不会出现倒数跳停。系统级后台通知和锁屏提醒仍属于后续提醒功能。
 
 Windows 版提供标准安装程序：安装时会把完整运行目录、67 首内置音频和音频解码器一起安装，并创建开始菜单入口；桌面快捷方式可按需勾选。应用右上角的“液态玻璃设置”内提供“开机自启动”开关，默认关闭。开启后会只为当前 Windows 用户登记启动项，关闭会立即移除该项，无需重装或管理员权限。
@@ -86,6 +88,8 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 交互效果接入后曾重新验证：`flutter analyze --no-pub` 无问题，`flutter test --no-pub` 共 163 项全部通过（含新增 8 项交互测试）。本轮未重建 Windows 安装包与 Android APK。
 
 数据完整性升级后再次验证：全仓 `dart format --output=none --set-exit-if-changed lib test` 通过，`flutter analyze --no-pub` 无问题，`flutter test --no-pub` 共 184 项全部通过（新增 7 项存储完整性/迁移测试与 14 项日期边界测试）。
+
+JSON 导入导出接入后验证：全仓格式检查与静态分析通过，`flutter test --no-pub` 共 209 项全部通过（本轮新增 25 项导入导出、快照备份、回滚与预览测试）。
 
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
 

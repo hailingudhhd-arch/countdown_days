@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### JSON 批量导入 / 导出
+
+- 新增共享 `CountdownStoreCodec`，本地仓库与导入导出共用 schemaVersion、规范 JSON 与 SHA-256 摘要逻辑，存储格式不变。
+- 液态玻璃设置新增「数据迁移与备份」：支持选择本地 JSON 导入、导出全部或按分类/目标日期范围筛选的 JSON。
+- 导入预览展示 schemaVersion、摘要校验状态、错误与警告、与现有数据的重复数量、合并/替换后的总数及前 12 条事件；确认前不修改任何数据。
+- 合并导入按事件 ID 与“标题 + 目标时间 + 重复规则”跳过重复；完整替换会覆盖全部事件，文件为空时阻止误清空。
+- 兼容旧版 schemaVersion 1 文件（无摘要时给出提示并执行结构与日期校验）；schemaVersion 2 必须通过 SHA-256 摘要校验。
+- 导出固定写入 schemaVersion 2、SHA-256 摘要与完整事件字段；全量文件命名 `countdown-days-backup-YYYYMMDD-HHmmss.json`，筛选导出 `countdown-days-export-YYYYMMDD-HHmmss.json`。
+- 导入前自动写入 `countdown_days/backups/pre-import-*.json` 校验快照（每个原因保留最近 10 份）；备份失败或保存失败都会回滚，不破坏现有数据。
+- 新增 25 项测试，覆盖导出/筛选、正常导入、重复处理、非法 JSON、摘要不匹配、v1 旧数据、字段/日期校验、1500 条事件、预览确认、中途保存失败回滚与备份失败中止。
+
 ### 数据完整性
 
 - 事件存储升级为 `schemaVersion: 2`，写入标准 JSON 的规范形式 SHA-256 校验摘要（排序对象键后计算），读取时先校验再解析。
