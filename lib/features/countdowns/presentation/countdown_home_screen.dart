@@ -447,23 +447,53 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
           interactive: false,
           elevation: 0.72,
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 6, 8),
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 6, 8),
             child: Row(
               children: [
-                Icon(
-                  Icons.graphic_eq_rounded,
-                  color: theme.colorScheme.primary,
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: Icon(
+                      Icons.graphic_eq_rounded,
+                      size: 19,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: MusicWaveform(
-                    key: const ValueKey('home-global-music-waveform-bars'),
-                    seed: (widget.audioSession.currentPath ?? '').hashCode,
-                    color: theme.colorScheme.primary,
-                    isPlaying: true,
-                    progress: widget.audioSession.progress,
-                    progressListenable: widget.audioSession.progressListenable,
-                    height: 30,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ExcludeSemantics(
+                        child: Text(
+                          '正在播放',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.primary,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.6,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      MusicWaveform(
+                        key: const ValueKey('home-global-music-waveform-bars'),
+                        seed: (widget.audioSession.currentPath ?? '').hashCode,
+                        color: theme.colorScheme.primary,
+                        isPlaying: true,
+                        progress: widget.audioSession.progress,
+                        progressListenable:
+                            widget.audioSession.progressListenable,
+                        height: 26,
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 6),
