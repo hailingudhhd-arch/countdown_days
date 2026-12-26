@@ -34,36 +34,39 @@ class _StreamingFakePlayer implements CountdownAudioPlayer {
 }
 
 void main() {
-  test('position telemetry updates progress without notifying screens', () async {
-    final player = _StreamingFakePlayer();
-    final session = GlobalCountdownAudioSession(playerFactory: () => player);
-    var notifications = 0;
-    var progressChanges = 0;
-    session.addListener(() => notifications++);
-    session.progressListenable.addListener(() => progressChanges++);
+  test(
+    'position telemetry updates progress without notifying screens',
+    () async {
+      final player = _StreamingFakePlayer();
+      final session = GlobalCountdownAudioSession(playerFactory: () => player);
+      var notifications = 0;
+      var progressChanges = 0;
+      session.addListener(() => notifications++);
+      session.progressListenable.addListener(() => progressChanges++);
 
-    await session.play(sourceId: 'a', path: 'C:/a.ogg');
-    expect(notifications, 1);
-    expect(session.isPlaying, isTrue);
+      await session.play(sourceId: 'a', path: 'C:/a.ogg');
+      expect(notifications, 1);
+      expect(session.isPlaying, isTrue);
 
-    player._duration.add(const Duration(seconds: 10));
-    player._position.add(const Duration(seconds: 4));
-    await Future<void>.delayed(Duration.zero);
+      player._duration.add(const Duration(seconds: 10));
+      player._position.add(const Duration(seconds: 4));
+      await Future<void>.delayed(Duration.zero);
 
-    expect(session.progress, closeTo(0.4, 1e-9));
-    expect(session.progressListenable.value, closeTo(0.4, 1e-9));
-    expect(progressChanges, greaterThan(0));
-    expect(
-      notifications,
-      1,
-      reason: 'high-frequency progress must not rebuild whole screens',
-    );
+      expect(session.progress, closeTo(0.4, 1e-9));
+      expect(session.progressListenable.value, closeTo(0.4, 1e-9));
+      expect(progressChanges, greaterThan(0));
+      expect(
+        notifications,
+        1,
+        reason: 'high-frequency progress must not rebuild whole screens',
+      );
 
-    await session.stop();
-    expect(notifications, 2);
-    expect(session.progress, 0);
-    expect(session.progressListenable.value, 0);
+      await session.stop();
+      expect(notifications, 2);
+      expect(session.progress, 0);
+      expect(session.progressListenable.value, 0);
 
-    session.dispose();
-  });
+      session.dispose();
+    },
+  );
 }

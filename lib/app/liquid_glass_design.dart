@@ -125,7 +125,9 @@ abstract final class GlassDesign {
   static const double compactBreakpoint = 300;
 
   static const Radius pillRadius = Radius.circular(999);
-  static const BorderRadius headerRadius = BorderRadius.all(Radius.circular(30));
+  static const BorderRadius headerRadius = BorderRadius.all(
+    Radius.circular(30),
+  );
   static const BorderRadius cardRadius = BorderRadius.all(Radius.circular(30));
   static const BorderRadius badgeRadius = BorderRadius.all(Radius.circular(15));
 
@@ -140,11 +142,7 @@ abstract final class GlassDesign {
   static const LinearGradient brandGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: <Color>[
-      Color(0xFF6558F5),
-      Color(0xFF9A6BFF),
-      Color(0xFFFF8DB8),
-    ],
+    colors: <Color>[Color(0xFF6558F5), Color(0xFF9A6BFF), Color(0xFFFF8DB8)],
     stops: <double>[0, 0.52, 1],
   );
 
@@ -162,10 +160,7 @@ abstract final class GlassDesign {
 
   /// Soft inner rim used by small pills that should not allocate another glass
   /// shader pass.
-  static BoxDecoration softPill({
-    required Color foreground,
-    Color? tint,
-  }) {
+  static BoxDecoration softPill({required Color foreground, Color? tint}) {
     return BoxDecoration(
       color: (tint ?? foreground).withValues(alpha: 0.085),
       borderRadius: BorderRadius.circular(999),

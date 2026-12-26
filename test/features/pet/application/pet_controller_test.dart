@@ -62,23 +62,29 @@ void main() {
     expect(await controller.rewardForCountdownCompletion('done-1'), isFalse);
   });
 
-  test('replayed rewards and duplicate check-ins skip storage writes', () async {
-    var now = DateTime(2026, 8, 21, 9);
-    final repository = _CountingPetRepository();
-    final controller = PetController(repository: repository, clock: () => now);
-    await controller.initialize();
+  test(
+    'replayed rewards and duplicate check-ins skip storage writes',
+    () async {
+      var now = DateTime(2026, 8, 21, 9);
+      final repository = _CountingPetRepository();
+      final controller = PetController(
+        repository: repository,
+        clock: () => now,
+      );
+      await controller.initialize();
 
-    expect(await controller.rewardForCountdownCompletion('done-1'), isTrue);
-    final savesAfterReward = repository.saveCount;
-    expect(savesAfterReward, 1);
-    expect(await controller.rewardForCountdownCompletion('done-1'), isFalse);
-    expect(repository.saveCount, savesAfterReward);
+      expect(await controller.rewardForCountdownCompletion('done-1'), isTrue);
+      final savesAfterReward = repository.saveCount;
+      expect(savesAfterReward, 1);
+      expect(await controller.rewardForCountdownCompletion('done-1'), isFalse);
+      expect(repository.saveCount, savesAfterReward);
 
-    expect(await controller.checkIn(), isTrue);
-    final savesAfterCheckIn = repository.saveCount;
-    expect(await controller.checkIn(), isFalse);
-    expect(repository.saveCount, savesAfterCheckIn);
-  });
+      expect(await controller.checkIn(), isTrue);
+      final savesAfterCheckIn = repository.saveCount;
+      expect(await controller.checkIn(), isFalse);
+      expect(repository.saveCount, savesAfterCheckIn);
+    },
+  );
 }
 
 class _CountingPetRepository implements PetRepository {
