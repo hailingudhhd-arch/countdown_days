@@ -140,7 +140,7 @@ docs/                        调研、开发与许可证说明
 - 所有 job 使用 `actions/checkout@v7`；`actions/cache@v5` 按 `pubspec.lock` 缓存各平台 pub 缓存（Windows 为 `~/AppData/Local/Pub/Cache`，其余为 `~/.pub-cache`），Android 额外按 Gradle 配置缓存 `~/.gradle/caches` 与 `~/.gradle/wrapper`。
 - `subosito/flutter-action@v2` 继续按 `.fvmrc` 安装并缓存 Flutter SDK；不缓存 Xcode DerivedData 等构建产物，避免陈旧编译缓存影响结果。
 - Android job 在构建前写入临时 Gradle init 脚本，把对 `repo.maven.apache.org` / `repo1.maven.org` 的请求重定向到 Google 托管的 Maven Central 镜像，避免共享 runner 被 Maven Central 返回 HTTP 429 时构建失败；该脚本只存在于 CI 运行环境，不改变项目本地构建配置。
-- iOS 模拟器 job 固定使用 `macos-15-intel`（4 vCPU / 14 GB），避开 `macos-latest`（macOS 26 arm64，3 vCPU / 7 GB）在高峰期排队 15 分钟后被 GitHub 以容量不足取消的问题；iOS 模拟器编译结果不依赖宿主 CPU 架构。
+- macOS 与 iOS 模拟器 job 固定使用 `macos-15-intel`（4 vCPU / 14 GB），避开 `macos-latest`（macOS 26 arm64，3 vCPU / 7 GB）在高峰期排队 15 分钟后被 GitHub 以容量不足取消的问题；两者均为编译验证，不依赖 arm64 宿主。
 
 ## 扩展指南
 
