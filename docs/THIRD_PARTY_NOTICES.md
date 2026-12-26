@@ -46,4 +46,4 @@ Flutter SDK 及其传递依赖的许可证由 Flutter 工具链管理，发布�
 
 ## 内置音频
 
-`assets/audio/library/` 内的 67 首音频由项目维护者提供并确认随应用分发，不属于第三方开源代码。贡献者不要提交未获授权的音乐、图片或字体素材；如发现版权问题请通过 Issue 或 [SECURITY.md](../SECURITY.md) 联系维护者处理。
+`assets/audio/library/` 内的 67 首音频由项目维护者提供并确认随本地构建与安装包分发，不属于第三方开源代码；因版权与体积原因，仓库通过 `.gitignore` 排除这些 `.ogg` 文件，不随 GitHub 源码分发。贡献者不要提交未获授权的音乐、图片或字体素材；如发现版权问题请通过 Issue 或 [SECURITY.md](../SECURITY.md) 联系维护者处理。

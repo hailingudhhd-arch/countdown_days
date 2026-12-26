@@ -26,6 +26,26 @@ void main() {
 
       expect(bundledSoundOptions, hasLength(expectedSoundCount));
       expect(catalogPaths.toSet(), hasLength(expectedSoundCount));
+      expect(
+        catalogPaths.every(
+          (path) =>
+              path.startsWith('assets/audio/library/') && path.endsWith('.ogg'),
+        ),
+        isTrue,
+      );
+
+      final springSong = bundledSoundOptions.singleWhere(
+        (option) => option.assetPath.endsWith('/暮春.ogg'),
+      );
+      expect(springSong.label, '暮春');
+
+      if (diskPaths.isEmpty) {
+        // assets/audio/library/*.ogg 被 .gitignore 排除：干净检出（CI）时
+        // 仓库不包含版权音频，只校验 67 条目录元数据；本地有音频时再校验
+        // 磁盘清单、打包资源与 SHA-256 去重。
+        return;
+      }
+
       expect(diskPaths, hasLength(expectedSoundCount));
       expect(catalogPaths.toSet(), diskPaths);
 
@@ -43,11 +63,6 @@ void main() {
           reason: 'Duplicate bundled audio: ${option.assetPath}',
         );
       }
-
-      final springSong = bundledSoundOptions.singleWhere(
-        (option) => option.assetPath.endsWith('/暮春.ogg'),
-      );
-      expect(springSong.label, '暮春');
     },
   );
 }

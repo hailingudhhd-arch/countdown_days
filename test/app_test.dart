@@ -1212,7 +1212,12 @@ void main() {
     await tester.tap(springOption);
     await tester.pumpAndSettle();
     expect(glassFinder, findsNothing);
-    expect(find.text('暮春'), findsOneWidget);
+    if (File('assets/audio/library/暮春.ogg').existsSync()) {
+      expect(find.text('暮春'), findsOneWidget);
+    } else {
+      // 音频文件被 .gitignore 排除，干净检出时选择内置曲目应提示改用本地导入。
+      expect(find.text('内置音频加载失败，请改用本地导入'), findsOneWidget);
+    }
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

@@ -151,7 +151,7 @@ docs/                        调研、开发与许可证说明
 
 - 背景放进 `assets/images/backgrounds/`，同步更新 `background_catalog.dart`、`assets/licenses/BACKGROUNDS-NOTICES.md` 与对应许可证全文。
 - 只使用拥有明确再分发许可的素材；用户上传素材在运行时复制到应用私有目录，不进入仓库。
-- 音频放进 `assets/audio/library/`，文件名与目录登记保持一致。
+- 音频放进 `assets/audio/library/`，文件名与目录登记保持一致。该目录的 `*.ogg` 被 `.gitignore` 排除，不随 Git 仓库分发；本地有完整 67 首音库时，`bundled_sound_catalog_test.dart` 会校验磁盘清单、打包可读性与 SHA-256 去重；干净检出缺少音频时跳过这三类断言，但仍校验 67 条目录元数据、唯一性与 `暮春` 标签。
 
 ### 新增交互动效
 
