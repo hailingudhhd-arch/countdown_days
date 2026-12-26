@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### 正式发布准备
+
+- 版本一致性：核验 `pubspec.yaml` 为语义化版本 `0.1.2+3`（标签应为 `v0.1.2`），`installer/countdown_days.iss` 默认版本 `0.1.2` 与 `CHANGELOG.md` 的 `[0.1.2]` 段一致；`dart tool/release_check.dart --manifest-only` 与 `--tag v0.1.2` 本地校验通过并成功生成发布说明。`[Unreleased]` 中的改动尚未升版本，正式打标签前由发布负责人决定版本号与日期。
+- 漏洞报告渠道核验：通过 GitHub API 确认仓库私密漏洞报告 `enabled=false`，与 `SECURITY.md` 原先宣称的可用渠道不一致；`SECURITY.md` 现如实标注未启用状态、启用前过渡联系方式与维护者启用步骤，并在 `docs/RELEASE_CHECKLIST.md` 中列为正式发布阻塞项。本次不具备仓库管理员权限，未修改仓库设置。
+- 许可证核验：对照 `flutter pub deps` 补全 `docs/THIRD_PARTY_NOTICES.md` 中 Flutter SDK / `flutter_localizations` 与 `media_kit_libs_android_audio` 本地覆盖说明，并补充 `shaders/` 上游适配许可证索引；为 `third_party/media_kit_libs_android_audio/` 补上游 MIT `LICENSE` 文本（此前目录缺失许可证文件）。
+- 社区指南：`CONTRIBUTING.md` 增加“首次贡献者快速路径”，对齐当前 CI 质量命令（`--fatal-infos --fatal-warnings`、覆盖率门槛、228 项测试）与 vendored 许可证要求；`.github/PULL_REQUEST_TEMPLATE.md` 同步格式/分析/覆盖率命令、真实设备验证说明与真实截图要求；`README.md` 参考列表补充安全策略与 LICENSE 链接。
+
 ### 展示文档核验
 
 - 核验既有 `docs/COUNTDOWN_DAYS_SHOWCASE.pdf`（提交 `ece36f9`，12 页，页面尺寸 841.9 × 595.3 pt 即 A4 横向）：封面、Liquid Glass、背景与主题、事件/月历/时间进度、团子与音乐、五平台构建、数据安全、技术架构与封底齐全，截图标注为 Windows x64 真实运行界面。按本轮“已存在不覆盖”的要求未修改该文件；其中测试数 227、CI `7 / 7 jobs`（run `51957093696`、提交 `576d877`）为第一阶段修复标识与第二阶段新增 `summary` job 之前的快照，后续发布前需由发布负责人决定是否重新生成。

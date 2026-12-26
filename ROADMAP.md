@@ -88,6 +88,7 @@
 | 二次开发文档 | 已完成 | `docs/DEVELOPMENT.md` 首版，配 `docs/ARCHITECTURE.md` 架构图与模块/源码映射 |
 | 版本发布规范 | 已完成 | 语义化版本标签、发布检查、自动发布说明与 GitHub Release 流程写入开发指南 |
 | 技术文档体系 | 已完成 | 新增 `docs/ARCHITECTURE.md`、`docs/TROUBLESHOOTING.md`、`docs/PLATFORM_COMPATIBILITY.md`、`docs/PRIVACY.md`、`docs/RELEASE_CHECKLIST.md`；平台矩阵仅记录已验证结果，其他平台保持“未验证” |
+| 正式发布准备（版本/许可证/安全渠道/首次贡献） | 进行中 | 版本与 `release_check` 校验通过；补齐 Android 本地音频覆盖包的 MIT LICENSE 与依赖/着色器许可证索引；首次贡献者快速路径与 PR 模板已更新；GitHub 私密漏洞报告当前未启用（阻塞项，待管理员开启并复核） |
 
 ## 发布与优先级原则
 

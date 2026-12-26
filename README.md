@@ -257,6 +257,8 @@ work/           本地 SDK 与临时文件，不提交
 - [发布检查清单](docs/RELEASE_CHECKLIST.md)
 - [项目视觉与功能说明书（PDF）](docs/COUNTDOWN_DAYS_SHOWCASE.pdf)
 - [贡献指南](CONTRIBUTING.md)
+- [安全策略与漏洞报告](SECURITY.md)
+- [开源许可证（MIT）](LICENSE)
 - [项目路线图](ROADMAP.md)
 - [更新日志](CHANGELOG.md)
 - [第三方开源组件与素材说明](docs/THIRD_PARTY_NOTICES.md)

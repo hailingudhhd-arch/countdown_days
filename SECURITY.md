@@ -9,7 +9,14 @@
 
 ## 报告漏洞
 
-请**不要**通过公开 Issue 披露安全问题。请使用 GitHub 仓库的 **Security → Report a vulnerability** 私信维护者，内容包括：
+请**不要**通过公开 Issue 披露安全问题。
+
+**渠道状态（2026-12-26 核验）**：本仓库的 GitHub 私密漏洞报告（Private vulnerability reporting）**当前未启用**（GitHub API `GET /repos/hailingudhhd-arch/countdown_days/private-vulnerability-reporting` 返回 `{"enabled":false}`）。维护者应在对外发布前于仓库 `Settings → Code security → Private vulnerability reporting` 中启用，启用后再使用下面的 GitHub 私密渠道。
+
+- **启用后**：请通过 GitHub 仓库的 **Security → Report a vulnerability** 私下提交。
+- **启用前**：请通过仓库拥有者在 GitHub 主页公开所列的联系方式私下联系；如果找不到可用联系方式，可以提交一个**不包含任何漏洞细节**的 Issue，仅请维护者提供私下报告渠道。不要在公开 Issue 中粘贴复现步骤、利用代码、受影响数据或敏感截图。
+
+报告内容建议包括：
 
 - 受影响的版本或提交哈希；
 - 操作系统与运行环境；
@@ -30,3 +37,7 @@
 - 需要本机已登录账号或物理接触设备的攻击；
 - 第三方系统组件自身的漏洞，请联系对应上游；
 - 用户导入的未授权音频/图片素材版权问题。
+
+## 维护者发布前检查
+
+完整发布前检查见 [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) 第 7 节与第 10 节；在私密漏洞报告启用并把状态更新到本文件之前，不应将正式 Release 标记为已完成发布准备。

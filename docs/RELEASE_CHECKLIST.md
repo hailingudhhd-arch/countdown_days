@@ -61,8 +61,8 @@
 
 ## 6. 依赖、许可证与素材
 
-- [ ] 运行 `flutter pub deps --style=compact`，核对 `docs/THIRD_PARTY_NOTICES.md` 覆盖全部直接运行时依赖与本地路径依赖（`liquid_glass_widgets`、`media_kit`、`media_kit_libs_audio`、`file_selector`、`launch_at_startup`、`crypto`、Flutter SDK 插件）。
-- [ ] 核对 `third_party/liquid_glass_widgets/LICENSE`、`third_party/liquid_glass/THIRD_PARTY_NOTICES.md`、`third_party/media_kit_libs_android_audio` 许可证说明存在且与上游一致。
+- [ ] 运行 `flutter pub deps --style=compact --no-dev`，核对 `docs/THIRD_PARTY_NOTICES.md` 覆盖全部直接运行时依赖（`flutter`、`flutter_localizations`、`liquid_glass_widgets`、`media_kit`、`media_kit_libs_audio`、`media_kit_libs_android_audio` 本地覆盖、`file_selector`、`launch_at_startup`、`crypto`）与传递依赖说明；确认 `package:media_kit` 虽传递引入 `http` 等包，应用业务代码与初始化路径不会主动发起网络请求（2026-12-26 核验：Android 无 `INTERNET` 权限，Dart 业务层无 HTTP 调用）。
+- [ ] 核对 `third_party/liquid_glass_widgets/LICENSE`、`third_party/liquid_glass/THIRD_PARTY_NOTICES.md`、`third_party/media_kit_libs_android_audio/LICENSE`（若缺失则按上游 MIT 文本补齐）及 `shaders/` 中各许可证声明存在且与上游一致。
 - [ ] 核对 14 张内置壁纸逐张来源与许可证：`assets/licenses/BACKGROUNDS-NOTICES.md`、`AESTHETIC-WALLPAPERS-MIT.txt`、`NORDIC-WALLPAPERS-MIT.txt`、`ROSE-PINE-WALLPAPERS-CC0-1.0.txt`、`DRACULA-WALLPAPER-MIT.txt`，确认打包后的 `assets/licenses/` 完整。
 - [ ] 确认仓库不包含未授权音频；若发布安装包内置 67 首 OGG，发布负责人确认版权/分发授权，并核对包内 `assets/audio/library/` 文件完整且通过 SHA-256 去重测试。
 - [ ] 检查 `dependency-audit` / OSV-Scanner 报告无未处理漏洞；如有，记录 CVE、影响范围、处置（升级/豁免理由）与复测结果。
@@ -70,8 +70,8 @@
 
 ## 7. 安全策略与社区文档
 
-- [ ] `SECURITY.md` 中的漏洞报告渠道可用且与实际仓库设置一致（GitHub Security Advisories / 私下渠道），不要求公开披露未修复漏洞。
-- [ ] `CONTRIBUTING.md` 的首次贡献流程、分支/PR 规范、提交前检查与代码签名要求仍准确。
+- [ ] `SECURITY.md` 中的漏洞报告渠道可用且与实际仓库设置一致：截至 2026-12-26 核验，GitHub 私密漏洞报告 API `private-vulnerability-reporting` 返回 `{"enabled":false}`。发布前必须由仓库管理员在 `Settings → Code security → Private vulnerability reporting` 启用，并再次调用该接口确认 `enabled=true`；未启用前保持 `SECURITY.md` 中的“未启用”说明，且不得把正式 Release 标记为已完成发布准备。
+- [ ] `CONTRIBUTING.md` 的首次贡献流程、分支/PR 规范、提交前检查与代码签名要求仍准确；Issue/PR 模板中的命令与 `.github/workflows/ci.yml` 保持一致。
 - [ ] Issue/PR 模板、许可证说明、行为守则（如启用）与仓库实际文件一致。
 - [ ] 文档链接检查无死链：README、ARCHITECTURE、TROUBLESHOOTING、PLATFORM_COMPATIBILITY、PRIVACY、RELEASE_CHECKLIST、DEVELOPMENT、THIRD_PARTY_NOTICES、COUNTDOWN_DAYS_SHOWCASE.pdf。
 
@@ -108,4 +108,5 @@
 4. Linux 未在桌面环境运行验证。
 5. 除 Windows 本机外，其他平台没有真实设备验证记录；如按预发布（pre-release）发布，必须在 Release Notes 中明确标注。
 6. 仓库不包含 67 首内置 OGG 音频，需确认发布资产的音库授权与完整性。
-7. `SECURITY.md` 的私有漏洞报告渠道需要在 GitHub 仓库设置中启用并复核（见第五阶段审查记录/最终提交说明）。
+7. GitHub 私密漏洞报告功能当前未启用（2026-12-26 通过 API 核验 `enabled=false`），`SECURITY.md` 已如实标注并给出启用前过渡渠道；仓库管理员启用并复核前，此项阻塞正式 Release。
+8. `docs/COUNTDOWN_DAYS_SHOWCASE.pdf` 为第一阶段与第二阶段之前的快照（测试数 227、CI 7 个 job，提交 `576d877` / run `51957093696`），本轮按“已存在不覆盖”要求未修改；正式发布前如继续附带该 PDF，需由发布负责人确认是否重新生成以匹配 228 项测试与 8 个 CI job 的现状。
