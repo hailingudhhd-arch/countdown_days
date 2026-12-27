@@ -500,6 +500,42 @@ class CountdownController extends ChangeNotifier {
     return operation;
   }
 
+  /// Read-only scan for managed cover/audio files that no event references.
+  /// Enqueued on the mutation queue so it never observes a half-applied import.
+  Future<OrphanResourceScanResult> scanOrphanResources() {
+    final operation = _mutationQueue.then((_) async {
+      await initialize();
+      if (_hasReadError) {
+        throw StateError('Countdown storage is in read-only recovery mode.');
+      }
+      final service = _requireFullBackupService();
+      return service.scanOrphanResources(List<CountdownEvent>.of(_events));
+    });
+    _mutationQueue = operation.then<void>((_) {}).catchError((Object _) {});
+    return operation;
+  }
+
+  /// Deletes previously previewed [orphans] only after re-checking them against
+  /// the current events; callers must obtain explicit user confirmation first.
+  Future<OrphanResourceCleanupResult> cleanupOrphanResources(
+    List<OrphanResource> orphans,
+  ) {
+    final planned = List<OrphanResource>.of(orphans);
+    final operation = _mutationQueue.then((_) async {
+      await initialize();
+      if (_hasReadError) {
+        throw StateError('Countdown storage is in read-only recovery mode.');
+      }
+      final service = _requireFullBackupService();
+      return service.cleanupOrphanResources(
+        events: List<CountdownEvent>.of(_events),
+        orphans: planned,
+      );
+    });
+    _mutationQueue = operation.then<void>((_) {}).catchError((Object _) {});
+    return operation;
+  }
+
   FullBackupService _requireFullBackupService() {
     final service = fullBackupService;
     if (service == null) {

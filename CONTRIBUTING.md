@@ -34,7 +34,7 @@ flutter test --no-pub --coverage --coverage-path=coverage/lcov.info
 dart tool/coverage_report.dart --input coverage/lcov.info --markdown coverage/coverage-summary.md --json coverage/coverage-summary.json --enforce
 ```
 
-也可以直接运行 `scripts/check.ps1`（Windows）或 `scripts/check.sh`（macOS/Linux）一次完成上述检查。修改全局工具链版本、`pubspec.yaml` 版本或安装脚本默认版本时，同步更新 `CHANGELOG.md` 与配置一致性测试 `test/tooling_config_test.dart`；当前测试总数为 228 项。
+也可以直接运行 `scripts/check.ps1`（Windows）或 `scripts/check.sh`（macOS/Linux）一次完成上述检查。修改全局工具链版本、`pubspec.yaml` 版本或安装脚本默认版本时，同步更新 `CHANGELOG.md` 与配置一致性测试 `test/tooling_config_test.dart`；当前测试总数为 270 项。
 
 ## 代码与设计约定
 
@@ -63,7 +63,7 @@ chore: update CI workflow
 ## Pull Request
 
 - 描述改动解决的问题、实现方式和用户可见变化，关联对应 Issue。
-- 写明已运行的检查与测试结果（当前基线 228 项）；未执行的平台构建/真机验证请明确标注，不把 CI 编译通过写成真机验证通过。
+- 写明已运行的检查与测试结果（当前基线 270 项）；未执行的平台构建/真机验证请明确标注，不把 CI 编译通过写成真机验证通过。
 - 界面改动附截图或短录屏（桌面端优先真实运行截图，不用 AI 生成界面图替代）；涉及数据格式时说明迁移与回退路径。
 - 保持 PR 聚焦，及时响应审查意见，不强制推送覆盖他人的工作。维护者会在方便时审查；若一周没有回应，可以在 PR 里礼貌提醒。
 

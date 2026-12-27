@@ -21,7 +21,7 @@
   - [ ] `dart tool/verify_toolchain.dart` 版本校验通过；
   - [ ] `dart format --output=none --set-exit-if-changed lib test tool` 0 改动；
   - [ ] `flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；
-  - [ ] `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info` 全部通过（当前基线 228 项）；
+  - [ ] `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info` 全部通过（当前基线 270 项）；
   - [ ] `tool/coverage_report.dart --enforce` 达标：核心业务 ≥ 90%、存储 ≥ 83%、导入导出 ≥ 84%、全量 `lib/` ≥ 82%。
 - [ ] 当前覆盖率记录与最近一次 CI Job Summary/`coverage-report` artifact 一致；没有为凑数字添加无业务断言价值的测试。
 - [ ] 涉及日期、重复周期、存储或导入导出的改动已补充对应边界与异常回归测试。
@@ -109,4 +109,4 @@
 5. 除 Windows 本机外，其他平台没有真实设备验证记录；如按预发布（pre-release）发布，必须在 Release Notes 中明确标注。
 6. 仓库不包含 67 首内置 OGG 音频，需确认发布资产的音库授权与完整性。
 7. GitHub 私密漏洞报告功能当前未启用（2026-12-26 通过 API 核验 `enabled=false`），`SECURITY.md` 已如实标注并给出启用前过渡渠道；仓库管理员启用并复核前，此项阻塞正式 Release。
-8. `docs/COUNTDOWN_DAYS_SHOWCASE.pdf` 为第一阶段与第二阶段之前的快照（测试数 227、CI 7 个 job，提交 `576d877` / run `51957093696`），本轮按“已存在不覆盖”要求未修改；正式发布前如继续附带该 PDF，需由发布负责人确认是否重新生成以匹配 228 项测试与 8 个 CI job 的现状。
+8. `docs/COUNTDOWN_DAYS_SHOWCASE.pdf` 为第一阶段与第二阶段之前的快照（测试数 227、CI 7 个 job，提交 `576d877` / run `51957093696`），本轮按“已存在不覆盖”要求未修改；正式发布前如继续附带该 PDF，需由发布负责人确认是否重新生成以匹配当前 270 项测试与 8 个 CI job 的现状。

@@ -3823,6 +3823,20 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
     }
   }
 
+  Future<void> _runOrphanResourceCleanupFlow() async {
+    if (_isDataTransferBusy) {
+      return;
+    }
+    setState(() => _isDataTransferBusy = true);
+    try {
+      await showCountdownOrphanResourceCleanupFlow(context, widget.controller);
+    } finally {
+      if (mounted) {
+        setState(() => _isDataTransferBusy = false);
+      }
+    }
+  }
+
   Future<void> _setLaunchAtStartup(bool enabled) async {
     setState(() => _isSavingLaunchAtStartup = true);
     try {
@@ -4436,7 +4450,8 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
                 '导出全部或按分类、目标日期筛选的事件为 JSON；导入会先校验 schemaVersion 与 SHA-256 摘要，'
                 '预览确认后才写入，并在导入前自动备份。兼容旧版 schemaVersion 1 文件。\n'
                 '完整备份（.cdbak）会额外打包封面和音频，并分别计算 SHA-256；导入采用暂存与事务日志，'
-                '失败自动回滚，不破坏原有数据。',
+                '失败自动回滚，不破坏原有数据。\n'
+                '“扫描无用资源”只做预览，确认后才删除没有被任何事件引用的封面或音频。',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -4490,6 +4505,18 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
                               : _runFullBackupImportFlow,
                           icon: const Icon(Icons.settings_backup_restore),
                           label: const Text('导入完整备份 (.cdbak)'),
+                        ),
+                      ),
+                    ),
+                    JellyButton(
+                      child: LiquidGlassCapsule(
+                        child: TextButton.icon(
+                          key: const ValueKey('scan-orphan-resources-button'),
+                          onPressed: _isDataTransferBusy
+                              ? null
+                              : _runOrphanResourceCleanupFlow,
+                          icon: const Icon(Icons.cleaning_services_outlined),
+                          label: const Text('扫描无用资源'),
                         ),
                       ),
                     ),

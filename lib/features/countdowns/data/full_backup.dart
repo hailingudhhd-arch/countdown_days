@@ -164,6 +164,97 @@ class FullBackupRecoveryResult {
   final int deletedResourceCount;
 }
 
+enum OrphanResourceKind { cover, audio }
+
+/// A managed cover/audio file that is not referenced by any current event.
+class OrphanResource {
+  const OrphanResource({
+    required this.kind,
+    required this.path,
+    required this.fileName,
+    required this.byteSize,
+    required this.modifiedAt,
+  });
+
+  final OrphanResourceKind kind;
+  final String path;
+  final String fileName;
+  final int byteSize;
+  final DateTime modifiedAt;
+
+  String get kindLabel => kind == OrphanResourceKind.cover ? '封面' : '音频';
+
+  String get relativeLabel =>
+      '${kind == OrphanResourceKind.cover ? 'covers' : 'sounds'}/$fileName';
+
+  @override
+  bool operator ==(Object other) {
+    return other is OrphanResource && other.kind == kind && other.path == path;
+  }
+
+  @override
+  int get hashCode => Object.hash(kind, path);
+
+  @override
+  String toString() => 'OrphanResource($kind, $path, $byteSize bytes)';
+}
+
+class OrphanResourceScanResult {
+  OrphanResourceScanResult({
+    required List<OrphanResource> orphans,
+    required this.scannedFileCount,
+    required this.ignoredFileCount,
+  }) : orphans = List<OrphanResource>.unmodifiable(orphans);
+
+  /// Orphans sorted by kind (covers first) and then by normalized path.
+  final List<OrphanResource> orphans;
+  final int scannedFileCount;
+  final int ignoredFileCount;
+
+  int get coverCount =>
+      orphans.where((orphan) => orphan.kind == OrphanResourceKind.cover).length;
+  int get audioCount =>
+      orphans.where((orphan) => orphan.kind == OrphanResourceKind.audio).length;
+  int get totalCount => orphans.length;
+  int get totalBytes =>
+      orphans.fold(0, (total, orphan) => total + orphan.byteSize);
+  bool get isEmpty => orphans.isEmpty;
+}
+
+class OrphanResourceCleanupFailure {
+  const OrphanResourceCleanupFailure({
+    required this.resource,
+    required this.message,
+  });
+
+  final OrphanResource resource;
+  final String message;
+}
+
+class OrphanResourceCleanupResult {
+  OrphanResourceCleanupResult({
+    required List<OrphanResource> deleted,
+    required List<OrphanResource> skipped,
+    required List<OrphanResourceCleanupFailure> failures,
+  }) : deleted = List<OrphanResource>.unmodifiable(deleted),
+       skipped = List<OrphanResource>.unmodifiable(skipped),
+       failures = List<OrphanResourceCleanupFailure>.unmodifiable(failures);
+
+  final List<OrphanResource> deleted;
+
+  /// Files that were no longer orphans when re-checked (for example because an
+  /// event started referencing them), already gone, or requested twice.
+  final List<OrphanResource> skipped;
+  final List<OrphanResourceCleanupFailure> failures;
+
+  int get deletedCount => deleted.length;
+  int get skippedCount => skipped.length;
+  int get failedCount => failures.length;
+  int get deletedBytes =>
+      deleted.fold(0, (total, resource) => total + resource.byteSize);
+  bool get hasFailures => failures.isNotEmpty;
+}
+
 enum _ArchiveEntryKind { jsonFile, cover, audio }
 
 class _PlannedResource {
@@ -967,6 +1058,161 @@ class FullBackupService {
       restoredEventCount: journal.previousEvents.length,
       deletedResourceCount: deletedResources,
     );
+  }
+
+  /// Scans the managed `covers/` and `sounds/` directories and returns files
+  /// that are not referenced by any event in [events]. Read-only: never
+  /// deletes anything.
+  Future<OrphanResourceScanResult> scanOrphanResources(
+    List<CountdownEvent> events,
+  ) async {
+    final references = _collectReferencedPaths(List<CountdownEvent>.of(events));
+    final workspace = await _workspaceDirectory(create: false);
+    final orphans = <OrphanResource>[];
+    var scanned = 0;
+    var ignored = 0;
+
+    Future<void> scanDirectory({
+      required Directory directory,
+      required OrphanResourceKind kind,
+      required Set<String> allowedExtensions,
+      required Map<String, String> referenced,
+    }) async {
+      if (!await directory.exists()) {
+        return;
+      }
+      try {
+        await for (final entity in directory.list(followLinks: false)) {
+          if (entity is! File) {
+            continue;
+          }
+          final fileName = _fileBaseName(entity.path);
+          if (!_isManagedResourceFileName(fileName, allowedExtensions)) {
+            ignored += 1;
+            continue;
+          }
+          final FileStat stat;
+          try {
+            stat = await entity.stat();
+          } on FileSystemException {
+            ignored += 1;
+            continue;
+          }
+          if (stat.type != FileSystemEntityType.file) {
+            ignored += 1;
+            continue;
+          }
+          scanned += 1;
+          if (referenced.containsKey(_pathKey(entity.path))) {
+            continue;
+          }
+          orphans.add(
+            OrphanResource(
+              kind: kind,
+              path: _normalizedPath(entity.path),
+              fileName: fileName,
+              byteSize: stat.size < 0 ? 0 : stat.size,
+              modifiedAt: stat.modified,
+            ),
+          );
+        }
+      } on FileSystemException catch (error) {
+        throw FullBackupException(
+          '无法扫描${kind == OrphanResourceKind.cover ? '封面' : '音频'}资源目录：${error.message}',
+        );
+      }
+    }
+
+    await scanDirectory(
+      directory: Directory('${workspace.path}${Platform.pathSeparator}covers'),
+      kind: OrphanResourceKind.cover,
+      allowedExtensions: allowedCoverImageExtensions,
+      referenced: references.covers,
+    );
+    await scanDirectory(
+      directory: Directory('${workspace.path}${Platform.pathSeparator}sounds'),
+      kind: OrphanResourceKind.audio,
+      allowedExtensions: allowedAudioFileExtensions,
+      referenced: references.sounds,
+    );
+    orphans.sort((left, right) {
+      final kindComparison = left.kind.index.compareTo(right.kind.index);
+      if (kindComparison != 0) {
+        return kindComparison;
+      }
+      return _pathKey(left.path).compareTo(_pathKey(right.path));
+    });
+    return OrphanResourceScanResult(
+      orphans: orphans,
+      scannedFileCount: scanned,
+      ignoredFileCount: ignored,
+    );
+  }
+
+  /// Deletes only files in [orphans] that are still unreferenced managed
+  /// orphans when re-scanned against [events] at cleanup time. Anything that
+  /// became referenced, disappeared, or was not part of the fresh scan is
+  /// skipped. Each deletion goes through the managed store for its kind.
+  Future<OrphanResourceCleanupResult> cleanupOrphanResources({
+    required List<CountdownEvent> events,
+    required List<OrphanResource> orphans,
+  }) async {
+    final current = await scanOrphanResources(events);
+    final freshByKey = <String, OrphanResource>{
+      for (final orphan in current.orphans) _pathKey(orphan.path): orphan,
+    };
+    final deleted = <OrphanResource>[];
+    final skipped = <OrphanResource>[];
+    final failures = <OrphanResourceCleanupFailure>[];
+    final processed = <String>{};
+    for (final requested in orphans) {
+      final key = _pathKey(requested.path);
+      if (!processed.add(key)) {
+        skipped.add(requested);
+        continue;
+      }
+      final fresh = freshByKey[key];
+      if (fresh == null || fresh.kind != requested.kind) {
+        skipped.add(requested);
+        continue;
+      }
+      try {
+        if (fresh.kind == OrphanResourceKind.cover) {
+          await coverImageStore.delete(fresh.path);
+        } else {
+          await audioFileStore.delete(fresh.path);
+        }
+        if (await File(fresh.path).exists()) {
+          throw const FileSystemException('删除后文件仍然存在。');
+        }
+        deleted.add(fresh);
+      } on Object catch (error) {
+        failures.add(
+          OrphanResourceCleanupFailure(resource: fresh, message: '$error'),
+        );
+      }
+    }
+    return OrphanResourceCleanupResult(
+      deleted: deleted,
+      skipped: skipped,
+      failures: failures,
+    );
+  }
+
+  static bool _isManagedResourceFileName(
+    String fileName,
+    Set<String> allowedExtensions,
+  ) {
+    final separatorIndex = fileName.lastIndexOf('.');
+    if (separatorIndex <= 0 || separatorIndex == fileName.length - 1) {
+      return false;
+    }
+    final stem = fileName.substring(0, separatorIndex);
+    if (!_safeTransactionIdPattern.hasMatch(stem)) {
+      return false;
+    }
+    final extension = fileName.substring(separatorIndex + 1).toLowerCase();
+    return allowedExtensions.contains(extension);
   }
 
   Future<_PreparedTransaction> _prepareTransaction({

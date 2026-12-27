@@ -167,7 +167,15 @@ assets/audio/<file>
 4. 成功收尾：清理 `previous` 事件引用、但导入后不再被引用的旧封面/音频（删除失败仅写入 `cleanupWarnings`，不回滚已提交数据）；清理暂存目录与事务日志；控制器此时才替换内存事件并通知界面。
 5. 失败回滚：提交前失败不修改事件 JSON 并删除本次新资源与暂存；JSON 保存或回读校验失败时重新写回 `previous` 并回读确认，成功后删除新资源并清理日志；若回滚写入也失败，保留新资源与事务日志并抛出 `failureState: rollbackFailed`，界面提示使用导入前快照。
 6. 启动恢复：控制器加载仓库前调用 `recoverInterruptedImport`。无日志时清理残留 `staging/` 与日志 `.tmp`；有日志时若仓库数据仍等于日志中的 `previousCountdowns`，视为未提交并删除日志列出的新资源、写回 `previous` 并回读验证；若数据已变化视为已提交，仅清理暂存与日志。日志损坏或路径越界会抛 `FullBackupException`，控制器进入只读保护状态，不改动本地数据。
-7. 孤儿资源扫描与人工确认清理尚未实现；当前不会自动删除未被任何事件引用的历史文件。
+7. 旧资源清理与孤儿扫描：完整备份成功提交后仍只清理 `previous` 事件曾引用且不再被引用的资源；其他历史遗留的无引用文件由下方“孤儿资源扫描与确认清理”单独处理，不自动删除。
+
+### 孤儿资源扫描与确认清理
+
+- `FullBackupService.scanOrphanResources(events)` 为只读操作：只遍历 `countdown_days/covers/` 与 `countdown_days/sounds/` 下的直接普通文件，且文件名必须匹配 `<事件ID>.<受支持扩展名>`（ID 仅 `[A-Za-z0-9_-]{1,128}`，封面 `jpg/jpeg/png/webp/gif/bmp`，音频 `mp3/wav/m4a/aac/ogg`）。子目录、符号链接、`.tmp`/`.bak`、未知扩展名和其他文件计入 `ignoredFileCount`，不会被删除或计入扫描数。
+- 引用集合来自当前所有事件的 `coverImagePath` / `soundPath`，按规范化绝对路径比较（Windows 忽略大小写）；结果按封面→音频、路径排序，包含文件名、类型、字节数与修改时间，以及 `scannedFileCount`、`ignoredFileCount`、分类数量与 `totalBytes`。
+- `cleanupOrphanResources(events:, orphans:)` 仅接收预览得到的孤儿项，并在删除前重新扫描当前事件：只有“请求列表中且重扫仍为孤儿、类型一致”的文件才会经 `FileCoverImageStore.delete` / `FileAudioFileStore.delete` 删除（存储层再次校验受管目录和文件名）。重新扫描时已被引用、已不存在或重复请求的项进入 `skipped`；单个删除异常进入 `failures` 并继续其他项；已删除项不回滚。不在重扫结果中的任意路径不会被删除。
+- `CountdownController` 将扫描与清理都排入 `_mutationQueue` 串行执行，只读保护状态下拒绝；设置页“扫描无用资源”只在 `supportsFullBackup` 时显示。空结果显示提示；非空先打开预览展示数量、可释放空间、前 30 个文件、非受管文件忽略说明与不可恢复提示，取消不执行删除，确认后报告删除/跳过/失败数量。没有任何后台自动清理。
+- 测试：`test/features/countdowns/data/orphan_resource_scanner_test.dart` 覆盖扫描统计与忽略规则、目录不存在、清理前重扫跳过新引用与非法路径、单文件删除失败继续；`test/features/countdowns/presentation/countdown_resource_cleanup_test.dart` 覆盖预览、空结果、取消不删除、确认删除、跳过/失败报告与不可用模式。
 
 ### 测试
 
@@ -190,10 +198,10 @@ assets/audio/<file>
 
 - `quality` 运行 `flutter test --coverage --coverage-path=coverage/lcov.info --reporter expanded`，失败时输出失败用例注解。
 - `tool/coverage_report.dart` 解析 lcov，按模块统计行覆盖率并生成 Markdown/JSON 摘要；`--enforce` 门槛：核心业务（领域模型 + 控制器）≥ 90%、存储与文件读写 ≥ 83%、JSON 导入导出链路 ≥ 84%、全部 `lib/` ≥ 82%。
-- 本地当前基线：核心 92.67%（683/737）、存储 85.16%（568/667）、导入导出 86.49%（1024/1184）、整体 84.91%（7464/8791）。
+- 本地当前基线（2026-12-27，270 项测试）：核心 91.29%（734/804）、存储 85.54%（1284/1501）、导入导出 84.22%（1340/1591）、整体 84.87%（8686/10235）。
 - CI 上传 `coverage-report` artifact（`lcov.info`、Markdown、JSON、`flutter-test.log`，保留 14 天），并在 Job Summary 展示摘要。
 - GitHub Actions 展示方式评估：采用仓库原生的 Job Summary（`$GITHUB_STEP_SUMMARY` Markdown 表格）+ artifact 下载完整报告，不引入 Codecov/Coveralls 或 PR 评论机器人，避免额外账号、外部令牌与第三方服务依赖；每次运行在 Actions 页面即可看到模块覆盖率、门槛与最低覆盖文件。
-- 核心模块覆盖检查（2026-12-26，228 项测试）：核心业务（领域模型 + 控制器）92.67%（683/737），存储与文件读写 85.16%（568/667），JSON 导入导出链路 86.49%（1024/1184），全部 `lib/` 84.91%（7464/8791）。重点文件：`countdown_event.dart` 93.79%（287/306，含重复周期与日期规则）、`countdown_controller.dart` 90.56%（211/233，事件管理）、`countdown_repository.dart` 89.15%（115/129，存储）、`countdown_exchange.dart` 87.92%（211/240）、`countdown_store_codec.dart` 91.30%（63/69）；重复周期与闰年/月末/夏令时边界由 `test/features/countdowns/domain/` 下对应测试覆盖，不为追求数字新增无业务断言价值的测试。
+- 核心模块覆盖检查（2026-12-27，270 项测试）：核心业务（领域模型 + 控制器）91.29%（734/804），存储与文件读写 85.54%（1284/1501），JSON 导入导出链路 84.22%（1340/1591），全部 `lib/` 84.87%（8686/10235）。重点文件：`countdown_event.dart` 93.79%（287/306，含重复周期与日期规则）、`countdown_controller.dart` 87.33%（262/300，事件管理）、`countdown_repository.dart` 90.14%（128/142，存储）、`countdown_exchange.dart` 87.92%（211/240）、`countdown_store_codec.dart` 91.30%（63/69）、`full_backup.dart` 85.63%（703/821）；重复周期与闰年/月末/夏令时边界由 `test/features/countdowns/domain/` 下对应测试覆盖，不为追求数字新增无业务断言价值的测试。
 
 ### 构建产物归档
 
@@ -254,7 +262,7 @@ assets/audio/<file>
 - 每个缺陷修复至少补一项回归测试；日期相关改动补闰年、月末、跨年、跨午夜或 UTC 边界用例。
 - 仓库测试使用 `Directory.systemTemp.createTemp` 并在 `tearDown` 删除目录。
 - 组件测试优先使用内存仓库和确定性时间，不依赖真实时钟与网络。
-- 配置一致性测试位于 `test/tooling_config_test.dart`；修改 `toolchain_versions.json`、`.fvmrc`、`pubspec.yaml` 版本/Dart 约束、安装脚本默认版本、平台应用标识或 `CHANGELOG.md` 版本段时需同步维护。当前测试总数为 260 项（数据持久化阶段二完成时）。
+- 配置一致性测试位于 `test/tooling_config_test.dart`；修改 `toolchain_versions.json`、`.fvmrc`、`pubspec.yaml` 版本/Dart 约束、安装脚本默认版本、平台应用标识或 `CHANGELOG.md` 版本段时需同步维护。当前测试总数为 270 项（数据持久化阶段三完成时）。
 - 测试数量与结果以实际运行为准，不把 CI 构建通过写成真机验证通过。
 
 ## 发布检查清单

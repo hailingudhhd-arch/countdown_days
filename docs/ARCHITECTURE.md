@@ -5,7 +5,7 @@
 - 版本基线：`pubspec.yaml` 的 `0.1.2+3`（版本名 `0.1.2`，构建号 `3`）
 - 工具链：Flutter `3.47.1`、Dart `3.13.1`，固定值见 `toolchain_versions.json`
 - 应用标识：Android/Linux/Windows 为 `io.github.hailingudhhd.countdown_days`，iOS/macOS Bundle ID 为 `io.github.hailingudhhd.countdownDays`
-- 测试基线：228 项 Flutter 单元/组件测试（2026-12-26 本地运行）
+- 测试基线：270 项 Flutter 单元/组件测试（2026-12-27 本地运行）
 
 ## 1. 系统上下文
 
@@ -262,7 +262,15 @@ sequenceDiagram
 - 合并模式只保存新增事件引用的资源；全部重复时不创建快照、不写存储。空备份替换非空现有数据会被拒绝。
 - 失败语义：暂存/快照/日志/资源写入失败时事件 JSON 不变并清理本次新资源；JSON 提交或回读验证失败时先写回 `previous`，确认成功后再删除新资源；若回滚写入也失败则保留新资源与事务日志，等待下次启动恢复，并提示使用导入前快照。
 - 启动恢复：`CountdownController._load()` 在 `repository.load()` 前调用 `FullBackupService.recoverInterruptedImport`。无日志时清理残留 `staging/` 子目录与日志 `.tmp`；存在有效日志时比对当前仓库数据与日志中的 `previousCountdowns`——相同视为未提交，删除日志列出的受管新资源并写回 `previous` 后回读验证；不同视为已提交，仅清理暂存与日志。日志损坏或越界时抛出 `FullBackupException`，控制器进入只读保护状态而不改数据。
-- 尚未实现：孤儿资源扫描与用户确认清理属于后续阶段；当前完整替换后仅清理 `previous` 事件曾引用、且导入后不再被引用的受管资源，不会删除其他历史遗留的无引用文件，更不会未经确认自动清理。
+- 导入成功后的旧资源清理仅覆盖 `previous` 事件曾引用、且导入后不再被引用的受管资源；其他历史遗留的无引用文件不会被自动删除。
+
+### 6.1.1 孤儿资源扫描与确认清理
+
+`FullBackupService.scanOrphanResources(events)` 与 `cleanupOrphanResources(events:, orphans:)` 复用同一 `directoryProvider` 和受管存储，只处理 `countdown_days/covers/` 与 `countdown_days/sounds/`：
+
+- 扫描（只读）：跳过子目录/符号链接；只统计直接位于目录下、文件名符合 `<受管事件ID>.<受支持扩展名>` 的普通文件（事件 ID 仅 `[A-Za-z0-9_-]`、1–128 字符；封面扩展名 `jpg/jpeg/png/webp/gif/bmp`，音频扩展名 `mp3/wav/m4a/aac/ogg`，大小写不敏感）。`.tmp`、`.bak`、未知扩展名、含空格文件名等非受管文件计入 `ignoredFileCount` 并保持不动。引用路径按与存储层一致的规范化路径比较（Windows 忽略大小写），返回按封面→音频、路径排序的 `OrphanResource` 列表，以及 `scannedFileCount`、`ignoredFileCount`、各类型数量与 `totalBytes`。
+- 清理（仅用户确认后）：接收预览时的 `orphans` 与当前事件，先重新执行一次扫描；仅删除“本次请求中、重扫后仍是无引用受管文件且类型一致”的交集，去重后逐项调用 `coverImageStore.delete` / `audioFileStore.delete`（由存储层再次校验目录与文件名），删除后检查文件确已消失。若预览后文件被某条事件引用、已被移动/删除或重复提交，则计入 `skipped` 不删除；单个文件删除异常写入 `failures` 并继续处理其余文件，不回滚已成功删除的其他无用文件。任意伪造路径不在重扫结果中，永远不会被删除。
+- `CountdownController.scanOrphanResources()` / `cleanupOrphanResources()` 与导入导出共用 `_mutationQueue` 串行执行；存储只读保护状态下拒绝操作。界面“扫描无用资源”在 `supportsFullBackup` 时显示：空结果显示“没有发现无用资源”；否则打开清理预览（计数、空间、前 30 个文件与忽略说明），取消不写任何数据，确认后才调用清理并报告删除/跳过/失败数量。不存在后台或自动清理路径。
 
 ## 7. Liquid Glass 渲染子系统
 

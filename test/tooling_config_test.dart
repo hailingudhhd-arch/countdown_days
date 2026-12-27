@@ -144,4 +144,70 @@ void main() {
       );
     }
   });
+
+  test('CI workflows pin actions and cache all five platform builds', () {
+    final workflowFiles = Directory('.github')
+        .listSync(recursive: true, followLinks: false)
+        .whereType<File>()
+        .where(
+          (file) => file.path.endsWith('.yml') || file.path.endsWith('.yaml'),
+        )
+        .toList();
+    expect(workflowFiles, isNotEmpty);
+
+    final usesPattern = RegExp(r'uses:\s*([^\s#]+)(?:\s*#\s*(.*))?$');
+    for (final file in workflowFiles) {
+      for (final line in file.readAsLinesSync()) {
+        final match = usesPattern.firstMatch(line.trim());
+        if (match == null) {
+          continue;
+        }
+        final action = match.group(1)!;
+        if (action.startsWith('./')) {
+          continue;
+        }
+        expect(
+          action,
+          matches(RegExp(r'^[^@]+@[0-9a-f]{40}$')),
+          reason: '${file.path} must pin $action to a full commit SHA',
+        );
+      }
+    }
+
+    final ci = File('.github/workflows/ci.yml').readAsStringSync();
+    expect(
+      RegExp(r'actions/checkout@[0-9a-f]{40} # v7\.0\.1').allMatches(ci).length,
+      7,
+    );
+    expect(ci, isNot(contains('actions/checkout@v4')));
+    for (final job in <String>['android', 'linux', 'windows', 'macos', 'ios']) {
+      expect(
+        RegExp('^  $job:', multiLine: true).hasMatch(ci),
+        isTrue,
+        reason: 'ci.yml must keep the $job platform job',
+      );
+    }
+    expect(
+      RegExp(r'name: Cache pub dependencies').allMatches(ci).length,
+      6,
+      reason: 'quality and all five platform jobs must cache pub dependencies',
+    );
+    expect(ci, contains("hashFiles('pubspec.lock')"));
+    expect(ci, contains('name: Cache Gradle dependencies'));
+    expect(
+      ci,
+      contains(
+        "hashFiles('android/**/*.gradle*', "
+        "'android/gradle/wrapper/gradle-wrapper.properties', "
+        "'android/gradle.properties')",
+      ),
+    );
+    expect(ci, contains('--enforce'));
+    expect(
+      ci,
+      contains(
+        'needs: [quality, dependency-audit, android, linux, windows, macos, ios]',
+      ),
+    );
+  });
 }

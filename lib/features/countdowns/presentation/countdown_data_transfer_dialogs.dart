@@ -531,6 +531,269 @@ Future<void> showCountdownFullBackupExportFlow(
   );
 }
 
+Future<void> showCountdownOrphanResourceCleanupFlow(
+  BuildContext context,
+  CountdownController controller,
+) async {
+  if (!controller.supportsFullBackup) {
+    await _showMessageDialog(
+      context,
+      title: '资源清理不可用',
+      message: '当前运行模式未启用本地资源目录扫描。',
+      isError: true,
+    );
+    return;
+  }
+  final OrphanResourceScanResult scan;
+  try {
+    scan = await controller.scanOrphanResources();
+  } on Object catch (error) {
+    if (context.mounted) {
+      await _showMessageDialog(
+        context,
+        title: '无法扫描本地资源',
+        message: '$error',
+        isError: true,
+      );
+    }
+    return;
+  }
+  if (!context.mounted) {
+    return;
+  }
+  if (scan.isEmpty) {
+    final ignored = scan.ignoredFileCount == 0
+        ? ''
+        : '\n\n已忽略 ${scan.ignoredFileCount} 个非受管文件（临时文件、未知扩展名或子目录等），不会被删除。';
+    await _showMessageDialog(
+      context,
+      title: '没有发现无用资源',
+      message:
+          '已扫描 ${scan.scannedFileCount} 个受管封面和音频文件，'
+          '全部正在被事件引用。$ignored',
+    );
+    return;
+  }
+
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (_) => CountdownOrphanCleanupPreviewDialog(scan: scan),
+  );
+  if (confirmed != true || !context.mounted) {
+    return;
+  }
+
+  final OrphanResourceCleanupResult result;
+  try {
+    result = await controller.cleanupOrphanResources(scan.orphans);
+  } on Object catch (error) {
+    if (context.mounted) {
+      await _showMessageDialog(
+        context,
+        title: '清理无用资源失败',
+        message: '$error\n\n未完成的删除不会回滚已删除的其他无用文件；可重新扫描确认剩余项。',
+        isError: true,
+      );
+    }
+    return;
+  }
+  if (!context.mounted) {
+    return;
+  }
+  final failureLines = result.failures
+      .take(5)
+      .map(
+        (failure) => '• ${failure.resource.relativeLabel}：${failure.message}',
+      )
+      .join('\n');
+  final remainingFailures = result.failedCount > 5
+      ? '\n… 还有 ${result.failedCount - 5} 个失败项'
+      : '';
+  final lines = <String>[
+    '已删除 ${result.deletedCount} 个无用文件，释放 ${_formatByteSize(result.deletedBytes)}。',
+    if (result.skippedCount > 0)
+      '跳过 ${result.skippedCount} 个文件（已被事件引用、已不存在或重复提交）。',
+    if (result.hasFailures)
+      '删除失败 ${result.failedCount} 个：\n$failureLines$remainingFailures',
+  ];
+  await _showMessageDialog(
+    context,
+    title: result.hasFailures ? '部分无用资源清理失败' : '无用资源清理完成',
+    message: lines.join('\n\n'),
+    isError: result.hasFailures,
+  );
+}
+
+class CountdownOrphanCleanupPreviewDialog extends StatelessWidget {
+  const CountdownOrphanCleanupPreviewDialog({required this.scan, super.key});
+
+  final OrphanResourceScanResult scan;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return _TransferDialogFrame(
+      key: const ValueKey('orphan-cleanup-preview-dialog'),
+      icon: Icons.cleaning_services_outlined,
+      title: '无用资源清理预览',
+      subtitle: '只删除当前没有被任何事件引用的受管封面和音频',
+      footer: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton(
+            key: const ValueKey('cancel-orphan-cleanup-button'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            key: const ValueKey('confirm-orphan-cleanup-button'),
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            icon: const Icon(Icons.delete_outline_rounded),
+            label: Text('确认删除 ${scan.totalCount} 个文件'),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _StatusBadge(
+                icon: Icons.cleaning_services_outlined,
+                label: '共 ${scan.totalCount} 个无引用文件',
+                color: theme.colorScheme.error,
+              ),
+              _StatusBadge(
+                icon: Icons.sd_storage_outlined,
+                label: '可释放 ${_formatByteSize(scan.totalBytes)}',
+                color: Colors.teal,
+              ),
+              _StatusBadge(
+                icon: Icons.fact_check_outlined,
+                label: '已扫描 ${scan.scannedFileCount} 个受管文件',
+                color: Colors.blueGrey,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _StatChip(label: '无引用封面', value: '${scan.coverCount}'),
+              _StatChip(label: '无引用音频', value: '${scan.audioCount}'),
+              _StatChip(label: '无引用文件', value: '${scan.totalCount}'),
+              _StatChip(
+                label: '可释放空间',
+                value: _formatByteSize(scan.totalBytes),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '确认前不会删除任何文件。清理时会重新扫描当前事件引用：'
+            '如果某个文件在预览后被事件引用、已被移动或删除，会自动跳过。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (scan.ignoredFileCount > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              '已忽略 ${scan.ignoredFileCount} 个非受管文件（临时文件、未知扩展名、非受管文件名或子目录等），不会被删除。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          Text(
+            '待清理文件',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 6),
+          for (final orphan in scan.orphans.take(30))
+            _OrphanResourceRow(resource: orphan),
+          if (scan.orphans.length > 30)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '仅展示前 30 个，共 ${scan.orphans.length} 个无引用文件。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          const SizedBox(height: 10),
+          Text(
+            '删除后无法恢复；如果仍需保留这些文件，请先取消并导出完整备份。'
+            '应用不会在未经你确认的情况下自动清理任何资源。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OrphanResourceRow extends StatelessWidget {
+  const _OrphanResourceRow({required this.resource});
+
+  final OrphanResource resource;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isCover = resource.kind == OrphanResourceKind.cover;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Icon(
+            isCover ? Icons.image_outlined : Icons.audio_file_outlined,
+            size: 18,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  resource.relativeLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  '${resource.kindLabel} · ${_formatByteSize(resource.byteSize)} · '
+                  '${_formatBackupDateTime(resource.modifiedAt)}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class CountdownFullBackupImportPreviewDialog extends StatefulWidget {
   const CountdownFullBackupImportPreviewDialog({
     required this.fileName,

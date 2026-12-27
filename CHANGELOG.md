@@ -23,6 +23,15 @@
 - 文档同步：README、ARCHITECTURE、DEVELOPMENT、PRIVACY、TROUBLESHOOTING 补充 `.cdbak` 结构、SHA-256 完整性边界（非数字签名、不防有意篡改）、事务/恢复流程、隐私数据项与故障排查。
 - 新增 21 项测试（`full_backup_test.dart` 15 项服务/事务/恢复测试；数据迁移界面测试新增完整备份预览、全重复禁用合并、导出流程、导入取消/确认、篡改备份拒绝与 `.cdbak` 解码上限共 6 项），全量 260 项通过；`dart format` 与 `flutter analyze --no-pub --fatal-infos --fatal-warnings` 通过。孤儿资源扫描与人工确认清理留待阶段三，尚未实现。
 
+### 数据持久化与资源管理（阶段三：孤儿资源扫描与确认清理）
+
+- `FullBackupService` 新增只读 `scanOrphanResources(events)`：遍历 `countdown_days/covers/` 与 `countdown_days/sounds/` 的直接普通文件，只识别符合 `<受管事件ID>.<受支持扩展名>` 的受管资源，按规范化路径与当前事件的封面/音频引用比对（Windows 忽略大小写），返回无引用文件列表、分类数量、文件大小/修改时间、已扫描受管文件数与被忽略非受管文件数；忽略子目录、符号链接、`.tmp`/`.bak`、未知扩展名等文件且绝不删除。
+- `FullBackupService.cleanupOrphanResources(events:, orphans:)`：只接受预览得到的孤儿项，删除前重新扫描当前事件；仅删除仍为无引用受管文件且类型一致的请求项，经 `FileCoverImageStore.delete` / `FileAudioFileStore.delete` 删除并确认文件消失；预览后又被引用、已不存在或重复的项计入跳过，单文件失败记录后继续其余项，不删除重扫结果之外的任意路径。
+- `CountdownController` 新增 `scanOrphanResources()` / `cleanupOrphanResources()`，与导入导出共用串行 `_mutationQueue`，只读保护状态下拒绝操作；不新增后台自动清理。
+- 设置“数据迁移与备份”新增“扫描无用资源”按钮：无引用文件为空时直接提示扫描结果；非空时打开清理预览对话框，展示无引用数量、可释放空间、已扫描/已忽略文件数、前 30 个文件与不可恢复提示；取消不修改任何文件，确认后显示删除、跳过与失败摘要。临时文件、备份文件等非受管文件不会被删除。
+- 文档同步：README、ARCHITECTURE、DEVELOPMENT、PRIVACY、TROUBLESHOOTING 补充孤儿扫描规则、清理安全校验、确认流程与失败排查。
+- 新增 10 项测试（`orphan_resource_scanner_test.dart` 4 项：扫描与忽略统计、目录不存在、清理重扫跳过新引用/非法路径、单文件失败继续；`countdown_resource_cleanup_test.dart` 5 项：预览、空结果、取消不删除与确认删除、跳过/失败报告、不可用模式；`tooling_config_test.dart` 1 项：所有 GitHub Actions 固定完整 SHA、CI 保留五平台 job 与 pub/Gradle 缓存并依赖完整汇总），全量 270 项通过；本地全量覆盖率核心 91.29%、存储 85.54%、导入导出 84.22%、整体 84.87%，全部门槛通过；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题。阶段提交时 CI 尚未运行，Kotlin/Android 构建与真实设备验证仍待完成。
+
 ### 正式发布准备
 
 - 版本一致性：核验 `pubspec.yaml` 为语义化版本 `0.1.2+3`（标签应为 `v0.1.2`），`installer/countdown_days.iss` 默认版本 `0.1.2` 与 `CHANGELOG.md` 的 `[0.1.2]` 段一致；`dart tool/release_check.dart --manifest-only` 与 `--tag v0.1.2` 本地校验通过并成功生成发布说明。`[Unreleased]` 中的改动尚未升版本，正式打标签前由发布负责人决定版本号与日期。
