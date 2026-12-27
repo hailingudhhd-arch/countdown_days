@@ -283,6 +283,84 @@ void main() {
     expect(withoutSound.soundPath, isNull);
     expect(withoutSound.soundName, isNull);
   });
+
+  test('normalizes imported timezone offsets for timed events', () {
+    const targetAt = '2026-12-31T23:30:00+08:00';
+    const createdAt = '2026-12-01T08:00:00+08:00';
+    const startAt = '2026-12-01T09:00:00+08:00';
+    const milestoneAt = '2026-12-30T18:00:00+08:00';
+    final event = CountdownEvent.fromImportedJson(<String, dynamic>{
+      'id': 'offset-timed',
+      'title': '带时区的时间',
+      'targetAt': targetAt,
+      'allDay': false,
+      'repeatRule': 'none',
+      'emoji': '⏰',
+      'colorValue': 0xFF6750A4,
+      'isPinned': false,
+      'note': '',
+      'createdAt': createdAt,
+      'startAt': startAt,
+      'milestones': <Object>[
+        <String, Object>{'label': '截止', 'targetAt': milestoneAt},
+      ],
+    });
+
+    final expectedTarget = DateTime.parse(targetAt).toLocal();
+    final expectedCreatedAt = DateTime.parse(createdAt).toLocal();
+    final expectedStartAt = DateTime.parse(startAt).toLocal();
+    final expectedMilestone = DateTime.parse(milestoneAt).toLocal();
+    expect(event.targetAt.isUtc, isFalse);
+    expect(event.targetAt, expectedTarget);
+    expect(event.targetAt.hour, expectedTarget.hour);
+    expect(event.createdAt.isUtc, isFalse);
+    expect(event.createdAt, expectedCreatedAt);
+    expect(event.startAt!.isUtc, isFalse);
+    expect(event.startAt, expectedStartAt);
+    expect(event.milestones.single.targetAt.isUtc, isFalse);
+    expect(event.milestones.single.targetAt, expectedMilestone);
+  });
+
+  test('all-day imports keep written calendar dates across offsets', () {
+    final event = CountdownEvent.fromImportedJson(<String, dynamic>{
+      'id': 'offset-allday',
+      'title': '带时区的全天事件',
+      'targetAt': '2027-01-01T00:15:00+08:00',
+      'allDay': true,
+      'repeatRule': 'none',
+      'emoji': '📅',
+      'colorValue': 0xFF6750A4,
+      'isPinned': false,
+      'note': '',
+      'createdAt': '2026-12-01T08:00:00+08:00',
+      'startAt': '2026-12-01T00:00:00+08:00',
+      'milestones': <Object>[
+        <String, Object>{
+          'label': '准备',
+          'targetAt': '2026-12-15T00:00:00+08:00',
+        },
+      ],
+    });
+
+    expect(
+      (event.targetAt.year, event.targetAt.month, event.targetAt.day),
+      (2027, 1, 1),
+    );
+    expect((event.targetAt.hour, event.targetAt.minute), (0, 15));
+    expect(
+      (event.startAt!.year, event.startAt!.month, event.startAt!.day),
+      (2026, 12, 1),
+    );
+    expect(
+      (
+        event.milestones.single.targetAt.year,
+        event.milestones.single.targetAt.month,
+        event.milestones.single.targetAt.day,
+      ),
+      (2026, 12, 15),
+    );
+    expect(event.createdAt.isUtc, isFalse);
+  });
 }
 
 CountdownEvent _event({

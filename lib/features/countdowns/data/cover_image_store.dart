@@ -29,6 +29,8 @@ const Set<String> allowedCoverImageExtensions = <String>{
   'bmp',
 };
 
+const int maximumCoverBytes = 10 * 1024 * 1024;
+
 class FileCoverImageStore implements CoverImageStore {
   FileCoverImageStore({CoverImageDirectoryProvider? directoryProvider})
     : _store = ManagedFileStore(
@@ -37,6 +39,7 @@ class FileCoverImageStore implements CoverImageStore {
         subdirectory: 'covers',
         allowedExtensions: allowedCoverImageExtensions,
         label: 'Cover',
+        maximumBytes: maximumCoverBytes,
       );
 
   final ManagedFileStore _store;
@@ -68,6 +71,7 @@ class MemoryCoverImageStore implements CoverImageStore {
     root: _root,
     allowedExtensions: allowedCoverImageExtensions,
     label: 'Cover',
+    maximumBytes: maximumCoverBytes,
   );
 
   Map<String, Uint8List> get images => _store.bytesByPath;

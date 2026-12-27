@@ -1230,105 +1230,118 @@ class FullBackupService {
     );
     await stagingDirectory.create(recursive: true);
 
-    final coverAssets =
-        '${stagingDirectory.path}${Platform.pathSeparator}assets'
-        '${Platform.pathSeparator}covers';
-    final audioAssets =
-        '${stagingDirectory.path}${Platform.pathSeparator}assets'
-        '${Platform.pathSeparator}audio';
-    await Directory(coverAssets).create(recursive: true);
-    await Directory(audioAssets).create(recursive: true);
+    try {
+      final coverAssets =
+          '${stagingDirectory.path}${Platform.pathSeparator}assets'
+          '${Platform.pathSeparator}covers';
+      final audioAssets =
+          '${stagingDirectory.path}${Platform.pathSeparator}assets'
+          '${Platform.pathSeparator}audio';
+      await Directory(coverAssets).create(recursive: true);
+      await Directory(audioAssets).create(recursive: true);
 
-    final stagedCoverPaths = <String, String>{};
-    for (final entry in archive.coverFiles.entries) {
-      final fileName = entry.key.substring('assets/covers/'.length);
-      final stagedPath = '$coverAssets${Platform.pathSeparator}$fileName';
-      final file = File(stagedPath);
-      await file.writeAsBytes(entry.value, flush: true);
-      if ((await file.length()) != entry.value.length) {
-        throw FullBackupException('写入封面暂存文件失败：${entry.key}');
+      final stagedCoverPaths = <String, String>{};
+      for (final entry in archive.coverFiles.entries) {
+        final fileName = entry.key.substring('assets/covers/'.length);
+        final stagedPath = '$coverAssets${Platform.pathSeparator}$fileName';
+        final file = File(stagedPath);
+        await file.writeAsBytes(entry.value, flush: true);
+        if ((await file.length()) != entry.value.length) {
+          throw FullBackupException('写入封面暂存文件失败：${entry.key}');
+        }
+        stagedCoverPaths[entry.key] = stagedPath;
       }
-      stagedCoverPaths[entry.key] = stagedPath;
-    }
-    final stagedAudioPaths = <String, String>{};
-    for (final entry in archive.audioFiles.entries) {
-      final fileName = entry.key.substring('assets/audio/'.length);
-      final stagedPath = '$audioAssets${Platform.pathSeparator}$fileName';
-      final file = File(stagedPath);
-      await file.writeAsBytes(entry.value, flush: true);
-      if ((await file.length()) != entry.value.length) {
-        throw FullBackupException('写入音频暂存文件失败：${entry.key}');
+      final stagedAudioPaths = <String, String>{};
+      for (final entry in archive.audioFiles.entries) {
+        final fileName = entry.key.substring('assets/audio/'.length);
+        final stagedPath = '$audioAssets${Platform.pathSeparator}$fileName';
+        final file = File(stagedPath);
+        await file.writeAsBytes(entry.value, flush: true);
+        if ((await file.length()) != entry.value.length) {
+          throw FullBackupException('写入音频暂存文件失败：${entry.key}');
+        }
+        stagedAudioPaths[entry.key] = stagedPath;
       }
-      stagedAudioPaths[entry.key] = stagedPath;
-    }
 
-    final referencedCoverPaths = <String>{};
-    final referencedAudioPaths = <String>{};
-    for (final event in eventsToImport) {
-      final coverPath = event.coverImagePath;
-      if (coverPath != null && coverPath.isNotEmpty) {
-        referencedCoverPaths.add(coverPath);
+      final referencedCoverPaths = <String>{};
+      final referencedAudioPaths = <String>{};
+      for (final event in eventsToImport) {
+        final coverPath = event.coverImagePath;
+        if (coverPath != null && coverPath.isNotEmpty) {
+          referencedCoverPaths.add(coverPath);
+        }
+        final soundPath = event.soundPath;
+        if (soundPath != null && soundPath.isNotEmpty) {
+          referencedAudioPaths.add(soundPath);
+        }
       }
-      final soundPath = event.soundPath;
-      if (soundPath != null && soundPath.isNotEmpty) {
-        referencedAudioPaths.add(soundPath);
-      }
-    }
-    final sortedCoverRefs = referencedCoverPaths.toList()..sort();
-    final sortedAudioRefs = referencedAudioPaths.toList()..sort();
-    final coversDirectory = '${workspace.path}${Platform.pathSeparator}covers';
-    final soundsDirectory = '${workspace.path}${Platform.pathSeparator}sounds';
+      final sortedCoverRefs = referencedCoverPaths.toList()..sort();
+      final sortedAudioRefs = referencedAudioPaths.toList()..sort();
+      final coversDirectory =
+          '${workspace.path}${Platform.pathSeparator}covers';
+      final soundsDirectory =
+          '${workspace.path}${Platform.pathSeparator}sounds';
 
-    final resources = <_PlannedResource>[];
-    var coverIndex = 0;
-    for (final archivePath in sortedCoverRefs) {
-      coverIndex += 1;
-      final stagedPath = stagedCoverPaths[archivePath];
-      if (stagedPath == null) {
-        throw FullBackupException('备份包缺少引用的封面资源：$archivePath');
+      final resources = <_PlannedResource>[];
+      var coverIndex = 0;
+      for (final archivePath in sortedCoverRefs) {
+        coverIndex += 1;
+        final stagedPath = stagedCoverPaths[archivePath];
+        if (stagedPath == null) {
+          throw FullBackupException('备份包缺少引用的封面资源：$archivePath');
+        }
+        final extension = _archiveExtension(archivePath);
+        final storageId = 'full_${transactionId}_cover_$coverIndex';
+        resources.add(
+          _PlannedResource(
+            kind: _ArchiveEntryKind.cover,
+            archivePath: archivePath,
+            storageId: storageId,
+            extension: extension,
+            stagedPath: stagedPath,
+            expectedManagedPath:
+                '$coversDirectory${Platform.pathSeparator}'
+                '$storageId.$extension',
+          ),
+        );
       }
-      final extension = _archiveExtension(archivePath);
-      final storageId = 'full_${transactionId}_cover_$coverIndex';
-      resources.add(
-        _PlannedResource(
-          kind: _ArchiveEntryKind.cover,
-          archivePath: archivePath,
-          storageId: storageId,
-          extension: extension,
-          stagedPath: stagedPath,
-          expectedManagedPath:
-              '$coversDirectory${Platform.pathSeparator}'
-              '$storageId.$extension',
-        ),
+      var audioIndex = 0;
+      for (final archivePath in sortedAudioRefs) {
+        audioIndex += 1;
+        final stagedPath = stagedAudioPaths[archivePath];
+        if (stagedPath == null) {
+          throw FullBackupException('备份包缺少引用的音频资源：$archivePath');
+        }
+        final extension = _archiveExtension(archivePath);
+        final storageId = 'full_${transactionId}_sound_$audioIndex';
+        resources.add(
+          _PlannedResource(
+            kind: _ArchiveEntryKind.audio,
+            archivePath: archivePath,
+            storageId: storageId,
+            extension: extension,
+            stagedPath: stagedPath,
+            expectedManagedPath:
+                '$soundsDirectory${Platform.pathSeparator}'
+                '$storageId.$extension',
+          ),
+        );
+      }
+      return _PreparedTransaction(
+        transactionId: transactionId,
+        stagingDirectory: stagingDirectory,
+        resources: resources,
       );
-    }
-    var audioIndex = 0;
-    for (final archivePath in sortedAudioRefs) {
-      audioIndex += 1;
-      final stagedPath = stagedAudioPaths[archivePath];
-      if (stagedPath == null) {
-        throw FullBackupException('备份包缺少引用的音频资源：$archivePath');
-      }
-      final extension = _archiveExtension(archivePath);
-      final storageId = 'full_${transactionId}_sound_$audioIndex';
-      resources.add(
-        _PlannedResource(
-          kind: _ArchiveEntryKind.audio,
-          archivePath: archivePath,
-          storageId: storageId,
-          extension: extension,
-          stagedPath: stagedPath,
-          expectedManagedPath:
-              '$soundsDirectory${Platform.pathSeparator}'
-              '$storageId.$extension',
-        ),
+    } on Object {
+      // The staging directory was created before it could be returned to the
+      // caller. Clean it up here so a failed preparation never leaves an
+      // untracked staging folder behind.
+      await _cleanupStagingDirectory(
+        stagingDirectory,
+        stagingRootPath: stagingRoot.path,
       );
+      rethrow;
     }
-    return _PreparedTransaction(
-      transactionId: transactionId,
-      stagingDirectory: stagingDirectory,
-      resources: resources,
-    );
   }
 
   Future<String> _readResourceForExport({

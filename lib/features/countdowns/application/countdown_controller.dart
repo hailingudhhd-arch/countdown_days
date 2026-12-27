@@ -160,14 +160,14 @@ class CountdownController extends ChangeNotifier {
         final id = _nextId(createdAt);
         if (coverBytes != null) {
           newCoverPath = await coverImageStore.save(
-            eventId: _nextCoverStorageId(id),
+            eventId: _nextCoverStorageId(),
             bytes: coverBytes,
             extension: coverExtension!,
           );
         }
         if (soundBytes != null) {
           newSoundPath = await audioFileStore.save(
-            eventId: _nextSoundStorageId(id),
+            eventId: _nextSoundStorageId(),
             bytes: soundBytes,
             extension: soundExtension!,
           );
@@ -235,14 +235,14 @@ class CountdownController extends ChangeNotifier {
         oldSoundPath = events[index].soundPath;
         if (coverBytes != null) {
           newCoverPath = await coverImageStore.save(
-            eventId: _nextCoverStorageId(event.id),
+            eventId: _nextCoverStorageId(),
             bytes: coverBytes,
             extension: coverExtension!,
           );
         }
         if (soundBytes != null) {
           newSoundPath = await audioFileStore.save(
-            eventId: _nextSoundStorageId(event.id),
+            eventId: _nextSoundStorageId(),
             bytes: soundBytes,
             extension: soundExtension!,
           );
@@ -625,16 +625,16 @@ class CountdownController extends ChangeNotifier {
     return candidate;
   }
 
-  String _nextCoverStorageId(String eventId) {
+  String _nextCoverStorageId() {
     _coverSequence += 1;
     final timestamp = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
-    return '${eventId}_cover_${timestamp}_$_coverSequence';
+    return 'media_${timestamp}_cover_$_coverSequence';
   }
 
-  String _nextSoundStorageId(String eventId) {
+  String _nextSoundStorageId() {
     _coverSequence += 1;
     final timestamp = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
-    return '${eventId}_sound_${timestamp}_$_coverSequence';
+    return 'media_${timestamp}_sound_$_coverSequence';
   }
 
   static void _validateCoverInput({

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -136,6 +137,43 @@ void main() {
       expect(await outside.readAsBytes(), <int>[9]);
     },
   );
+
+  test('rejects covers larger than the shared 10 MB limit', () async {
+    expect(maximumCoverBytes, 10 * 1024 * 1024);
+    final oversized = Uint8List(maximumCoverBytes + 1);
+
+    await expectLater(
+      Future.sync(
+        () => store.save(
+          eventId: 'oversized',
+          bytes: oversized,
+          extension: 'png',
+        ),
+      ),
+      throwsArgumentError,
+    );
+    final coverDirectory = Directory(
+      '${temporaryRoot.path}${Platform.pathSeparator}countdown_days'
+      '${Platform.pathSeparator}covers',
+    );
+    final leftovers = await coverDirectory.exists()
+        ? await coverDirectory.list().toList()
+        : const <FileSystemEntity>[];
+    expect(leftovers, isEmpty);
+
+    final memoryStore = MemoryCoverImageStore();
+    await expectLater(
+      Future.sync(
+        () => memoryStore.save(
+          eventId: 'oversized',
+          bytes: oversized,
+          extension: 'png',
+        ),
+      ),
+      throwsArgumentError,
+    );
+    expect(memoryStore.images, isEmpty);
+  });
 
   test(
     'memory store snapshots bytes, overwrites, and guards deletion',

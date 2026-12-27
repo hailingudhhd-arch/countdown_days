@@ -290,7 +290,7 @@ class CountdownExchange {
 
       final CountdownEvent parsed;
       try {
-        parsed = CountdownEvent.fromJson(rawEvent);
+        parsed = CountdownEvent.fromImportedJson(rawEvent);
       } on FormatException catch (error) {
         errors.add(
           CountdownImportIssue(

@@ -478,6 +478,38 @@ void main() {
       expect(plan.result, hasLength(1500));
       expect(plan.result.toSet(), hasLength(1500));
     });
+
+    test('normalizes timezone offsets when previewing imported events', () {
+      const targetAt = '2026-12-31T23:30:00+08:00';
+      final rawEvents = <Object>[
+        <String, Object>{
+          'id': 'offset-1',
+          'title': '跨时区导入',
+          'targetAt': targetAt,
+          'createdAt': '2026-12-01T08:00:00+08:00',
+          'allDay': false,
+          'repeatRule': 'none',
+          'emoji': '⏰',
+          'colorValue': 0xFF6750A4,
+          'isPinned': false,
+        },
+      ];
+      final source = jsonEncode(<String, Object>{
+        'schemaVersion': 2,
+        'integrity': <String, Object>{
+          'algorithm': 'sha256',
+          'digest': CountdownStoreCodec.digestFor(rawEvents),
+        },
+        'events': rawEvents,
+      });
+
+      final preview = CountdownExchange.inspect(source, existing: const []);
+
+      expect(preview.canImport, isTrue);
+      final imported = preview.events.single;
+      expect(imported.targetAt.isUtc, isFalse);
+      expect(imported.targetAt, DateTime.parse(targetAt).toLocal());
+    });
   });
 }
 

@@ -763,6 +763,50 @@ void main() {
     );
     expect(error.message, contains('日期格式无效'));
   });
+
+  test('准备阶段暂存失败会清理暂存目录且不修改现有数据', () async {
+    final env = createEnvironment('staging-failure');
+    final existingEvent = _event('existing', title: '保留事件');
+    await env.repository.save(<CountdownEvent>[existingEvent]);
+
+    final oversizedFileName = '${'a' * 300}.png';
+    final archiveCoverPath = 'assets/covers/$oversizedFileName';
+    final incoming = _event(
+      'incoming',
+      title: '无法写入暂存的事件',
+      coverImagePath: archiveCoverPath,
+    );
+    final countdownsBytes = _encodeV2Events(<CountdownEvent>[incoming]);
+    final bytes = _zipBackup(
+      manifest: _manifestJson(eventCount: 1, coverCount: 1, audioCount: 0),
+      countdownsBytes: countdownsBytes,
+      covers: <String, List<int>>{archiveCoverPath: _pngBytes},
+      audio: const <String, List<int>>{},
+      eventDigest: _sha256Hex(countdownsBytes),
+    );
+
+    final error = await _captureBackupError(
+      () => env.service.importArchive(
+        repository: env.repository,
+        bytes: bytes,
+        existing: <CountdownEvent>[existingEvent],
+        mode: CountdownImportMode.replace,
+      ),
+    );
+
+    expect(error.message, contains('无法将完整备份资源写入暂存区'));
+    final stagingRoot = Directory(
+      '${env.workspacePath}${Platform.pathSeparator}staging',
+    );
+    final stagingEntries = await stagingRoot.exists()
+        ? await stagingRoot.list().toList()
+        : const <FileSystemEntity>[];
+    expect(stagingEntries, isEmpty);
+    expect(await env.journalFile.exists(), isFalse);
+    final stored = await env.repository.load();
+    expect(stored, hasLength(1));
+    expect(stored!.single.id, 'existing');
+  });
 }
 
 class _FullBackupTestEnvironment {

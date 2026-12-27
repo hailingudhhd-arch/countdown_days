@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:countdown_days/features/countdowns/application/countdown_controller.dart';
 import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
+import 'package:countdown_days/features/countdowns/data/countdown_exchange.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
 import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
@@ -454,6 +455,62 @@ void main() {
     repository.loadCompleter.complete(const <CountdownEvent>[]);
 
     await expectLater(initialization, completes);
+  });
+
+  test('imported events with non-ASCII IDs can save managed media', () async {
+    final repository = MemoryCountdownRepository(initialEvents: const []);
+    final coverImageStore = MemoryCoverImageStore();
+    final audioFileStore = MemoryAudioFileStore();
+    final controller = CountdownController(
+      repository: repository,
+      coverImageStore: coverImageStore,
+      audioFileStore: audioFileStore,
+      clock: () => DateTime(2026, 8, 21, 8),
+    );
+    await controller.initialize();
+
+    final imported = CountdownEvent(
+      id: '生日/2027 🎂',
+      title: '生日',
+      targetAt: DateTime(2027, 1, 1),
+      allDay: true,
+      repeatRule: RepeatRule.none,
+      emoji: '🎂',
+      colorValue: 0xFFE91E63,
+      isPinned: false,
+      createdAt: DateTime(2026, 8, 1),
+    );
+    await controller.importEvents(<CountdownEvent>[
+      imported,
+    ], mode: CountdownImportMode.replace);
+    final saved = controller.events.single;
+    expect(saved.id, '生日/2027 🎂');
+
+    await controller.update(
+      saved,
+      coverBytes: const <int>[0x89, 0x50, 0x4E, 0x47],
+      coverExtension: 'png',
+      soundBytes: const <int>[1, 2, 3],
+      soundExtension: 'ogg',
+      soundName: '提醒.ogg',
+    );
+
+    final updated = controller.events.single;
+    expect(controller.errorMessage, isNull);
+    expect(updated.coverImagePath, isNotNull);
+    expect(updated.soundPath, isNotNull);
+    expect(
+      coverImageStore.images[updated.coverImagePath],
+      orderedEquals(<int>[0x89, 0x50, 0x4E, 0x47]),
+    );
+    expect(
+      audioFileStore.sounds[updated.soundPath],
+      orderedEquals(<int>[1, 2, 3]),
+    );
+    expect(
+      (await repository.load())!.single.coverImagePath,
+      updated.coverImagePath,
+    );
   });
 }
 

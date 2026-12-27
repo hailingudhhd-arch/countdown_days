@@ -13,7 +13,11 @@ const Object _milestonesNotProvided = Object();
 class CountdownMilestone {
   const CountdownMilestone({required this.label, required this.targetAt});
 
-  factory CountdownMilestone.fromJson(Map<String, dynamic> json) {
+  factory CountdownMilestone.fromJson(
+    Map<String, dynamic> json, {
+    bool allDay = false,
+    bool normalizeTimeZone = false,
+  }) {
     final rawLabel = json['label'];
     if (rawLabel is! String) {
       throw const FormatException('milestone label must be a string');
@@ -26,12 +30,17 @@ class CountdownMilestone {
     final parsedTarget = rawTarget is String
         ? DateTime.tryParse(rawTarget)
         : null;
-    if (parsedTarget == null) {
+    if (parsedTarget == null || rawTarget is! String) {
       throw const FormatException(
         'milestone targetAt must be an ISO-8601 date-time',
       );
     }
-    return CountdownMilestone(label: label, targetAt: parsedTarget);
+    return CountdownMilestone(
+      label: label,
+      targetAt: normalizeTimeZone
+          ? _normalizeImportedDateTime(rawTarget, parsedTarget, allDay: allDay)
+          : parsedTarget,
+    );
   }
 
   final String label;
@@ -74,7 +83,11 @@ bool _sameMilestones(
   return true;
 }
 
-List<CountdownMilestone> _readMilestones(Map<String, dynamic> json) {
+List<CountdownMilestone> _readMilestones(
+  Map<String, dynamic> json, {
+  required bool allDay,
+  required bool normalizeTimeZone,
+}) {
   final raw = json['milestones'];
   if (raw == null) {
     return const <CountdownMilestone>[];
@@ -87,9 +100,44 @@ List<CountdownMilestone> _readMilestones(Map<String, dynamic> json) {
         if (item is! Map) {
           throw const FormatException('milestone must be an object');
         }
-        return CountdownMilestone.fromJson(Map<String, dynamic>.from(item));
+        return CountdownMilestone.fromJson(
+          Map<String, dynamic>.from(item),
+          allDay: allDay,
+          normalizeTimeZone: normalizeTimeZone,
+        );
       })
       .toList(growable: false);
+}
+
+final RegExp _writtenLocalDateTimePattern = RegExp(
+  r'^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?',
+);
+
+/// Converts imported ISO-8601 values with `Z` or numeric offsets into the
+/// device's local time so display and calendar calculations stay aligned.
+///
+/// All-day events are calendar dates rather than instants: their written local
+/// date/time is preserved regardless of the device time zone, matching the
+/// existing behavior for local all-day timestamps without offsets.
+DateTime _normalizeImportedDateTime(
+  String raw,
+  DateTime parsed, {
+  required bool allDay,
+}) {
+  if (allDay) {
+    final match = _writtenLocalDateTimePattern.firstMatch(raw);
+    if (match != null) {
+      return DateTime(
+        int.parse(match[1]!),
+        int.parse(match[2]!),
+        int.parse(match[3]!),
+        int.parse(match[4] ?? '0'),
+        int.parse(match[5] ?? '0'),
+        int.parse(match[6] ?? '0'),
+      );
+    }
+  }
+  return parsed.isUtc ? parsed.toLocal() : parsed;
 }
 
 /// A user-facing snapshot of an event relative to a point in time.
@@ -152,6 +200,24 @@ class CountdownEvent {
   });
 
   factory CountdownEvent.fromJson(Map<String, dynamic> json) {
+    return CountdownEvent._fromJson(json, normalizeTimeZone: false);
+  }
+
+  /// Decodes a JSON event that is being imported from another device or file.
+  ///
+  /// Timed values carrying `Z` or numeric timezone offsets are converted to the
+  /// local time zone so previews, calendars and card labels show the intended
+  /// local instant instead of raw UTC fields. All-day values keep the calendar
+  /// date written in the import file. Persistent repository loads continue to
+  /// use [fromJson] so existing stored payloads round-trip byte-for-byte.
+  factory CountdownEvent.fromImportedJson(Map<String, dynamic> json) {
+    return CountdownEvent._fromJson(json, normalizeTimeZone: true);
+  }
+
+  static CountdownEvent _fromJson(
+    Map<String, dynamic> json, {
+    required bool normalizeTimeZone,
+  }) {
     final repeatRuleName = _readString(json, 'repeatRule');
     final RepeatRule repeatRule;
     try {
@@ -160,22 +226,41 @@ class CountdownEvent {
       throw FormatException('Unknown repeatRule: $repeatRuleName');
     }
 
+    final allDay = _readBool(json, 'allDay');
     return CountdownEvent(
       id: _readString(json, 'id'),
       title: _readString(json, 'title'),
-      targetAt: _readDateTime(json, 'targetAt'),
-      createdAt: _readDateTime(json, 'createdAt'),
-      allDay: _readBool(json, 'allDay'),
+      targetAt: _readTargetAt(
+        json,
+        'targetAt',
+        allDay: allDay,
+        normalizeTimeZone: normalizeTimeZone,
+      ),
+      createdAt: _readDateTime(
+        json,
+        'createdAt',
+        normalizeTimeZone: normalizeTimeZone,
+      ),
+      allDay: allDay,
       repeatRule: repeatRule,
       emoji: _readString(json, 'emoji'),
       colorValue: _readInt(json, 'colorValue'),
       isPinned: _readBool(json, 'isPinned'),
       note: _readNullableString(json, 'note') ?? '',
-      startAt: _readNullableDateTime(json, 'startAt'),
+      startAt: _readNullableDateTime(
+        json,
+        'startAt',
+        allDay: allDay,
+        normalizeTimeZone: normalizeTimeZone,
+      ),
       coverImagePath: _readNullableString(json, 'coverImagePath'),
       soundPath: _readNullableString(json, 'soundPath'),
       soundName: _readNullableString(json, 'soundName'),
-      milestones: _readMilestones(json),
+      milestones: _readMilestones(
+        json,
+        allDay: allDay,
+        normalizeTimeZone: normalizeTimeZone,
+      ),
     );
   }
 
@@ -624,19 +709,43 @@ class CountdownEvent {
     throw FormatException('$key must be an integer');
   }
 
-  static DateTime _readDateTime(Map<String, dynamic> json, String key) {
+  static DateTime _readDateTime(
+    Map<String, dynamic> json,
+    String key, {
+    required bool normalizeTimeZone,
+  }) {
     final value = _readString(json, key);
     final parsed = DateTime.tryParse(value);
     if (parsed == null) {
       throw FormatException('$key must be an ISO-8601 date-time');
     }
-    return parsed;
+    return normalizeTimeZone
+        ? _normalizeImportedDateTime(value, parsed, allDay: false)
+        : parsed;
+  }
+
+  static DateTime _readTargetAt(
+    Map<String, dynamic> json,
+    String key, {
+    required bool allDay,
+    required bool normalizeTimeZone,
+  }) {
+    final value = _readString(json, key);
+    final parsed = DateTime.tryParse(value);
+    if (parsed == null) {
+      throw FormatException('$key must be an ISO-8601 date-time');
+    }
+    return normalizeTimeZone
+        ? _normalizeImportedDateTime(value, parsed, allDay: allDay)
+        : parsed;
   }
 
   static DateTime? _readNullableDateTime(
     Map<String, dynamic> json,
-    String key,
-  ) {
+    String key, {
+    bool allDay = false,
+    required bool normalizeTimeZone,
+  }) {
     final value = _readNullableString(json, key);
     if (value == null) {
       return null;
@@ -645,7 +754,9 @@ class CountdownEvent {
     if (parsed == null) {
       throw FormatException('$key must be an ISO-8601 date-time or null');
     }
-    return parsed;
+    return normalizeTimeZone
+        ? _normalizeImportedDateTime(value, parsed, allDay: allDay)
+        : parsed;
   }
 
   @override
