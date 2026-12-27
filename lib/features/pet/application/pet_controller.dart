@@ -14,11 +14,15 @@ class PetController extends ChangeNotifier {
   final PetRepository repository;
   final PetClock _clock;
   Future<void> _writeQueue = Future<void>.value();
+  Future<void>? _initialization;
   bool _isLoading = true;
   bool _isDisposed = false;
+  String? _loadError;
   PetCompanion _companion;
 
   bool get isLoading => _isLoading;
+  bool get canWrite => !_isLoading && _loadError == null;
+  String? get loadError => _loadError;
   PetCompanion get companion => _companion.withTimeDecay(_clock());
 
   String get statusMessage {
@@ -46,13 +50,29 @@ class PetController extends ChangeNotifier {
       !_sameDay(companion.lastInviteAt, _clock());
 
   Future<void> initialize() async {
+    final pending = _initialization;
+    if (pending != null) {
+      await pending;
+      return;
+    }
+
+    final completer = Completer<void>();
+    _initialization = completer.future;
+    _isLoading = true;
+    _loadError = null;
+    _notifySafely();
     try {
       _companion = await repository.load() ?? PetCompanion.starter(_clock());
     } on Object {
-      _companion = PetCompanion.starter(_clock());
+      // Do not replace a damaged or unreadable file with a fresh starter pet.
+      // Mutations stay blocked until a later load succeeds so the original
+      // bytes remain available for recovery.
+      _loadError = '宠物数据读取失败，已暂停保存以保护原文件。';
     } finally {
       _isLoading = false;
+      _initialization = null;
       _notifySafely();
+      completer.complete();
     }
   }
 
@@ -136,6 +156,13 @@ class PetController extends ChangeNotifier {
 
   Future<void> _mutate(PetCompanion Function(PetCompanion) mutation) {
     final operation = _writeQueue.then((_) async {
+      final pending = _initialization;
+      if (pending != null) {
+        await pending;
+      }
+      if (_loadError != null) {
+        throw const PetStorageUnavailableException();
+      }
       final next = mutation(_companion);
       // No-op mutations (duplicate check-in/reward, replayed completion) must
       // not notify listeners or rewrite the persisted JSON file. Previously a
@@ -143,9 +170,15 @@ class PetController extends ChangeNotifier {
       if (identical(next, _companion)) {
         return;
       }
+      // Persist before exposing the new state. If the atomic save fails, the
+      // in-memory companion, listeners and the on-disk file all keep the old
+      // state, so retrying cannot double-charge coins or skip rewards.
+      await repository.save(next);
+      if (_isDisposed) {
+        return;
+      }
       _companion = next;
       _notifySafely();
-      await repository.save(_companion);
     });
     _writeQueue = operation.catchError((Object _) {});
     return operation;
@@ -176,4 +209,11 @@ class PetInsufficientCoinsException implements Exception {
 
   @override
   String toString() => 'PetInsufficientCoinsException';
+}
+
+class PetStorageUnavailableException implements Exception {
+  const PetStorageUnavailableException();
+
+  @override
+  String toString() => 'PetStorageUnavailableException';
 }

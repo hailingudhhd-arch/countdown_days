@@ -124,6 +124,30 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
                 ),
                 const SizedBox(height: 8),
                 _CoinPill(coins: pet.coins, level: pet.level),
+                if (widget.controller.loadError != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    key: const ValueKey('pet-storage-error-desktop'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.errorContainer.withValues(
+                        alpha: 0.72,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      widget.controller.loadError!,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onErrorContainer,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 JellyButton(
                   borderRadius: BorderRadius.circular(999),
@@ -134,7 +158,7 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
                       key: const ValueKey('pet-face'),
                       customBorder: const CircleBorder(),
                       onTap:
-                          widget.controller.isLoading ||
+                          !widget.controller.canWrite ||
                               !widget.controller.canAfford(PetAction.play)
                           ? null
                           : () => _care(PetAction.play),
@@ -169,7 +193,9 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
                     IconButton(
                       key: const ValueKey('rename-pet-desktop'),
                       tooltip: '改名',
-                      onPressed: () => _rename(context, pet.name),
+                      onPressed: widget.controller.canWrite
+                          ? () => _rename(context, pet.name)
+                          : null,
                       icon: const Icon(Icons.edit_outlined, size: 17),
                     ),
                   ],
@@ -217,7 +243,9 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
                         label: widget.controller.canCheckIn
                             ? '签到 +10'
                             : '今日已签到',
-                        enabled: widget.controller.canCheckIn,
+                        enabled:
+                            widget.controller.canWrite &&
+                            widget.controller.canCheckIn,
                         onPressed: _checkIn,
                       ),
                     ),
@@ -229,7 +257,9 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
                         label: widget.controller.canClaimInvite
                             ? '邀请 +30'
                             : '邀请已达上限',
-                        enabled: widget.controller.canClaimInvite,
+                        enabled:
+                            widget.controller.canWrite &&
+                            widget.controller.canClaimInvite,
                         onPressed: _invite,
                       ),
                     ),
@@ -244,13 +274,14 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
   }
 
   Widget _actionButton(PetAction action, PetCompanion pet) {
-    final affordable = widget.controller.canAfford(action);
+    final enabled =
+        widget.controller.canWrite && widget.controller.canAfford(action);
     final cost = action.coinCost == 0 ? '免费' : '${action.coinCost}积分';
     return JellyButton(
       child: LiquidGlassCapsule(
         child: TextButton.icon(
           key: ValueKey('pet-action-${action.name}'),
-          onPressed: affordable ? () => _care(action) : null,
+          onPressed: enabled ? () => _care(action) : null,
           icon: Icon(switch (action) {
             PetAction.feed => Icons.restaurant_rounded,
             PetAction.play => Icons.toys_rounded,
@@ -286,22 +317,32 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
       await widget.controller.careFor(action);
     } on PetInsufficientCoinsException {
       _message('积分不足：请先签到、邀请好友或创建倒数日。');
+    } on PetStorageUnavailableException {
+      _message(widget.controller.loadError ?? '宠物数据暂时无法保存，请稍后重试。');
     } on Object {
       _message('宠物操作没有保存成功，请重试。');
     }
   }
 
   Future<void> _checkIn() async {
-    final awarded = await widget.controller.checkIn();
-    _message(awarded ? '签到成功，获得 10 积分。' : '今天已经签到过了。');
+    try {
+      final awarded = await widget.controller.checkIn();
+      _message(awarded ? '签到成功，获得 10 积分。' : '今天已经签到过了。');
+    } on Object catch (error) {
+      _message(_errorMessage(error));
+    }
   }
 
   Future<void> _invite() async {
-    await Clipboard.setData(
-      const ClipboardData(text: '来和我一起使用倒数日，陪电子宠物一起等待重要时刻。'),
-    );
-    final awarded = await widget.controller.claimInviteReward();
-    _message(awarded ? '邀请文案已复制，获得 30 积分。' : '今天已经领取过邀请奖励。');
+    try {
+      await Clipboard.setData(
+        const ClipboardData(text: '来和我一起使用倒数日，陪电子宠物一起等待重要时刻。'),
+      );
+      final awarded = await widget.controller.claimInviteReward();
+      _message(awarded ? '邀请文案已复制，获得 30 积分。' : '今天已经领取过邀请奖励。');
+    } on Object catch (error) {
+      _message(_errorMessage(error));
+    }
   }
 
   Future<void> _rename(BuildContext context, String currentName) async {
@@ -330,9 +371,20 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
       ),
     );
     input.dispose();
-    if (result != null) {
-      await widget.controller.rename(result);
+    if (result == null) {
+      return;
     }
+    try {
+      await widget.controller.rename(result);
+    } on Object catch (error) {
+      _message(_errorMessage(error));
+    }
+  }
+
+  String _errorMessage(Object error) {
+    return error is PetStorageUnavailableException
+        ? widget.controller.loadError ?? '宠物数据暂时无法保存，请稍后重试。'
+        : '宠物操作没有保存成功，请重试。';
   }
 
   void _message(String message) {

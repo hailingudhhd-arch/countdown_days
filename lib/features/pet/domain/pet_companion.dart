@@ -151,12 +151,11 @@ class PetCompanion {
     };
     var level = current.level;
     var experience = current.experience + adjustment.experience;
-    while (experience >= level * 24) {
+    while (level < 999 && experience >= level * 24) {
       experience -= level * 24;
       level += 1;
     }
-    return PetCompanion(
-      name: current.name,
+    return current.copyWith(
       level: level,
       experience: experience,
       happiness: (current.happiness + adjustment.happiness)

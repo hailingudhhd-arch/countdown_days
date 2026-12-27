@@ -43,7 +43,9 @@ class PetCompanionSheet extends StatelessWidget {
                         child: TextButton.icon(
                           key: const ValueKey('rename-pet'),
                           style: _transparentButtonStyle(),
-                          onPressed: () => _rename(context, pet.name),
+                          onPressed: controller.canWrite
+                              ? () => _rename(context, pet.name)
+                              : null,
                           icon: const Icon(Icons.edit_outlined, size: 18),
                           label: const Text('改名'),
                         ),
@@ -59,6 +61,30 @@ class PetCompanionSheet extends StatelessWidget {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
+                if (controller.loadError != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    key: const ValueKey('pet-storage-error'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.errorContainer.withValues(
+                        alpha: 0.72,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      controller.loadError!,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onErrorContainer,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 JellyButton(
                   borderRadius: BorderRadius.circular(999),
@@ -73,10 +99,10 @@ class PetCompanionSheet extends StatelessWidget {
                         splashColor: Colors.transparent,
                         highlightColor: Colors.transparent,
                         onTap:
-                            controller.isLoading ||
+                            !controller.canWrite ||
                                 !controller.canAfford(PetAction.play)
                             ? null
-                            : () => controller.careFor(PetAction.play),
+                            : () => _runCare(context, PetAction.play),
                         child: SizedBox.square(
                           dimension: 126,
                           child: Center(
@@ -153,10 +179,10 @@ class PetCompanionSheet extends StatelessWidget {
                               key: ValueKey('pet-action-${action.name}'),
                               style: _transparentButtonStyle(),
                               onPressed:
-                                  controller.isLoading ||
+                                  !controller.canWrite ||
                                       !controller.canAfford(action)
                                   ? null
-                                  : () => controller.careFor(action),
+                                  : () => _runCare(context, action),
                               icon: Icon(switch (action) {
                                 PetAction.feed => Icons.restaurant_rounded,
                                 PetAction.play => Icons.toys_rounded,
@@ -184,7 +210,7 @@ class PetCompanionSheet extends StatelessWidget {
                         child: TextButton.icon(
                           key: const ValueKey('pet-check-in'),
                           onPressed:
-                              controller.isLoading || !controller.canCheckIn
+                              !controller.canWrite || !controller.canCheckIn
                               ? null
                               : () => _checkIn(context),
                           icon: const Icon(
@@ -202,7 +228,7 @@ class PetCompanionSheet extends StatelessWidget {
                         child: TextButton.icon(
                           key: const ValueKey('pet-invite-friend'),
                           onPressed:
-                              controller.isLoading || !controller.canClaimInvite
+                              !controller.canWrite || !controller.canClaimInvite
                               ? null
                               : () => _invite(context),
                           icon: const Icon(
@@ -299,30 +325,69 @@ class PetCompanionSheet extends StatelessWidget {
       ),
     );
     nameController.dispose();
-    if (result != null) {
+    if (result == null) {
+      return;
+    }
+    try {
       await controller.rename(result);
+    } on Object catch (error) {
+      if (context.mounted) {
+        _showError(context, error);
+      }
+    }
+  }
+
+  Future<void> _runCare(BuildContext context, PetAction action) async {
+    try {
+      await controller.careFor(action);
+    } on Object catch (error) {
+      if (context.mounted) {
+        _showError(context, error);
+      }
     }
   }
 
   Future<void> _checkIn(BuildContext context) async {
-    final awarded = await controller.checkIn();
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(awarded ? '签到成功，获得 10 积分。' : '今天已经签到过了。')),
-      );
+    try {
+      final awarded = await controller.checkIn();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(awarded ? '签到成功，获得 10 积分。' : '今天已经签到过了。')),
+        );
+      }
+    } on Object catch (error) {
+      if (context.mounted) {
+        _showError(context, error);
+      }
     }
   }
 
   Future<void> _invite(BuildContext context) async {
-    await Clipboard.setData(
-      const ClipboardData(text: '来和我一起使用倒数日，陪电子宠物一起等待重要时刻。'),
-    );
-    final awarded = await controller.claimInviteReward();
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(awarded ? '邀请文案已复制，获得 30 积分。' : '今天已经领取过邀请奖励。')),
+    try {
+      await Clipboard.setData(
+        const ClipboardData(text: '来和我一起使用倒数日，陪电子宠物一起等待重要时刻。'),
       );
+      final awarded = await controller.claimInviteReward();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(awarded ? '邀请文案已复制，获得 30 积分。' : '今天已经领取过邀请奖励。'),
+          ),
+        );
+      }
+    } on Object catch (error) {
+      if (context.mounted) {
+        _showError(context, error);
+      }
     }
+  }
+
+  void _showError(BuildContext context, Object error) {
+    final message = error is PetStorageUnavailableException
+        ? controller.loadError ?? '宠物数据暂时无法保存，请稍后重试。'
+        : '操作未保存，请稍后重试。';
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   static ButtonStyle _transparentButtonStyle() {

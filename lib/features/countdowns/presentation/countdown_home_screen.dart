@@ -125,6 +125,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   late DateTime _lastCompletionCheckAt;
   final Set<String> _playedCompletionOccurrences = <String>{};
   final Set<String> _queuedCompletionRewardIds = <String>{};
+  bool _completionRewardSyncScheduled = false;
   int _heroLensIndex = 0;
   int _eventCount = 0;
   List<CountdownEvent>? _tickEvents;
@@ -148,6 +149,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     _lastStructuralMinute = _minuteOf(_nowTicker.value);
     _lastCompletionCheckAt = _nowTicker.value;
     widget.controller.addListener(_scheduleRefresh);
+    widget.petController.addListener(_onPetControllerChanged);
     widget.audioSession.addListener(_onAudioSessionChanged);
     _scheduleRefresh();
   }
@@ -172,6 +174,11 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     if (oldWidget.audioSession != widget.audioSession) {
       oldWidget.audioSession.removeListener(_onAudioSessionChanged);
       widget.audioSession.addListener(_onAudioSessionChanged);
+    }
+    if (oldWidget.petController != widget.petController) {
+      oldWidget.petController.removeListener(_onPetControllerChanged);
+      widget.petController.addListener(_onPetControllerChanged);
+      _onPetControllerChanged();
     }
   }
 
@@ -212,6 +219,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     _searchController.dispose();
     _searchFocusNode.dispose();
     widget.controller.removeListener(_scheduleRefresh);
+    widget.petController.removeListener(_onPetControllerChanged);
     widget.audioSession.removeListener(_onAudioSessionChanged);
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     WidgetsBinding.instance.removeObserver(this);
@@ -302,7 +310,6 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
 
                         final events = widget.controller.events;
                         _eventCount = events.length;
-                        _queueCompletedCountdownRewards(events);
                         final filteredEvents = _filteredEvents(events);
                         return Expanded(
                           child: Column(
@@ -709,6 +716,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     // of sorting the list a second time for the same frame.
     final events = _tickEvents ?? widget.controller.events;
     _tickEvents = null;
+    _queueCompletionRewards(events);
     final needsSecondUpdates = events.any((event) => !event.allDay);
     _refreshTimer = Timer(
       needsSecondUpdates
@@ -1449,6 +1457,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       return;
     }
 
+    var created = false;
     await _runMutation(() async {
       await widget.controller.add(
         title: result.title,
@@ -1466,34 +1475,90 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         soundExtension: result.soundExtension,
         soundName: result.soundName,
       );
-      await widget.petController.rewardForCountdownCreated();
+      created = true;
     }, successMessage: '倒数日已创建');
+    if (created) {
+      // Pet rewards are best-effort and must never turn a saved countdown into
+      // a creation failure. Reward failures are contained independently.
+      unawaited(_awardCreatedCountdownReward());
+    }
     if (mounted) {
       _resetListFilters();
     }
   }
 
-  void _queueCompletedCountdownRewards(List<CountdownEvent> events) {
-    final now = widget.controller.now;
-    Set<String>? pastIds;
-    for (final event in events) {
-      if (!event.statusAt(now).isPast) {
-        continue;
-      }
-      pastIds ??= <String>{};
-      pastIds.add(event.id);
-      // Build can run again for minute ticks, audio state changes and glass
-      // settings. Queue each completed event once instead of writing the pet
-      // save file again on every rebuild.
-      if (_queuedCompletionRewardIds.add(event.id)) {
-        unawaited(widget.petController.rewardForCountdownCompletion(event.id));
-      }
+  Future<void> _awardCreatedCountdownReward() async {
+    try {
+      await widget.petController.rewardForCountdownCreated();
+    } on Object {
+      // The countdown itself was saved; pet storage issues are reported in the
+      // pet surfaces without mislabeling the countdown operation as failed.
     }
-    if (_queuedCompletionRewardIds.isEmpty) {
+  }
+
+  void _onPetControllerChanged() {
+    if (!mounted) {
       return;
     }
-    final currentPastIds = pastIds ?? const <String>{};
-    _queuedCompletionRewardIds.retainAll(currentPastIds);
+    _queueCompletionRewards(widget.controller.events);
+  }
+
+  void _queueCompletionRewards(List<CountdownEvent> events) {
+    if (_completionRewardSyncScheduled ||
+        !mounted ||
+        !widget.petController.canWrite) {
+      return;
+    }
+    final now = widget.controller.now;
+    final completedIds = widget.petController.companion.completedCountdownIds;
+    final hasEligibleReward = events.any(
+      (event) => event.statusAt(now).isPast && !completedIds.contains(event.id),
+    );
+    if (!hasEligibleReward) {
+      _queuedCompletionRewardIds.removeWhere(
+        (id) => !events.any((event) => event.id == id),
+      );
+      return;
+    }
+    _completionRewardSyncScheduled = true;
+    // Never mutate pet state from build: defer to a microtask after the frame
+    // finishes, then process one deterministic pass with error containment.
+    Future<void>.microtask(() {
+      _completionRewardSyncScheduled = false;
+      if (!mounted) {
+        return;
+      }
+      _processCompletedCountdownRewards(widget.controller.events);
+    });
+  }
+
+  void _processCompletedCountdownRewards(List<CountdownEvent> events) {
+    if (!mounted || !widget.petController.canWrite) {
+      return;
+    }
+    final now = widget.controller.now;
+    final completedIds = widget.petController.companion.completedCountdownIds;
+    for (final event in events) {
+      if (!event.statusAt(now).isPast || completedIds.contains(event.id)) {
+        continue;
+      }
+      // Build can run again for minute ticks, audio state changes and glass
+      // settings, and pet listeners fire on every save. Queue each eligible
+      // completion at most once while it is in flight or already recorded.
+      if (!_queuedCompletionRewardIds.add(event.id)) {
+        continue;
+      }
+      unawaited(
+        widget.petController
+            .rewardForCountdownCompletion(event.id)
+            .then<void>(
+              (_) => _queuedCompletionRewardIds.remove(event.id),
+              onError: (Object _) {
+                _queuedCompletionRewardIds.remove(event.id);
+              },
+            ),
+      );
+    }
   }
 
   Future<void> _copySummary(CountdownEvent event) async {
