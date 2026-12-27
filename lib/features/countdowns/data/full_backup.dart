@@ -463,29 +463,36 @@ class FullBackupService {
 
     final Map<String, Uint8List> files;
     try {
-      final decoder = ZipDecoder();
-      final archive = decoder.decodeBytes(bytes, verify: true);
-      final headerNames = decoder.directory.fileHeaders
-          .map((header) => header.filename)
-          .toList(growable: false);
-      if (headerNames.isEmpty || archive.isEmpty) {
+      final directory = ZipDirectory();
+      directory.read(InputMemoryStream(bytes));
+      final headers = directory.fileHeaders;
+      if (headers.isEmpty) {
         throw const FullBackupException('所选文件不是有效的 .cdbak 完整备份压缩包或已损坏。');
       }
-      if (headerNames.length != headerNames.toSet().length) {
+      if (headers.length !=
+          headers.map((header) => header.filename).toSet().length) {
         throw const FullBackupException('备份包包含重复的文件条目。');
       }
-      if (archive.length > maximumFullBackupEntries) {
+      if (headers.length > maximumFullBackupEntries) {
         throw const FullBackupException('备份包内的文件条目数量超过上限。');
       }
       files = <String, Uint8List>{};
       var totalBytes = 0;
-      for (final entry in archive) {
-        final name = entry.name;
-        if (entry.isSymbolicLink) {
+      for (final header in headers) {
+        final name = header.filename;
+        final zipFile = header.file;
+        if (zipFile == null || zipFile.filename != name) {
+          throw const FullBackupException('完整备份压缩包已损坏，无法读取文件目录。');
+        }
+        final isUnixSymlink =
+            (header.versionMadeBy >> 8) == 3 &&
+            ((header.externalFileAttributes >> 16) & 0xf000) == 0xa000;
+        if (isUnixSymlink) {
           throw FullBackupException('备份包包含不支持的符号链接：$name');
         }
         _validateArchiveEntryPath(name);
-        if (entry.isDirectory || name.endsWith('/')) {
+        final isDirectory = name.endsWith('/') || name.endsWith('\\');
+        if (isDirectory) {
           if (!_allowedDirectoryNames.contains(name)) {
             throw FullBackupException('备份包包含不支持的目录条目：$name');
           }
@@ -498,18 +505,48 @@ class FullBackupService {
         if (files.containsKey(name)) {
           throw FullBackupException('备份包包含重复的文件条目：$name');
         }
+        if ((header.generalPurposeBitFlag & 0x1) != 0 ||
+            (zipFile.flags & 0x1) != 0) {
+          throw FullBackupException('备份包包含不支持的加密文件条目：$name');
+        }
+        if ((zipFile.compressionMethod != CompressionType.none &&
+                zipFile.compressionMethod != CompressionType.deflate &&
+                zipFile.compressionMethod != CompressionType.bzip2) ||
+            zipFile.compressionMethod !=
+                switch (header.compressionMethod) {
+                  0 => CompressionType.none,
+                  8 => CompressionType.deflate,
+                  12 => CompressionType.bzip2,
+                  _ => null,
+                }) {
+          throw FullBackupException('备份包包含不支持的压缩方式：$name');
+        }
         final limit = _entrySizeLimit(kind);
-        if (entry.size < 0 || entry.size > limit) {
+        if (zipFile.uncompressedSize < 0 || zipFile.uncompressedSize > limit) {
           throw FullBackupException('备份包中的文件超过大小限制：$name');
+        }
+        if (zipFile.compressedSize < 0 ||
+            zipFile.compressedSize > bytes.length) {
+          throw FullBackupException('完整备份压缩包已损坏，无法读取文件内容：$name');
         }
         final Uint8List content;
         try {
-          content = Uint8List.fromList(entry.content);
+          final output = _BoundedArchiveOutputStream(limit);
+          zipFile.decompress(output);
+          content = output.takeBytes();
+        } on _ArchiveSizeLimitExceeded {
+          throw FullBackupException('备份包中的文件解压后超过大小限制：$name');
         } on Object {
-          throw const FullBackupException('完整备份压缩包已损坏，无法读取文件内容。');
+          throw FullBackupException('完整备份压缩包已损坏，无法读取文件内容：$name');
         }
         if (content.length > limit) {
           throw FullBackupException('备份包中的文件超过大小限制：$name');
+        }
+        if (content.length != zipFile.uncompressedSize) {
+          throw FullBackupException('备份包中的文件大小与目录记录不一致：$name');
+        }
+        if (getCrc32(content) != zipFile.crc32) {
+          throw FullBackupException('备份包中的文件 CRC 校验失败：$name');
         }
         totalBytes += content.length;
         if (totalBytes > maximumFullBackupUncompressedBytes) {
@@ -736,7 +773,7 @@ class FullBackupService {
     }
     final prepared = transaction;
 
-    final String? backupPath;
+    String? backupPath;
     try {
       backupPath = await repository.createBackupSnapshot(
         previous,
@@ -772,6 +809,8 @@ class FullBackupService {
 
     final savedCoverPaths = <String, String>{};
     final savedAudioPaths = <String, String>{};
+    var jsonCommitted = false;
+    List<CountdownEvent>? committedEvents;
     try {
       for (final resource in prepared.resources) {
         final stagedFile = File(resource.stagedPath);
@@ -859,39 +898,56 @@ class FullBackupService {
         );
       }
 
+      jsonCommitted = true;
+      committedEvents = finalEvents;
       final previousPaths = _collectReferencedPaths(previous);
       final finalPaths = _collectReferencedPaths(finalEvents);
-      for (final entry in previousPaths.covers.entries) {
-        if (finalPaths.covers.containsKey(entry.key)) {
-          continue;
+      try {
+        for (final entry in previousPaths.covers.entries) {
+          if (finalPaths.covers.containsKey(entry.key)) {
+            continue;
+          }
+          try {
+            await coverImageStore.delete(entry.value);
+          } on Object {
+            cleanupWarnings.add('旧封面清理失败：${entry.value}');
+          }
         }
-        try {
-          await coverImageStore.delete(entry.value);
-        } on Object {
-          cleanupWarnings.add('旧封面清理失败：${entry.value}');
+        for (final entry in previousPaths.sounds.entries) {
+          if (finalPaths.sounds.containsKey(entry.key)) {
+            continue;
+          }
+          try {
+            await audioFileStore.delete(entry.value);
+          } on Object {
+            cleanupWarnings.add('旧音频清理失败：${entry.value}');
+          }
         }
-      }
-      for (final entry in previousPaths.sounds.entries) {
-        if (finalPaths.sounds.containsKey(entry.key)) {
-          continue;
-        }
-        try {
-          await audioFileStore.delete(entry.value);
-        } on Object {
-          cleanupWarnings.add('旧音频清理失败：${entry.value}');
-        }
+      } on Object catch (error) {
+        // JSON and its resources are already committed and verified. Cleanup
+        // failures must never roll the committed event data back to the old
+        // snapshot; leftover files are handled by the orphan resource scan.
+        cleanupWarnings.add('导入已提交，但旧资源清理阶段出现异常：$error');
       }
 
-      final stagingCleaned = await _cleanupStagingDirectory(
-        prepared.stagingDirectory,
-        stagingRootPath: stagingRoot.path,
-      );
-      if (!stagingCleaned) {
-        cleanupWarnings.add('导入暂存目录清理失败，可稍后重试或重启应用。');
+      try {
+        final stagingCleaned = await _cleanupStagingDirectory(
+          prepared.stagingDirectory,
+          stagingRootPath: stagingRoot.path,
+        );
+        if (!stagingCleaned) {
+          cleanupWarnings.add('导入暂存目录清理失败，可稍后重试或重启应用。');
+        }
+      } on Object catch (error) {
+        cleanupWarnings.add('导入暂存目录清理失败，可稍后重试或重启应用：$error');
       }
-      final journalCleaned = await _deleteFileQuietly(journalFile);
-      if (!journalCleaned) {
-        cleanupWarnings.add('导入事务日志清理失败，下次启动时会自动核对。');
+      try {
+        final journalCleaned = await _deleteFileQuietly(journalFile);
+        if (!journalCleaned) {
+          cleanupWarnings.add('导入事务日志清理失败，下次启动时会自动核对。');
+        }
+      } on Object catch (error) {
+        cleanupWarnings.add('导入事务日志清理失败，下次启动时会自动核对：$error');
       }
 
       return FullBackupImportOutcome(
@@ -910,10 +966,33 @@ class FullBackupService {
       // before journal creation need staging cleanup, but never touch data.
       rethrow;
     } on Object catch (error) {
-      // Unexpected failure after the journal was written but outside the
-      // commit helper (for example reading a staged file failed). The JSON
-      // commit helper reports its own rollback state, so anything reaching
-      // here must defensively verify and restore the previous snapshot.
+      // Unexpected failure after JSON and resources were committed and
+      // verified (for example during cleanup bookkeeping). Never roll back
+      // committed data or delete its referenced resources here.
+      final committed = committedEvents;
+      if (jsonCommitted && committed != null) {
+        cleanupWarnings.add('导入已提交，但收尾阶段出现异常：$error');
+        try {
+          await cleanupStagedArtifacts();
+        } on Object {
+          cleanupWarnings.add('导入暂存目录或事务日志清理失败，可稍后重试或重启应用。');
+        }
+        return FullBackupImportOutcome(
+          events: List<CountdownEvent>.unmodifiable(committed),
+          mode: mode,
+          importedCount: eventsToImport.length,
+          skippedDuplicateCount: plan.skippedDuplicateCount,
+          totalCount: committed.length,
+          backupPath: backupPath,
+          restoredCoverCount: savedCoverPaths.length,
+          restoredAudioCount: savedAudioPaths.length,
+          cleanupWarnings: List<String>.unmodifiable(cleanupWarnings),
+        );
+      }
+      // Unexpected failure after the journal was written but before the JSON
+      // commit completed. The JSON commit helper reports its own rollback
+      // state, so anything reaching here must defensively verify and restore
+      // the previous snapshot.
       final previousPayload = CountdownStoreCodec.encode(previous);
       var diskStillPrevious = false;
       try {
@@ -1963,4 +2042,61 @@ class FullBackupService {
     }
     return '事件数据格式无效：$message';
   }
+}
+
+class _ArchiveSizeLimitExceeded implements Exception {
+  const _ArchiveSizeLimitExceeded();
+}
+
+/// Bounds streamed ZIP inflation before any oversized content is buffered.
+class _BoundedArchiveOutputStream extends OutputStream {
+  _BoundedArchiveOutputStream(this.limit)
+    : super(byteOrder: ByteOrder.littleEndian);
+
+  final int limit;
+  final OutputMemoryStream _delegate = OutputMemoryStream();
+
+  @override
+  int get length => _delegate.length;
+
+  void _ensureCapacity(int additionalBytes) {
+    if (additionalBytes < 0 || _delegate.length + additionalBytes > limit) {
+      throw const _ArchiveSizeLimitExceeded();
+    }
+  }
+
+  @override
+  void clear() => _delegate.clear();
+
+  @override
+  void flush() => _delegate.flush();
+
+  @override
+  void writeByte(int value) {
+    _ensureCapacity(1);
+    _delegate.writeByte(value);
+  }
+
+  @override
+  void writeBytes(List<int> bytes, {int? length}) {
+    _ensureCapacity(length ?? bytes.length);
+    _delegate.writeBytes(bytes, length: length);
+  }
+
+  @override
+  void writeStream(InputStream stream) {
+    _ensureCapacity(stream.length);
+    _delegate.writeStream(stream);
+  }
+
+  @override
+  void writeBackReference(int distance, int count) {
+    _ensureCapacity(count);
+    _delegate.writeBackReference(distance, count);
+  }
+
+  @override
+  Uint8List subset(int start, [int? end]) => _delegate.subset(start, end);
+
+  Uint8List takeBytes() => Uint8List.fromList(_delegate.getBytes());
 }

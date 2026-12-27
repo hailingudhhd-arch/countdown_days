@@ -492,6 +492,63 @@ void main() {
     expect(backslashError.message, contains('不安全的文件路径'));
   });
 
+  test('ZIP 条目 CRC 不匹配会被拒绝', () async {
+    final env = createEnvironment('zip-crc');
+    final manifest = utf8.encode(
+      jsonEncode(_manifestJson(eventCount: 0, coverCount: 0, audioCount: 0)),
+    );
+    final archive = Archive()
+      ..add(
+        ArchiveFile.bytes('manifest.json', manifest)
+          ..compression = CompressionType.none,
+      )
+      ..add(
+        ArchiveFile.bytes('countdowns.json', utf8.encode('{}'))
+          ..compression = CompressionType.none,
+      )
+      ..add(
+        ArchiveFile.bytes('checksums.json', utf8.encode('{}'))
+          ..compression = CompressionType.none,
+      );
+    final bytes = ZipEncoder().encodeBytes(archive);
+    final marker = utf8.encode('countdown-days-full-backup');
+    var patched = false;
+    for (var index = 0; index <= bytes.length - marker.length; index++) {
+      var matched = true;
+      for (var offset = 0; offset < marker.length; offset++) {
+        if (bytes[index + offset] != marker[offset]) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) {
+        bytes[index + marker.length - 1] ^= 0x01;
+        patched = true;
+        break;
+      }
+    }
+    expect(patched, isTrue);
+
+    final error = await _captureBackupError(
+      () => env.service.parseArchive(bytes),
+    );
+    expect(error.message, contains('CRC 校验失败'));
+  });
+
+  test('ZIP 声明解压大小虚假时在超限处中止解压', () async {
+    final env = createEnvironment('zip-bomb');
+    final bomb = Uint8List(maximumFullBackupCoverBytes + 1);
+    final archive = Archive()
+      ..add(ArchiveFile.bytes('assets/covers/bomb.png', bomb));
+    final bytes = ZipEncoder().encodeBytes(archive);
+    _patchEntryUncompressedSize(bytes, 'assets/covers/bomb.png', 1);
+
+    final error = await _captureBackupError(
+      () => env.service.parseArchive(bytes),
+    );
+    expect(error.message, contains('解压后超过大小限制'));
+  });
+
   test('资源写入成功但 JSON 提交失败时回滚并保留原资源', () async {
     final env = createEnvironment('commit-failure');
     final oldCover = await env.coverStore.save(
@@ -1106,6 +1163,49 @@ Map<String, Uint8List> _unzip(Uint8List bytes) {
     for (final file in archive)
       if (file.isFile) file.name: Uint8List.fromList(file.content),
   };
+}
+
+void _patchEntryUncompressedSize(Uint8List zip, String name, int newSize) {
+  final target = utf8.encode(name);
+  final data = ByteData.sublistView(zip);
+  var patched = 0;
+  for (var index = 0; index + 46 <= zip.length; index++) {
+    final signature = data.getUint32(index, Endian.little);
+    final int nameLengthOffset;
+    final int nameStartOffset;
+    final int sizeOffset;
+    if (signature == 0x04034b50) {
+      nameLengthOffset = 26;
+      nameStartOffset = 30;
+      sizeOffset = 22;
+    } else if (signature == 0x02014b50) {
+      nameLengthOffset = 28;
+      nameStartOffset = 46;
+      sizeOffset = 24;
+    } else {
+      continue;
+    }
+    final nameLength = data.getUint16(index + nameLengthOffset, Endian.little);
+    final nameStart = index + nameStartOffset;
+    if (nameStart + nameLength > zip.length || nameLength != target.length) {
+      continue;
+    }
+    var matched = true;
+    for (var offset = 0; offset < target.length; offset++) {
+      if (zip[nameStart + offset] != target[offset]) {
+        matched = false;
+        break;
+      }
+    }
+    if (!matched) {
+      continue;
+    }
+    data.setUint32(index + sizeOffset, newSize, Endian.little);
+    patched += 1;
+  }
+  if (patched < 2) {
+    throw StateError('Expected local and central ZIP headers for $name');
+  }
 }
 
 Uint8List _replaceAsciiFilename(Uint8List bytes, String from, String to) {
