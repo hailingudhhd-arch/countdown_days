@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
 import 'package:countdown_days/platform/platform_io.dart';
 
+const int maximumBackgroundBytes = 10 * 1024 * 1024;
+
 /// Owns the one optional photograph used behind the whole application.
 ///
 /// Keeping it separate from per-countdown cover files makes resetting the
@@ -28,14 +30,8 @@ class FileAppBackgroundStore implements AppBackgroundStore {
   @override
   Future<String> save({required List<int> bytes, required String extension}) {
     final normalizedExtension = _validateExtension(extension);
+    _validateBytes(bytes);
     final imageBytes = Uint8List.fromList(bytes);
-    if (imageBytes.isEmpty) {
-      throw ArgumentError.value(
-        bytes,
-        'bytes',
-        'Background image cannot be empty.',
-      );
-    }
     return _enqueue(() => _save(imageBytes, normalizedExtension));
   }
 
@@ -48,11 +44,40 @@ class FileAppBackgroundStore implements AppBackgroundStore {
       '${directory.path}${Platform.pathSeparator}custom-background.$extension',
     );
     final temporary = File('${target.path}.tmp');
+    final backup = File('${target.path}.bak');
+    await _deleteQuietly(temporary);
+    await _deleteQuietly(backup);
     await temporary.writeAsBytes(bytes, flush: true);
-    if (await target.exists()) {
-      await target.delete();
+    if (await temporary.length() != bytes.length) {
+      await _deleteQuietly(temporary);
+      throw const FileSystemException('背景图片临时文件回读校验失败。');
     }
-    await temporary.rename(target.path);
+    try {
+      if (await target.exists()) {
+        await target.copy(backup.path);
+      }
+      try {
+        await temporary.rename(target.path);
+      } on FileSystemException {
+        // Windows requires removing the destination before rename. Keep the
+        // `.bak` copy until the replacement succeeds so a failure can restore
+        // the previous background.
+        if (await target.exists()) {
+          await target.delete();
+        }
+        try {
+          await temporary.rename(target.path);
+        } on Object {
+          if (!await target.exists() && await backup.exists()) {
+            await backup.copy(target.path);
+          }
+          rethrow;
+        }
+      }
+    } on Object {
+      await _deleteQuietly(temporary);
+      rethrow;
+    }
 
     for (final candidateExtension in _safeExtensions) {
       if (candidateExtension == extension) {
@@ -62,11 +87,33 @@ class FileAppBackgroundStore implements AppBackgroundStore {
         '${directory.path}${Platform.pathSeparator}'
         'custom-background.$candidateExtension',
       );
-      if (await stale.exists()) {
-        await stale.delete();
-      }
+      await _deleteQuietly(stale);
+      await _deleteQuietly(File('${stale.path}.tmp'));
     }
     return File(target.path).absolute.path;
+  }
+
+  static void _validateBytes(List<int> bytes) {
+    if (bytes.isEmpty) {
+      throw ArgumentError.value(
+        bytes,
+        'bytes',
+        'Background image cannot be empty.',
+      );
+    }
+    if (bytes.length > maximumBackgroundBytes) {
+      throw const FormatException('背景图片不能超过 10 MB');
+    }
+  }
+
+  static Future<void> _deleteQuietly(File file) async {
+    try {
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } on FileSystemException {
+      // Leftover temp/backup files are best-effort cleanup only.
+    }
   }
 
   Future<void> _delete(String path) async {
@@ -146,6 +193,7 @@ class MemoryAppBackgroundStore implements AppBackgroundStore {
     final normalizedExtension = FileAppBackgroundStore._validateExtension(
       extension,
     );
+    FileAppBackgroundStore._validateBytes(bytes);
     final path = 'memory://custom-background.$normalizedExtension';
     _images
       ..clear()

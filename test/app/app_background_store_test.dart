@@ -1,0 +1,110 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:countdown_days/app/app_background_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test(
+    'saves a background atomically and cleans stale extension files',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'countdown-background-store-',
+      );
+      addTearDown(() async {
+        if (await temporaryDirectory.exists()) {
+          await temporaryDirectory.delete(recursive: true);
+        }
+      });
+      final store = FileAppBackgroundStore(
+        directoryProvider: () async => temporaryDirectory,
+      );
+      final backgroundDirectory = Directory(
+        '${temporaryDirectory.path}${Platform.pathSeparator}countdown_days'
+        '${Platform.pathSeparator}backgrounds',
+      );
+      await backgroundDirectory.create(recursive: true);
+      final leftoverTemp = File(
+        '${backgroundDirectory.path}${Platform.pathSeparator}'
+        'custom-background.png.tmp',
+      );
+      await leftoverTemp.writeAsBytes(const <int>[1, 2, 3]);
+
+      final first = await store.save(
+        bytes: <int>[1, 2, 3, 4],
+        extension: 'jpg',
+      );
+      final second = await store.save(
+        bytes: <int>[5, 6, 7, 8, 9],
+        extension: 'png',
+      );
+
+      expect(second, endsWith('custom-background.png'));
+      expect(await File(second).readAsBytes(), <int>[5, 6, 7, 8, 9]);
+      expect(await File(first).exists(), isFalse);
+      expect(await leftoverTemp.exists(), isFalse);
+      expect(
+        await File(
+          '${backgroundDirectory.path}${Platform.pathSeparator}'
+          'custom-background.png.bak',
+        ).exists(),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'rejects oversized backgrounds without modifying the existing image',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'countdown-background-limit-',
+      );
+      addTearDown(() async {
+        if (await temporaryDirectory.exists()) {
+          await temporaryDirectory.delete(recursive: true);
+        }
+      });
+      final store = FileAppBackgroundStore(
+        directoryProvider: () async => temporaryDirectory,
+      );
+      final saved = await store.save(
+        bytes: <int>[1, 2, 3, 4],
+        extension: 'png',
+      );
+      final oversized = Uint8List(maximumBackgroundBytes + 1);
+
+      await expectLater(
+        () => store.save(bytes: oversized, extension: 'png'),
+        throwsA(isA<FormatException>()),
+      );
+      expect(await File(saved).readAsBytes(), <int>[1, 2, 3, 4]);
+
+      final memoryStore = MemoryAppBackgroundStore();
+      await expectLater(
+        () => memoryStore.save(bytes: oversized, extension: 'png'),
+        throwsA(isA<FormatException>()),
+      );
+    },
+  );
+
+  test('replaces an existing background and retains a backup copy', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'countdown-background-replace-',
+    );
+    addTearDown(() async {
+      if (await temporaryDirectory.exists()) {
+        await temporaryDirectory.delete(recursive: true);
+      }
+    });
+    final store = FileAppBackgroundStore(
+      directoryProvider: () async => temporaryDirectory,
+    );
+
+    final path = await store.save(bytes: <int>[1, 2, 3], extension: 'png');
+    await store.save(bytes: <int>[4, 5, 6, 7], extension: 'png');
+
+    expect(await File(path).readAsBytes(), <int>[4, 5, 6, 7]);
+    expect(await File('$path.bak').readAsBytes(), <int>[1, 2, 3]);
+    expect(await File('$path.tmp').exists(), isFalse);
+  });
+}

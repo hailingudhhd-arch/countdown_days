@@ -510,6 +510,27 @@ void main() {
       expect(imported.targetAt.isUtc, isFalse);
       expect(imported.targetAt, DateTime.parse(targetAt).toLocal());
     });
+
+    test('warns that plain JSON imports retain local media paths', () {
+      final event = CountdownEvent(
+        id: 'local-media',
+        title: '带本地媒体',
+        targetAt: DateTime(2027, 1, 1),
+        createdAt: DateTime(2026, 12, 1),
+        coverImagePath: '/local/covers/cover.png',
+        soundPath: '/local/sounds/alert.mp3',
+      );
+      final source = CountdownExchange.encodeForExport(<CountdownEvent>[event]);
+
+      final preview = CountdownExchange.inspect(source, existing: const []);
+
+      expect(preview.canImport, isTrue);
+      expect(preview.events.single.coverImagePath, event.coverImagePath);
+      expect(
+        preview.warnings.map((issue) => issue.message).join('\n'),
+        contains('纯 JSON 导入会原样保留这些路径'),
+      );
+    });
   });
 }
 

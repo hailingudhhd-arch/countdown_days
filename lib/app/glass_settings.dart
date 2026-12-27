@@ -217,9 +217,9 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
       final existing = await _readSettingsFile();
       existing.addAll(updates);
       final file = await _file(createDirectory: true);
-      await file.writeAsString(
+      await _writeSettingsFile(
+        file,
         jsonEncode(<String, Object?>{'schemaVersion': 2, ...existing}),
-        flush: true,
       );
     });
     _writeQueue = operation.catchError((Object _) {});
@@ -228,18 +228,83 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
 
   Future<Map<String, dynamic>> _readSettingsFile() async {
     final file = await _file();
-    if (!await file.exists()) {
-      return <String, dynamic>{};
+    final primary = await _tryReadSettingsFile(file);
+    if (primary != null) {
+      return primary;
     }
+    final backup = await _tryReadSettingsFile(File('${file.path}.bak'));
+    return backup ?? <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>?> _tryReadSettingsFile(File file) async {
     try {
+      if (!await file.exists()) {
+        return null;
+      }
       final decoded = jsonDecode(await file.readAsString());
       return decoded is Map<String, dynamic>
           ? Map<String, dynamic>.from(decoded)
-          : <String, dynamic>{};
+          : null;
     } on FormatException {
-      return <String, dynamic>{};
+      return null;
     } on FileSystemException {
-      return <String, dynamic>{};
+      return null;
+    }
+  }
+
+  Future<void> _writeSettingsFile(File file, String payload) async {
+    final temporary = File('${file.path}.tmp');
+    final backup = File('${file.path}.bak');
+    final corrupt = File('${file.path}.corrupt');
+    try {
+      if (await temporary.exists()) {
+        await temporary.delete();
+      }
+      await temporary.writeAsString(payload, flush: true);
+      if (await temporary.readAsString() != payload) {
+        throw const FileSystemException('玻璃设置临时文件回读校验失败。');
+      }
+      if (await file.exists()) {
+        if (await _tryReadSettingsFile(file) != null) {
+          if (await backup.exists()) {
+            await backup.delete();
+          }
+          await file.copy(backup.path);
+        } else {
+          // Preserve a damaged primary instead of silently overwriting it or
+          // replacing a potentially valid backup with corrupt bytes.
+          if (await corrupt.exists()) {
+            await corrupt.delete();
+          }
+          await file.copy(corrupt.path);
+        }
+      }
+      try {
+        await temporary.rename(file.path);
+      } on FileSystemException {
+        // Windows cannot rename over an existing file. The `.bak` copy above
+        // keeps the previous valid document recoverable if this step fails.
+        if (await file.exists()) {
+          await file.delete();
+        }
+        try {
+          await temporary.rename(file.path);
+        } on Object {
+          if (!await file.exists() && await backup.exists()) {
+            await backup.copy(file.path);
+          }
+          rethrow;
+        }
+      }
+    } on Object {
+      if (await temporary.exists()) {
+        try {
+          await temporary.delete();
+        } on FileSystemException {
+          // Preserve the original write failure.
+        }
+      }
+      rethrow;
     }
   }
 

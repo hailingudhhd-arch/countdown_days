@@ -261,6 +261,7 @@ class CountdownExchange {
     final events = <CountdownEvent>[];
     final seenIds = <String>{};
     final rawEvents = envelope.rawEvents;
+    var localMediaReferenceCount = 0;
     for (var index = 0; index < rawEvents.length; index++) {
       final rawEvent = rawEvents[index];
       if (rawEvent is! Map<String, dynamic>) {
@@ -326,6 +327,12 @@ class CountdownExchange {
       // Only fully valid events become import candidates.
       if (eventErrors.isEmpty) {
         events.add(parsed);
+        final hasLocalMedia =
+            (parsed.coverImagePath?.isNotEmpty ?? false) ||
+            (parsed.soundPath?.isNotEmpty ?? false);
+        if (hasLocalMedia) {
+          localMediaReferenceCount += 1;
+        }
       }
     }
 
@@ -360,6 +367,17 @@ class CountdownExchange {
       mode: CountdownImportMode.merge,
     );
 
+    if (localMediaReferenceCount > 0) {
+      warnings.add(
+        CountdownImportIssue(
+          severity: CountdownImportIssueSeverity.warning,
+          message:
+              '有 $localMediaReferenceCount 条事件引用了本机封面或音频路径；'
+              '纯 JSON 导入会原样保留这些路径但不包含媒体文件，跨设备或文件移动后可能无法显示或播放。'
+              '如需连同媒体迁移，请使用完整备份（.cdbak）。',
+        ),
+      );
+    }
     if (envelope.schemaVersion == CountdownStoreCodec.legacySchemaVersion) {
       warnings.add(
         const CountdownImportIssue(

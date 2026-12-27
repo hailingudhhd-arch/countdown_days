@@ -130,6 +130,54 @@ void main() {
     },
   );
 
+  test('recovers glass settings from backup and keeps previous value on write failure', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'countdown-glass-recovery-',
+    );
+    addTearDown(() async {
+      if (await temporaryDirectory.exists()) {
+        await temporaryDirectory.delete(recursive: true);
+      }
+    });
+    final store = JsonFileGlassSettingsStore(
+      directoryProvider: () async => temporaryDirectory,
+    );
+    final settingsFile = File(
+      '${temporaryDirectory.path}${Platform.pathSeparator}countdown_days'
+      '${Platform.pathSeparator}glass-settings.v1.json',
+    );
+
+    await store.saveTransparency(0.4);
+    await store.saveTransparency(0.8);
+    await settingsFile.writeAsString('{broken-json');
+
+    final reloaded = JsonFileGlassSettingsStore(
+      directoryProvider: () async => temporaryDirectory,
+    );
+    expect(await reloaded.loadTransparency(), closeTo(0.4, 0.0001));
+
+    // A corrupt primary is preserved separately while saving, and the valid
+    // backup is not overwritten with corrupt bytes.
+    await reloaded.saveTransparency(0.9);
+    expect(await reloaded.loadTransparency(), closeTo(0.9, 0.0001));
+    expect(await File('${settingsFile.path}.corrupt').exists(), isTrue);
+    expect(
+      await File('${settingsFile.path}.bak').readAsString(),
+      contains('0.4'),
+    );
+
+    // Force the temporary write to fail; the committed primary must survive.
+    await Directory('${settingsFile.path}.tmp').create();
+    await expectLater(
+      () => reloaded.saveTransparency(0.1),
+      throwsA(isA<FileSystemException>()),
+    );
+    final afterFailure = JsonFileGlassSettingsStore(
+      directoryProvider: () async => temporaryDirectory,
+    );
+    expect(await afterFailure.loadTransparency(), closeTo(0.9, 0.0001));
+  });
+
   test('legacy settings without a renderer choice migrate to low-memory default', () async {
     final temporaryDirectory = await Directory.systemTemp.createTemp(
       'countdown-glass-legacy-settings-',
