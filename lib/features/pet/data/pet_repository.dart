@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
 import 'package:countdown_days/features/pet/domain/pet_companion.dart';
+import 'package:countdown_days/platform/atomic_file_cleanup.dart';
 import 'package:countdown_days/platform/platform_io.dart';
 
 abstract interface class PetRepository {
@@ -76,9 +77,9 @@ class JsonFilePetRepository implements PetRepository {
   Future<void> _write(PetCompanion companion) async {
     final files = await _files(createDirectory: true);
     final payload = jsonEncode(companion.toJson());
-    await files.temporary.writeAsString(payload, flush: true);
 
     try {
+      await files.temporary.writeAsString(payload, flush: true);
       final persisted = await files.temporary.readAsString();
       if (persisted != payload) {
         throw const FileSystemException('Pet state verification failed.');
@@ -105,13 +106,7 @@ class JsonFilePetRepository implements PetRepository {
       } on FileSystemException {
         // Recovery from the .bak file remains available on the next load.
       }
-      if (await files.temporary.exists()) {
-        try {
-          await files.temporary.delete();
-        } on FileSystemException {
-          // Preserve the original write failure.
-        }
-      }
+      await deleteTemporaryArtifactQuietly(files.temporary);
       rethrow;
     }
   }

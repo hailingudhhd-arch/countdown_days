@@ -114,11 +114,16 @@ class CountdownController extends ChangeNotifier {
       if (status.isPast) {
         continue;
       }
-      final boundary = item.event.allDay
+      var boundary = item.event.allDay
           ? _startOfNextDay(status.target, currentTime)
           : status.target;
-      if (boundary.isAfter(currentTime) &&
-          (nextBoundary == null || boundary.isBefore(nextBoundary))) {
+      if (!boundary.isAfter(currentTime)) {
+        // A timed event observed at its exact target instant is "now"; expire
+        // the cache on the next microsecond so it can still become past
+        // without waiting for another mutation or a clock rollback.
+        boundary = currentTime.add(const Duration(microseconds: 1));
+      }
+      if (nextBoundary == null || boundary.isBefore(nextBoundary)) {
         nextBoundary = boundary;
       }
     }

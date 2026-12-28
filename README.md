@@ -129,6 +129,7 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | 2026-12-28 | `33041ab`、`0b829e0` | 302（301 通过 + 1 跳过） | 建立首次稳定性基线 | Android 预览音频焦点修复（Kotlin 原生，无 Dart 新增测试）与基线报告；远端 CI run `52206685719` 8 个 job 全部通过；Android 真机音频焦点仍未验证 |
 | 2026-12-28 | 本轮维护提交 | 323（322 通过 + 1 跳过） | 新增 21 项：数据健康检查单元测试 12、健康检查界面测试 4、仓库并发/恢复测试 4、控制器并发新增测试 1；基准脚本不计入常规全量测试 | 只读数据健康检查、并发/恢复回归、五平台验收表与 2000/5000/10000 条事件基准；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 `flutter test` 322 通过 + 1 跳过；本地覆盖率核心 92.07%、存储 84.44%、导入导出 84.86%、整体 85.63%；模拟器/真机/正式签名未验证 |
 | 2026-12-28 | 本轮音频精简提交 | 323（322 通过 + 1 跳过） | 无新增测试；内置音频目录从 67 首精简为仅“暮春”1 首，更新选择器断言与文档 | `dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 `flutter test` 322 通过 + 1 跳过；覆盖率门槛通过，整体 85.62%；当前仓库工作区无 OGG 实体文件 |
+| 2026-12-28 | 本轮底层稳定性维护提交 | 335（334 通过 + 1 跳过） | 新增 12 项：临时写失败清理 3、背景旧备份清理 1、宠物未初始化写入保护 1、精确到期排序缓存 1、音频会话销毁竞态 1、首页/编辑页/设置/背景 UI 稳定性 6 | 数据安全、核心逻辑、资源释放与 UI 竞态修复；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 `flutter test --coverage` 334 通过 + 1 跳过；覆盖率门槛全部通过（核心 92.10%、存储 84.95%、导入导出 85.00%、整体 85.87%）；2000/5000/10000 条事件主机侧基准已复跑；Windows/Android 原生构建与真机验收未验证 |
 
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
 
@@ -286,6 +287,7 @@ work/           本地 SDK 与临时文件，不提交
 - [平台兼容性与验证矩阵](docs/PLATFORM_COMPATIBILITY.md)
 - [五平台验收表与发布前报告模板](docs/PLATFORM_ACCEPTANCE.md)
 - [2026-12-28 稳定维护报告（数据健康检查、并发回归、基准与验收表）](docs/MAINTENANCE_REPORT_2026-12-28.md)
+- [2026-12-28 稳定维护报告（第二轮：底层稳定性修复与回归测试）](docs/MAINTENANCE_REPORT_2026-12-28_ROUND2.md)
 - [隐私政策](docs/PRIVACY.md)
 - [发布检查清单](docs/RELEASE_CHECKLIST.md)
 - [项目视觉与功能说明书（PDF）](docs/COUNTDOWN_DAYS_SHOWCASE.pdf)

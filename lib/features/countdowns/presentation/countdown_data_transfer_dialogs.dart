@@ -6,6 +6,7 @@ import 'package:countdown_days/features/countdowns/data/countdown_exchange.dart'
 import 'package:countdown_days/features/countdowns/data/full_backup.dart';
 import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
+import 'package:countdown_days/platform/atomic_file_cleanup.dart';
 import 'package:countdown_days/platform/platform_io.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
@@ -246,13 +247,7 @@ Future<void> writeCountdownExportBytes(File target, List<int> bytes) async {
       }
     }
   } on Object {
-    if (await temporary.exists()) {
-      try {
-        await temporary.delete();
-      } on FileSystemException {
-        // Preserve the original export failure.
-      }
-    }
+    await deleteTemporaryArtifactQuietly(temporary);
     rethrow;
   }
 }

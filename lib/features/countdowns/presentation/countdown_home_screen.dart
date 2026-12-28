@@ -134,6 +134,10 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   int _eventCount = 0;
   List<CountdownEvent>? _tickEvents;
   bool _glassSettingsOpen = false;
+  bool _petCompanionOpen = false;
+  bool _isOpeningEditor = false;
+  bool _isDeleteFlowActive = false;
+  final Set<String> _busyEventActionIds = <String>{};
   String _searchQuery = '';
   _CountdownFilter _filter = _CountdownFilter.all;
   _CountdownView _view = _CountdownView.list;
@@ -741,38 +745,46 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   }
 
   Future<void> _showPetCompanion() async {
-    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-      await showGeneralDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        barrierLabel: '关闭电子宠物',
-        barrierColor: Colors.transparent,
-        transitionDuration: const Duration(milliseconds: 180),
-        pageBuilder: (context, _, _) => PetDesktopOverlay(
-          controller: widget.petController,
-          onClose: () => Navigator.of(context).maybePop(),
-        ),
-        transitionBuilder: (context, animation, _, child) => FadeTransition(
-          opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
-          child: child,
-        ),
-      );
+    if (_petCompanionOpen) {
       return;
     }
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      barrierColor: Colors.black.withValues(alpha: 0.18),
-      backgroundColor: Colors.transparent,
-      builder: (context) => Padding(
-        padding: const EdgeInsets.all(12),
-        child: LiquidGlassSurface(
-          borderRadius: BorderRadius.circular(30),
-          child: PetCompanionSheet(controller: widget.petController),
+    _petCompanionOpen = true;
+    try {
+      if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+        await showGeneralDialog<void>(
+          context: context,
+          barrierDismissible: true,
+          barrierLabel: '关闭电子宠物',
+          barrierColor: Colors.transparent,
+          transitionDuration: const Duration(milliseconds: 180),
+          pageBuilder: (context, _, _) => PetDesktopOverlay(
+            controller: widget.petController,
+            onClose: () => Navigator.of(context).maybePop(),
+          ),
+          transitionBuilder: (context, animation, _, child) => FadeTransition(
+            opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+            child: child,
+          ),
+        );
+        return;
+      }
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        barrierColor: Colors.black.withValues(alpha: 0.18),
+        backgroundColor: Colors.transparent,
+        builder: (context) => Padding(
+          padding: const EdgeInsets.all(12),
+          child: LiquidGlassSurface(
+            borderRadius: BorderRadius.circular(30),
+            child: PetCompanionSheet(controller: widget.petController),
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _petCompanionOpen = false;
+    }
   }
 
   void _scheduleRefresh() {
@@ -1502,60 +1514,75 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   }
 
   Future<void> _duplicate(CountdownEvent event) async {
-    await _runMutation(
-      () => widget.controller.duplicate(event.id),
-      successMessage: '已创建副本',
-    );
-    if (mounted) {
-      _resetListFilters();
+    if (!_busyEventActionIds.add(event.id)) {
+      return;
+    }
+    try {
+      await _runMutation(
+        () => widget.controller.duplicate(event.id),
+        successMessage: '已创建副本',
+      );
+      if (mounted) {
+        _resetListFilters();
+      }
+    } finally {
+      _busyEventActionIds.remove(event.id);
     }
   }
 
   Future<void> _create({DateTime? presetDate}) async {
-    final result = await Navigator.of(context).push<CountdownEditorResult>(
-      MaterialPageRoute<CountdownEditorResult>(
-        builder: (_) => CountdownEditorScreen(
-          initialDate: widget.controller.now,
-          presetDate: presetDate,
-          coverPicker: widget.coverPicker,
-          soundPicker: widget.soundPicker,
-          audioPlayerFactory: widget.audioPlayerFactory,
-          audioSession: widget.audioSession,
-          musicVisualizerEnabled: widget.musicVisualizerEnabled,
-        ),
-      ),
-    );
-    if (result == null || !mounted) {
+    if (_isOpeningEditor || !mounted) {
       return;
     }
-
-    var created = false;
-    await _runMutation(() async {
-      await widget.controller.add(
-        title: result.title,
-        targetAt: result.targetAt,
-        allDay: result.allDay,
-        repeatRule: result.repeatRule,
-        emoji: result.emoji,
-        colorValue: result.colorValue,
-        note: result.note,
-        startAt: result.startAt,
-        milestones: result.milestones,
-        coverBytes: result.coverBytes,
-        coverExtension: result.coverExtension,
-        soundBytes: result.soundBytes,
-        soundExtension: result.soundExtension,
-        soundName: result.soundName,
+    _isOpeningEditor = true;
+    try {
+      final result = await Navigator.of(context).push<CountdownEditorResult>(
+        MaterialPageRoute<CountdownEditorResult>(
+          builder: (_) => CountdownEditorScreen(
+            initialDate: widget.controller.now,
+            presetDate: presetDate,
+            coverPicker: widget.coverPicker,
+            soundPicker: widget.soundPicker,
+            audioPlayerFactory: widget.audioPlayerFactory,
+            audioSession: widget.audioSession,
+            musicVisualizerEnabled: widget.musicVisualizerEnabled,
+          ),
+        ),
       );
-      created = true;
-    }, successMessage: '倒数日已创建');
-    if (created) {
-      // Pet rewards are best-effort and must never turn a saved countdown into
-      // a creation failure. Reward failures are contained independently.
-      unawaited(_awardCreatedCountdownReward());
-    }
-    if (mounted) {
-      _resetListFilters();
+      if (result == null || !mounted) {
+        return;
+      }
+
+      var created = false;
+      await _runMutation(() async {
+        await widget.controller.add(
+          title: result.title,
+          targetAt: result.targetAt,
+          allDay: result.allDay,
+          repeatRule: result.repeatRule,
+          emoji: result.emoji,
+          colorValue: result.colorValue,
+          note: result.note,
+          startAt: result.startAt,
+          milestones: result.milestones,
+          coverBytes: result.coverBytes,
+          coverExtension: result.coverExtension,
+          soundBytes: result.soundBytes,
+          soundExtension: result.soundExtension,
+          soundName: result.soundName,
+        );
+        created = true;
+      }, successMessage: '倒数日已创建');
+      if (created) {
+        // Pet rewards are best-effort and must never turn a saved countdown into
+        // a creation failure. Reward failures are contained independently.
+        unawaited(_awardCreatedCountdownReward());
+      }
+      if (mounted) {
+        _resetListFilters();
+      }
+    } finally {
+      _isOpeningEditor = false;
     }
   }
 
@@ -1655,114 +1682,150 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   }
 
   Future<void> _edit(CountdownEvent event) async {
-    final result = await Navigator.of(context).push<CountdownEditorResult>(
-      MaterialPageRoute<CountdownEditorResult>(
-        builder: (_) => CountdownEditorScreen(
-          event: event,
-          initialDate: widget.controller.now,
-          coverPicker: widget.coverPicker,
-          soundPicker: widget.soundPicker,
-          audioPlayerFactory: widget.audioPlayerFactory,
-          audioSession: widget.audioSession,
-          musicVisualizerEnabled: widget.musicVisualizerEnabled,
-        ),
-      ),
-    );
-    if (result == null || !mounted) {
+    if (_isOpeningEditor || !mounted) {
       return;
     }
-
-    await _runMutation(
-      () => widget.controller.update(
-        event.copyWith(
-          title: result.title,
-          targetAt: result.targetAt,
-          allDay: result.allDay,
-          repeatRule: result.repeatRule,
-          emoji: result.emoji,
-          colorValue: result.colorValue,
-          note: result.note,
-          startAt: result.startAt,
-          milestones: result.milestones,
+    _isOpeningEditor = true;
+    try {
+      final result = await Navigator.of(context).push<CountdownEditorResult>(
+        MaterialPageRoute<CountdownEditorResult>(
+          builder: (_) => CountdownEditorScreen(
+            event: event,
+            initialDate: widget.controller.now,
+            coverPicker: widget.coverPicker,
+            soundPicker: widget.soundPicker,
+            audioPlayerFactory: widget.audioPlayerFactory,
+            audioSession: widget.audioSession,
+            musicVisualizerEnabled: widget.musicVisualizerEnabled,
+          ),
         ),
-        coverBytes: result.coverBytes,
-        coverExtension: result.coverExtension,
-        removeCover: result.removeCover,
-        soundBytes: result.soundBytes,
-        soundExtension: result.soundExtension,
-        soundName: result.soundName,
-        removeSound: result.removeSound,
-      ),
-      successMessage: '倒数日已更新',
-    );
+      );
+      if (result == null || !mounted) {
+        return;
+      }
+
+      await _runMutation(
+        () => widget.controller.update(
+          event.copyWith(
+            title: result.title,
+            targetAt: result.targetAt,
+            allDay: result.allDay,
+            repeatRule: result.repeatRule,
+            emoji: result.emoji,
+            colorValue: result.colorValue,
+            note: result.note,
+            startAt: result.startAt,
+            milestones: result.milestones,
+          ),
+          coverBytes: result.coverBytes,
+          coverExtension: result.coverExtension,
+          removeCover: result.removeCover,
+          soundBytes: result.soundBytes,
+          soundExtension: result.soundExtension,
+          soundName: result.soundName,
+          removeSound: result.removeSound,
+        ),
+        successMessage: '倒数日已更新',
+      );
+    } finally {
+      _isOpeningEditor = false;
+    }
   }
 
   Future<void> _confirmDelete(CountdownEvent event) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.16),
-      builder: (context) => Dialog(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        child: LiquidGlassSurface(
-          borderRadius: BorderRadius.circular(28),
-          child: Padding(
-            padding: const EdgeInsets.all(22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '删除倒数日？',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 12),
-                Text('“${event.title}”删除后无法在 App 内撤销。'),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    JellyButton(
-                      child: LiquidGlassCapsule(
-                        child: TextButton(
-                          onPressed: () => Navigator.pop(context, false),
-                          child: const Text('取消'),
+    if (_isDeleteFlowActive || !mounted) {
+      return;
+    }
+    _isDeleteFlowActive = true;
+    try {
+      var responded = false;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        barrierColor: Colors.black.withValues(alpha: 0.16),
+        builder: (context) => Dialog(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          child: LiquidGlassSurface(
+            borderRadius: BorderRadius.circular(28),
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '删除倒数日？',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 12),
+                  Text('“${event.title}”删除后无法在 App 内撤销。'),
+                  const SizedBox(height: 20),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      JellyButton(
+                        child: LiquidGlassCapsule(
+                          child: TextButton(
+                            onPressed: () {
+                              if (responded) {
+                                return;
+                              }
+                              responded = true;
+                              Navigator.pop(context, false);
+                            },
+                            child: const Text('取消'),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    JellyButton(
-                      glowColor: Theme.of(context).colorScheme.error,
-                      child: LiquidGlassCapsule(
-                        tintColor: Theme.of(context).colorScheme.error,
-                        child: FilledButton(
-                          onPressed: () => Navigator.pop(context, true),
-                          child: const Text('删除'),
+                      const SizedBox(width: 8),
+                      JellyButton(
+                        glowColor: Theme.of(context).colorScheme.error,
+                        child: LiquidGlassCapsule(
+                          tintColor: Theme.of(context).colorScheme.error,
+                          child: FilledButton(
+                            onPressed: () {
+                              if (responded) {
+                                return;
+                              }
+                              responded = true;
+                              Navigator.pop(context, true);
+                            },
+                            child: const Text('删除'),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
-    );
-    if (confirmed != true || !mounted) {
-      return;
+      );
+      if (confirmed != true || !mounted) {
+        return;
+      }
+      await _runMutation(
+        () => widget.controller.delete(event.id),
+        successMessage: '倒数日已删除',
+      );
+    } finally {
+      _isDeleteFlowActive = false;
     }
-    await _runMutation(
-      () => widget.controller.delete(event.id),
-      successMessage: '倒数日已删除',
-    );
   }
 
   Future<void> _togglePinned(CountdownEvent event) async {
-    await _runMutation(
-      () => widget.controller.togglePinned(event.id),
-      successMessage: event.isPinned ? '已取消置顶' : '已置顶',
-    );
+    if (!_busyEventActionIds.add(event.id)) {
+      return;
+    }
+    try {
+      await _runMutation(
+        () => widget.controller.togglePinned(event.id),
+        successMessage: event.isPinned ? '已取消置顶' : '已置顶',
+      );
+    } finally {
+      _busyEventActionIds.remove(event.id);
+    }
   }
 
   Future<void> _playSound(CountdownEvent event) async {
@@ -4012,6 +4075,9 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
   }
 
   Future<void> _setLaunchAtStartup(bool enabled) async {
+    if (_isLoadingLaunchAtStartup || _isSavingLaunchAtStartup) {
+      return;
+    }
     setState(() => _isSavingLaunchAtStartup = true);
     try {
       await widget.launchAtStartupService.setEnabled(enabled);

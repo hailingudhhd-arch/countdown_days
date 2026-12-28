@@ -159,6 +159,10 @@ class PetController extends ChangeNotifier {
       final pending = _initialization;
       if (pending != null) {
         await pending;
+      } else if (_isLoading) {
+        // A mutation must never race a controller that has not attempted its
+        // initial load yet; otherwise the starter pet could overwrite data.
+        await initialize();
       }
       if (_loadError != null) {
         throw const PetStorageUnavailableException();

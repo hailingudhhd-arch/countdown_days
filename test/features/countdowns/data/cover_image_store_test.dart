@@ -39,6 +39,34 @@ void main() {
   });
 
   test(
+    'failed temporary write removes the leftover without creating a cover',
+    () async {
+      final coverDirectory = Directory(
+        '${temporaryRoot.path}${Platform.pathSeparator}countdown_days'
+        '${Platform.pathSeparator}covers',
+      );
+      await coverDirectory.create(recursive: true);
+      final temporaryLink = Link(
+        '${coverDirectory.path}${Platform.pathSeparator}event.png.tmp',
+      );
+      await temporaryLink.create('/dev/full');
+
+      await expectLater(
+        store.save(eventId: 'event', bytes: <int>[1, 2, 3], extension: 'png'),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(await File(temporaryLink.path).exists(), isFalse);
+      expect(
+        await File('${coverDirectory.path}${Platform.pathSeparator}event.png')
+            .exists(),
+        isFalse,
+      );
+    },
+    skip: !Platform.isLinux || !File('/dev/full').existsSync(),
+  );
+
+  test(
     'atomically overwrites a cover and removes the previous extension',
     () async {
       final pngPath = await store.save(

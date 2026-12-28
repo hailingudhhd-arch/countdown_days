@@ -87,6 +87,24 @@ void main() {
   );
 
   test(
+    'disposing during an in-flight play does not notify after dispose',
+    () async {
+      final player = _StreamingFakePlayer()..playCompleter = Completer<void>();
+      final session = GlobalCountdownAudioSession(playerFactory: () => player);
+      final playFuture = session.play(sourceId: 'slow', path: '/slow.ogg');
+      await Future<void>.delayed(Duration.zero);
+
+      session.dispose();
+      player.playCompleter!.complete();
+      await playFuture;
+
+      expect(session.isPlaying, isFalse);
+      expect(session.currentPath, isNull);
+      expect(session.progress, 0);
+    },
+  );
+
+  test(
     'asynchronous playback errors reset state and reach the callback',
     () async {
       final player = _StreamingFakePlayer();

@@ -34,6 +34,8 @@ void main() {
         bytes: <int>[1, 2, 3, 4],
         extension: 'jpg',
       );
+      await store.save(bytes: <int>[1, 2, 3, 4], extension: 'jpg');
+      expect(await File('$first.bak').exists(), isTrue);
       final second = await store.save(
         bytes: <int>[5, 6, 7, 8, 9],
         extension: 'png',
@@ -42,6 +44,7 @@ void main() {
       expect(second, endsWith('custom-background.png'));
       expect(await File(second).readAsBytes(), <int>[5, 6, 7, 8, 9]);
       expect(await File(first).exists(), isFalse);
+      expect(await File('$first.bak').exists(), isFalse);
       expect(await leftoverTemp.exists(), isFalse);
       expect(
         await File(

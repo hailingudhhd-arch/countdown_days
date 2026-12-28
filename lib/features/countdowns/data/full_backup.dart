@@ -9,6 +9,7 @@ import 'package:countdown_days/features/countdowns/data/countdown_repository.dar
 import 'package:countdown_days/features/countdowns/data/countdown_store_codec.dart';
 import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
+import 'package:countdown_days/platform/atomic_file_cleanup.dart';
 import 'package:crypto/crypto.dart';
 
 const String fullBackupFormat = 'countdown-days-full-backup';
@@ -1807,13 +1808,7 @@ class FullBackupService {
       }
       await temporary.rename(file.path);
     } on Object {
-      if (await temporary.exists()) {
-        try {
-          await temporary.delete();
-        } on FileSystemException {
-          // Preserve the original journal write failure.
-        }
-      }
+      await deleteTemporaryArtifactQuietly(temporary);
       rethrow;
     }
   }

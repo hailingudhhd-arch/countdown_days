@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+### 稳定维护（底层稳定性修复与回归测试）
+
+- 原子写入失败清理：新增 `lib/platform/atomic_file_cleanup.dart`，按不跟随符号链接的方式清理普通文件或链接本身，不掩盖原始写错误；`JsonFileCountdownRepository` 的主写入与备份快照、`JsonFilePetRepository`、`ManagedFileStore`、`FileAppBackgroundStore`、`JsonFileGlassSettingsStore`、完整备份日志与导出临时文件清理统一接入。修复首次 `.tmp` 写入位于 `try` 之外导致写失败残留临时文件的问题。
+- 背景存储：临时写入与长度校验移入 `try`；切换背景文件扩展名时同时清理旧扩展名的 `.bak`，避免遗留永久备份文件。
+- 宠物控制器：`PetController._mutate` 在尚未初始化时先执行 `initialize()` 并检查加载错误，避免用初始宠物覆盖已保存存档。
+- 事件排序缓存：定时事件恰好到达目标时刻时，将不晚于当前时间的缓存边界设为 `当前时间 + 1 微秒`，保证下一微秒可转为“已过去”，不再永久缓存“就是现在”。
+- 音频会话：`GlobalCountdownAudioSession` 增加销毁标记与代际保护，销毁后忽略流回调、进度发布和播放/停止/切换操作，并捕获销毁阶段播放器 `stop()/dispose()` 的异步错误；修复播放启动挂起期间销毁引发的已销毁 `ChangeNotifier` 通知问题。
+- UI 稳定性：首页防重复打开编辑器、重复进入删除确认/重复弹窗按钮、重复复制/置顶、重复打开宠物面板与重复切换开机自启动；编辑页日期/时间/声音选择器与添加里程碑互斥、封面/声音选择防重入并在异步后复查 `mounted`、保存防重复返回、里程碑对话框防重复选日期和提交；设置/背景预设与自选照片操作通过队列串行执行。
+- 回归测试：新增 12 项，覆盖事件/宠物/受管媒体基于 `/dev/full` 的失败清理、背景旧扩展名备份清理、宠物未初始化写入保护、精确到期排序缓存、音频会话销毁竞态，以及首页/编辑页/设置/背景 6 项 UI 稳定性测试。
+- 验证：`dart format --output=none --set-exit-if-changed lib test tool` 通过（0 改动）；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；`flutter test --no-pub --coverage` 335 项（334 通过、1 项仅 Windows 用例在 Linux 跳过）；覆盖率门槛全部通过（核心 92.10%、存储 84.95%、导入导出 85.00%、全部 `lib/` 85.87%）；主机侧 2000/5000/10000 条事件基准已复跑，不代表真机 UI。未修改 `schemaVersion`、核心数据模型、依赖或既有功能；Windows/Android 原生构建与真机验收仍待 CI/真机确认。
+- 维护报告：新增 `docs/MAINTENANCE_REPORT_2026-12-28_ROUND2.md`。
+
 ### 稳定维护（内置音频精简为仅保留“暮春”）
 
 - 内置曲目目录 `bundled_sound_catalog.dart` 从 67 首精简为仅 1 首 `assets/audio/library/暮春.ogg`（显示名“暮春”），其余 66 首曲目条目全部移除；自定义本地音频导入（MP3/WAV/M4A/AAC/OGG，最大 50 MB）保持不变。

@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
+import 'package:countdown_days/platform/atomic_file_cleanup.dart';
 import 'package:countdown_days/platform/platform_io.dart';
 
 const int maximumBackgroundBytes = 10 * 1024 * 1024;
@@ -47,12 +48,11 @@ class FileAppBackgroundStore implements AppBackgroundStore {
     final backup = File('${target.path}.bak');
     await _deleteQuietly(temporary);
     await _deleteQuietly(backup);
-    await temporary.writeAsBytes(bytes, flush: true);
-    if (await temporary.length() != bytes.length) {
-      await _deleteQuietly(temporary);
-      throw const FileSystemException('背景图片临时文件回读校验失败。');
-    }
     try {
+      await temporary.writeAsBytes(bytes, flush: true);
+      if (await temporary.length() != bytes.length) {
+        throw const FileSystemException('背景图片临时文件回读校验失败。');
+      }
       if (await target.exists()) {
         await target.copy(backup.path);
       }
@@ -89,6 +89,7 @@ class FileAppBackgroundStore implements AppBackgroundStore {
       );
       await _deleteQuietly(stale);
       await _deleteQuietly(File('${stale.path}.tmp'));
+      await _deleteQuietly(File('${stale.path}.bak'));
     }
     return File(target.path).absolute.path;
   }
@@ -106,15 +107,8 @@ class FileAppBackgroundStore implements AppBackgroundStore {
     }
   }
 
-  static Future<void> _deleteQuietly(File file) async {
-    try {
-      if (await file.exists()) {
-        await file.delete();
-      }
-    } on FileSystemException {
-      // Leftover temp/backup files are best-effort cleanup only.
-    }
-  }
+  static Future<void> _deleteQuietly(File file) =>
+      deleteTemporaryArtifactQuietly(file);
 
   Future<void> _delete(String path) async {
     final directory = await _backgroundDirectory();

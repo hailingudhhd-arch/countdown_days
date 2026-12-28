@@ -1,6 +1,7 @@
 import 'dart:collection';
 import 'dart:typed_data';
 
+import 'package:countdown_days/platform/atomic_file_cleanup.dart';
 import 'package:countdown_days/platform/platform_io.dart';
 
 typedef BlobDirectoryProvider = Future<Directory> Function();
@@ -63,8 +64,8 @@ class ManagedFileStore {
     final temporary = File('${target.path}.tmp');
     final backup = File('${target.path}.bak');
 
-    await temporary.writeAsBytes(bytes, flush: true);
     try {
+      await temporary.writeAsBytes(bytes, flush: true);
       await _recoverBackup(target: target, backup: backup);
       if (await target.exists()) {
         await target.rename(backup.path);
@@ -74,9 +75,7 @@ class ManagedFileStore {
       if (!await target.exists() && await backup.exists()) {
         await backup.rename(target.path);
       }
-      if (await temporary.exists()) {
-        await temporary.delete();
-      }
+      await deleteTemporaryArtifactQuietly(temporary);
       rethrow;
     }
 

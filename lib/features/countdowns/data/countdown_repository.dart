@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:countdown_days/features/countdowns/data/countdown_store_codec.dart';
 import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
+import 'package:countdown_days/platform/atomic_file_cleanup.dart';
 import 'package:countdown_days/platform/platform_io.dart';
 
 abstract interface class CountdownRepository {
@@ -108,9 +109,8 @@ class JsonFileCountdownRepository implements CountdownRepository {
     final files = await _files(createDirectory: true);
     final payload = CountdownStoreCodec.encode(events);
 
-    await files.temporary.writeAsString(payload, flush: true);
-
     try {
+      await files.temporary.writeAsString(payload, flush: true);
       if (await files.primary.exists()) {
         if (_primaryNeedsRecovery) {
           await files.primary.delete();
@@ -134,13 +134,7 @@ class JsonFileCountdownRepository implements CountdownRepository {
       }
       // A failed save must never leave a valid .tmp behind that a later load
       // would promote as if the save had succeeded.
-      if (await files.temporary.exists()) {
-        try {
-          await files.temporary.delete();
-        } on FileSystemException {
-          // Preserve the original write failure.
-        }
-      }
+      await deleteTemporaryArtifactQuietly(files.temporary);
       rethrow;
     }
   }
@@ -219,13 +213,7 @@ class JsonFileCountdownRepository implements CountdownRepository {
       CountdownStoreCodec.decode(persisted);
       await temporary.rename(path);
     } on Object {
-      if (await temporary.exists()) {
-        try {
-          await temporary.delete();
-        } on FileSystemException {
-          // Preserve the original snapshot failure.
-        }
-      }
+      await deleteTemporaryArtifactQuietly(temporary);
       rethrow;
     }
     await _pruneBackupSnapshots(backupDirectory, safeReason);

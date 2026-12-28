@@ -77,6 +77,54 @@ void main() {
   });
 
   test(
+    'expires the cache after observing a timed event at its exact target',
+    () async {
+      var currentTime = DateTime(2026, 12, 28, 10);
+      final target = CountdownEvent(
+        id: 'target',
+        title: '此刻到期',
+        targetAt: currentTime,
+        createdAt: DateTime(2026, 12, 1),
+        allDay: false,
+      );
+      final future = CountdownEvent(
+        id: 'future',
+        title: '稍后',
+        targetAt: DateTime(2026, 12, 28, 11),
+        createdAt: DateTime(2026, 12, 1),
+        allDay: false,
+      );
+      final past = CountdownEvent(
+        id: 'past',
+        title: '已结束',
+        targetAt: DateTime(2026, 12, 28, 9),
+        createdAt: DateTime(2026, 12, 1),
+        allDay: false,
+      );
+      final controller = CountdownController(
+        repository: MemoryCountdownRepository(
+          initialEvents: <CountdownEvent>[past, future, target],
+        ),
+        clock: () => currentTime,
+      );
+      await controller.initialize();
+
+      expect(controller.events.map((event) => event.id), <String>[
+        'target',
+        'future',
+        'past',
+      ]);
+
+      currentTime = currentTime.add(const Duration(seconds: 1));
+      expect(controller.events.map((event) => event.id), <String>[
+        'future',
+        'target',
+        'past',
+      ]);
+    },
+  );
+
+  test(
     'sorts 2000 events with warm-cache reuse under a generous budget',
     () async {
       final base = DateTime(2026, 12, 28, 8);

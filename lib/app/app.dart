@@ -103,6 +103,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   String? _androidAlarmFingerprint;
   bool _androidAlarmSyncInFlight = false;
   bool _androidAlarmSyncPending = false;
+  Future<void> _backgroundOperationQueue = Future<void>.value();
   bool _androidNotificationPermissionRequested = false;
   bool _androidExactAlarmWarningShown = false;
   WindowsDwmState? _windowsDwmState;
@@ -638,7 +639,19 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     }
   }
 
-  Future<String?> _pickBackground() async {
+  Future<T> _enqueueBackgroundOperation<T>(Future<T> Function() operation) {
+    final result = _backgroundOperationQueue.then((_) => operation());
+    _backgroundOperationQueue = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
+
+  Future<String?> _pickBackground() =>
+      _enqueueBackgroundOperation(_pickBackgroundNow);
+
+  Future<String?> _pickBackgroundNow() async {
     try {
       final selection = await widget.coverPicker();
       if (selection == null) {
@@ -668,7 +681,10 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _resetBackground() async {
+  Future<void> _resetBackground() =>
+      _enqueueBackgroundOperation(_resetBackgroundNow);
+
+  Future<void> _resetBackgroundNow() async {
     final previousPath = _backgroundPath;
     try {
       await _glassSettingsStore.saveBackgroundPath(null);
@@ -698,7 +714,10 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _selectBackgroundPreset(String? presetId) async {
+  Future<void> _selectBackgroundPreset(String? presetId) =>
+      _enqueueBackgroundOperation(() => _selectBackgroundPresetNow(presetId));
+
+  Future<void> _selectBackgroundPresetNow(String? presetId) async {
     final previousPath = _backgroundPath;
     final selectedId = countdownBackgroundPresetById(presetId)?.id;
     try {

@@ -39,6 +39,7 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
   double _progress = 0;
   bool _isPlaying = false;
   bool _operationInFlight = false;
+  bool _isDisposed = false;
   int _generation = 0;
 
   /// Position/progress updates are high-frequency playback telemetry. They are
@@ -61,7 +62,7 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
     required String path,
     double volume = 0.8,
   }) async {
-    if (_operationInFlight) {
+    if (_isDisposed || _operationInFlight) {
       return;
     }
     if (isPlayingFor(sourceId)) {
@@ -81,7 +82,7 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
     required String path,
     double volume = 0.8,
   }) async {
-    if (_operationInFlight) {
+    if (_isDisposed || _operationInFlight) {
       return;
     }
 
@@ -99,15 +100,18 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
       await _positionSubscription?.cancel();
       await _durationSubscription?.cancel();
       await _errorSubscription?.cancel();
+      if (_isDisposed) {
+        return;
+      }
       _deferredPlaybackError = null;
       _completedSubscription = player.completed.listen((_) {
-        if (generation == _generation) {
+        if (!_isDisposed && generation == _generation) {
           _lastPlaybackError = null;
           _markStopped();
         }
       });
       _errorSubscription = player.errors.listen((error) {
-        if (generation != _generation) {
+        if (_isDisposed || generation != _generation) {
           return;
         }
         if (!_isPlaying) {
@@ -125,18 +129,21 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
       _duration = Duration.zero;
       _publishProgress(0);
       _positionSubscription = player.position.listen((value) {
-        if (generation == _generation) {
+        if (!_isDisposed && generation == _generation) {
           _position = value;
           _publishProgressForPosition();
         }
       });
       _durationSubscription = player.duration.listen((value) {
-        if (generation == _generation) {
+        if (!_isDisposed && generation == _generation) {
           _duration = value;
           _publishProgressForPosition();
         }
       });
       await player.playFile(path, volume: volume);
+      if (_isDisposed) {
+        return;
+      }
       if (generation == _generation && _deferredPlaybackError != null) {
         final deferred = _deferredPlaybackError!;
         _deferredPlaybackError = null;
@@ -162,7 +169,7 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
       }
     } on Object {
       _deferredPlaybackError = null;
-      if (generation == _generation) {
+      if (!_isDisposed && generation == _generation) {
         _markStopped();
       }
       rethrow;
@@ -172,6 +179,9 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    if (_isDisposed) {
+      return;
+    }
     final player = _player;
     ++_generation;
     _deferredPlaybackError = null;
@@ -191,6 +201,9 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
   }
 
   void _markStopped() {
+    if (_isDisposed) {
+      return;
+    }
     final changed = _isPlaying || _sourceId != null || _path != null;
     _isPlaying = false;
     _sourceId = null;
@@ -227,6 +240,9 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
   }
 
   void _publishProgress(double value) {
+    if (_isDisposed) {
+      return;
+    }
     _progress = value;
     if (progressListenable.value != value) {
       progressListenable.value = value;
@@ -235,6 +251,18 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_isDisposed) {
+      return;
+    }
+    _isDisposed = true;
+    ++_generation;
+    _deferredPlaybackError = null;
+    _lastPlaybackError = null;
+    _isPlaying = false;
+    _sourceId = null;
+    _path = null;
+    _position = Duration.zero;
+    _duration = Duration.zero;
     _progress = 0;
     final subscription = _completedSubscription;
     _completedSubscription = null;
@@ -251,8 +279,8 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
     final player = _player;
     _player = null;
     if (player != null) {
-      unawaited(player.stop());
-      unawaited(player.dispose());
+      unawaited(player.stop().catchError((Object _) {}));
+      unawaited(player.dispose().catchError((Object _) {}));
     }
     progressListenable.dispose();
     super.dispose();

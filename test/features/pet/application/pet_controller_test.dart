@@ -34,6 +34,28 @@ void main() {
     expect(reloaded.companion.lastAction, PetAction.play);
   });
 
+  test(
+    'a mutation before initialize loads stored pet before writing',
+    () async {
+      final now = DateTime(2026, 8, 21, 9);
+      final stored = PetCompanion.starter(now)
+          .copyWith(name: '已保存团子', coins: 100);
+      final repository = MemoryPetRepository(initialCompanion: stored);
+      final controller = PetController(
+        repository: repository,
+        clock: () => now,
+      );
+
+      await controller.careFor(PetAction.play);
+
+      final saved = await repository.load();
+      expect(saved!.name, '已保存团子');
+      expect(saved.coins, 97);
+      expect(saved.happiness, 92);
+      expect(saved.energy, 74);
+    },
+  );
+
   test('uses bounded rewards and prevents unlimited feeding', () async {
     var now = DateTime(2026, 8, 21, 9);
     final repository = MemoryPetRepository(

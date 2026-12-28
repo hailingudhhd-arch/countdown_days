@@ -251,6 +251,8 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
   bool _isPreviewingSound = false;
   bool _isPreviewActionInFlight = false;
   bool _isDisposing = false;
+  bool _isPickerOpen = false;
+  bool _hasSubmitted = false;
 
   bool get _isEditing => widget.event != null;
   static const _previewSourceId = 'editor-preview';
@@ -725,78 +727,102 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
   }
 
   Future<void> _pickDate() async {
-    final selected = await showDatePicker(
-      context: context,
-      firstDate: DateTime(1900),
-      initialDate: _date,
-      lastDate: DateTime(2200, 12, 31),
-      builder: _glassPickerBuilder,
-    );
-    if (selected != null && mounted) {
-      setState(() => _date = selected);
+    if (_isPickerOpen) {
+      return;
+    }
+    _isPickerOpen = true;
+    try {
+      final selected = await showDatePicker(
+        context: context,
+        firstDate: DateTime(1900),
+        initialDate: _date,
+        lastDate: DateTime(2200, 12, 31),
+        builder: _glassPickerBuilder,
+      );
+      if (selected != null && mounted) {
+        setState(() => _date = selected);
+      }
+    } finally {
+      _isPickerOpen = false;
     }
   }
 
   Future<void> _pickStartDate() async {
-    final firstDate = DateTime(1900);
-    final dayBeforeTarget = _date.subtract(const Duration(days: 1));
-    final lastDate = dayBeforeTarget.isBefore(firstDate)
-        ? _date
-        : dayBeforeTarget;
-    final existing = _startAt;
-    final initialDate =
-        existing != null &&
-            !existing.isBefore(firstDate) &&
-            !existing.isAfter(lastDate)
-        ? existing
-        : lastDate;
-    final selected = await showDatePicker(
-      context: context,
-      firstDate: firstDate,
-      initialDate: initialDate,
-      lastDate: lastDate,
-      builder: _glassPickerBuilder,
-    );
-    if (selected != null && mounted) {
-      setState(() => _startAt = DateUtils.dateOnly(selected));
+    if (_isPickerOpen) {
+      return;
+    }
+    _isPickerOpen = true;
+    try {
+      final firstDate = DateTime(1900);
+      final dayBeforeTarget = _date.subtract(const Duration(days: 1));
+      final lastDate = dayBeforeTarget.isBefore(firstDate)
+          ? _date
+          : dayBeforeTarget;
+      final existing = _startAt;
+      final initialDate =
+          existing != null &&
+              !existing.isBefore(firstDate) &&
+              !existing.isAfter(lastDate)
+          ? existing
+          : lastDate;
+      final selected = await showDatePicker(
+        context: context,
+        firstDate: firstDate,
+        initialDate: initialDate,
+        lastDate: lastDate,
+        builder: _glassPickerBuilder,
+      );
+      if (selected != null && mounted) {
+        setState(() => _startAt = DateUtils.dateOnly(selected));
+      }
+    } finally {
+      _isPickerOpen = false;
     }
   }
 
   Future<void> _pickTime() async {
-    final selected = await showDialog<({TimeOfDay time, int second})>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.18),
-      builder: (dialogContext) => Dialog(
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: LiquidGlassSurface(
-            key: const ValueKey('wheel-time-picker-glass'),
-            borderRadius: BorderRadius.circular(30),
-            enableLensShader: true,
-            enableSharedLens: true,
-            isolateBackdropGroup: true,
-            interactive: false,
-            elevation: 1.1,
-            child: Material(
-              color: Colors.transparent,
-              child: _WheelTimePicker(
-                key: const ValueKey('wheel-time-picker'),
-                initialTime: _time,
-                initialSecond: _second,
+    if (_isPickerOpen) {
+      return;
+    }
+    _isPickerOpen = true;
+    try {
+      final selected = await showDialog<({TimeOfDay time, int second})>(
+        context: context,
+        barrierColor: Colors.black.withValues(alpha: 0.18),
+        builder: (dialogContext) => Dialog(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: LiquidGlassSurface(
+              key: const ValueKey('wheel-time-picker-glass'),
+              borderRadius: BorderRadius.circular(30),
+              enableLensShader: true,
+              enableSharedLens: true,
+              isolateBackdropGroup: true,
+              interactive: false,
+              elevation: 1.1,
+              child: Material(
+                color: Colors.transparent,
+                child: _WheelTimePicker(
+                  key: const ValueKey('wheel-time-picker'),
+                  initialTime: _time,
+                  initialSecond: _second,
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    if (selected != null && mounted) {
-      setState(() {
-        _time = selected.time;
-        _second = selected.second;
-      });
+      );
+      if (selected != null && mounted) {
+        setState(() {
+          _time = selected.time;
+          _second = selected.second;
+        });
+      }
+    } finally {
+      _isPickerOpen = false;
     }
   }
 
@@ -822,6 +848,9 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
   }
 
   Future<void> _pickCover() async {
+    if (_isPickingCover || _isDisposing) {
+      return;
+    }
     setState(() => _isPickingCover = true);
     try {
       final selected = await widget.coverPicker();
@@ -864,11 +893,17 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
   }
 
   Future<void> _pickSound() async {
+    if (_isPickingSound || _isDisposing) {
+      return;
+    }
     setState(() => _isPickingSound = true);
     try {
       final selected = await widget.soundPicker();
       if (selected != null && mounted) {
         await _stopPreview();
+        if (!mounted) {
+          return;
+        }
         setState(() {
           _selectedSoundBytes = selected.bytes;
           _selectedSoundExtension = selected.extension;
@@ -895,9 +930,18 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
   }
 
   Future<void> _showSoundPicker() async {
-    if (_isPickingSound) {
+    if (_isPickingSound || _isPickerOpen || _isDisposing) {
       return;
     }
+    _isPickerOpen = true;
+    try {
+      await _showSoundPickerSheet();
+    } finally {
+      _isPickerOpen = false;
+    }
+  }
+
+  Future<void> _showSoundPickerSheet() async {
     final existingPath = widget.event?.soundPath;
     final hasSound =
         _selectedSoundBytes != null ||
@@ -1179,6 +1223,18 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
   }
 
   Future<void> _addMilestone() async {
+    if (_isPickerOpen || _isDisposing) {
+      return;
+    }
+    _isPickerOpen = true;
+    try {
+      await _showAddMilestoneDialog();
+    } finally {
+      _isPickerOpen = false;
+    }
+  }
+
+  Future<void> _showAddMilestoneDialog() async {
     final today = DateUtils.dateOnly(widget.initialDate);
     final targetDay = DateUtils.dateOnly(_date);
     final firstDate = targetDay.isBefore(today) ? targetDay : today;
@@ -1225,10 +1281,14 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
   }
 
   void _save() {
+    if (_hasSubmitted || _isDisposing) {
+      return;
+    }
     if (!_formKey.currentState!.validate()) {
       _titleShakeKey.currentState?.shake();
       return;
     }
+    _hasSubmitted = true;
     final targetAt = _allDay
         ? DateTime(_date.year, _date.month, _date.day)
         : DateTime(
@@ -2426,6 +2486,8 @@ class _AddMilestoneDialogState extends State<_AddMilestoneDialog> {
   late final TextEditingController _labelController;
   late DateTime _selectedDate;
   String? _errorText;
+  bool _isPickingDate = false;
+  bool _submitted = false;
 
   @override
   void initState() {
@@ -2441,25 +2503,45 @@ class _AddMilestoneDialogState extends State<_AddMilestoneDialog> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _selectedDate,
-      firstDate: widget.firstDate,
-      lastDate: widget.lastDate,
-    );
-    if (picked != null && mounted) {
-      setState(() => _selectedDate = DateUtils.dateOnly(picked));
+    if (_isPickingDate) {
+      return;
+    }
+    _isPickingDate = true;
+    try {
+      final picked = await showDatePicker(
+        context: context,
+        initialDate: _selectedDate,
+        firstDate: widget.firstDate,
+        lastDate: widget.lastDate,
+      );
+      if (picked != null && mounted) {
+        setState(() => _selectedDate = DateUtils.dateOnly(picked));
+      }
+    } finally {
+      _isPickingDate = false;
     }
   }
 
   void _submit() {
+    if (_submitted) {
+      return;
+    }
     final label = _labelController.text.trim();
     if (label.isEmpty) {
       setState(() => _errorText = '请输入里程碑名称');
       return;
     }
+    _submitted = true;
     Navigator.of(context)
         .pop(_MilestoneDraft(label: label, targetAt: _selectedDate));
+  }
+
+  void _cancel() {
+    if (_submitted) {
+      return;
+    }
+    _submitted = true;
+    Navigator.of(context).pop();
   }
 
   @override
@@ -2520,7 +2602,7 @@ class _AddMilestoneDialogState extends State<_AddMilestoneDialog> {
                 children: [
                   TextButton(
                     key: const ValueKey('milestone-cancel'),
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: _cancel,
                     child: const Text('取消'),
                   ),
                   const SizedBox(width: 6),

@@ -48,6 +48,29 @@ void main() {
     expect(await temporaryFile().exists(), isFalse);
   });
 
+  test(
+    'failed temporary write cleans the leftover and keeps the previous pet',
+    () async {
+      final repository = newRepository();
+      final previous = PetCompanion.starter(DateTime(2026, 8, 21))
+          .copyWith(name: '旧宠物', coins: 80);
+      final latest = previous.copyWith(name: '未提交宠物', coins: 999);
+      await repository.save(previous);
+      await Link(temporaryFile().path).create('/dev/full');
+
+      await expectLater(
+        repository.save(latest),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(await temporaryFile().exists(), isFalse);
+      final recovered = await repository.load();
+      expect(recovered!.name, '旧宠物');
+      expect(recovered.coins, 80);
+    },
+    skip: !Platform.isLinux || !File('/dev/full').existsSync(),
+  );
+
   test('keeps a backup and recovers it when primary json is corrupt', () async {
     final repository = newRepository();
     final first = PetCompanion.starter(DateTime(2026, 8, 21))

@@ -29,6 +29,26 @@ void main() {
     expect(await repository.load(), isNull);
   });
 
+  test('failed temporary write cleans the leftover and preserves the previous store', () async {
+    final previous = <CountdownEvent>[
+      _event(id: 'previous', title: '旧版本', targetAt: DateTime(2027, 1, 1)),
+    ];
+    final latest = <CountdownEvent>[
+      _event(id: 'latest', title: '未提交版本', targetAt: DateTime(2027, 2, 1)),
+    ];
+    await repository.save(previous);
+    final temporaryPath = '${_primaryFile(temporaryRoot).path}.tmp';
+    await Link(temporaryPath).create('/dev/full');
+
+    await expectLater(
+      repository.save(latest),
+      throwsA(isA<FileSystemException>()),
+    );
+
+    expect(await File(temporaryPath).exists(), isFalse);
+    expect(await repository.load(), previous);
+  }, skip: !Platform.isLinux || !File('/dev/full').existsSync());
+
   test('persists and reloads events', () async {
     final events = <CountdownEvent>[
       _event(id: 'birthday', title: '生日', targetAt: DateTime(2027, 3, 8)),

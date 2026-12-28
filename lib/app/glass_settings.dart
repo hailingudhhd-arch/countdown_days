@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:countdown_days/app/liquid_glass_design.dart';
 import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
+import 'package:countdown_days/platform/atomic_file_cleanup.dart';
 import 'package:countdown_days/platform/platform_io.dart';
 
 abstract interface class GlassSettingsStore {
@@ -257,9 +258,7 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
     final backup = File('${file.path}.bak');
     final corrupt = File('${file.path}.corrupt');
     try {
-      if (await temporary.exists()) {
-        await temporary.delete();
-      }
+      await deleteTemporaryArtifactQuietly(temporary);
       await temporary.writeAsString(payload, flush: true);
       if (await temporary.readAsString() != payload) {
         throw const FileSystemException('玻璃设置临时文件回读校验失败。');
@@ -297,13 +296,7 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
         }
       }
     } on Object {
-      if (await temporary.exists()) {
-        try {
-          await temporary.delete();
-        } on FileSystemException {
-          // Preserve the original write failure.
-        }
-      }
+      await deleteTemporaryArtifactQuietly(temporary);
       rethrow;
     }
   }
