@@ -294,7 +294,7 @@ String buildReleaseNotes({
     ..writeln()
     ..writeln('## 已知限制')
     ..writeln()
-    ..writeln('- 仓库不跟踪内置 OGG 音频，CI 构建产物不包含本地 67 首音库。')
+    ..writeln('- 仓库不跟踪内置 OGG 音频，CI 构建产物不包含内置曲目“暮春”。')
     ..writeln('- Android APK 当前使用调试签名，仅用于测试，不适用于应用商店发布。')
     ..writeln('- macOS 构建未签名、未公证；iOS 仅提供模拟器构建验证，未生成签名 IPA。')
     ..writeln('- CI 构建成功不等同于五个平台的真机交互验证。');

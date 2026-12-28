@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### 稳定维护（内置音频精简为仅保留“暮春”）
+
+- 内置曲目目录 `bundled_sound_catalog.dart` 从 67 首精简为仅 1 首 `assets/audio/library/暮春.ogg`（显示名“暮春”），其余 66 首曲目条目全部移除；自定义本地音频导入（MP3/WAV/M4A/AAC/OGG，最大 50 MB）保持不变。
+- 编辑器音源说明与搜索提示去除“67 首”硬编码，分别改为“选择内置音频”和“搜索内置音乐”；选择器只显示“暮春”，计数为 `1 / 1`，搜索仍可匹配。
+- 测试同步：`bundled_sound_catalog_test.dart` 断言目录仅 1 项且路径、标签为“暮春”；`app_test.dart` 断言选择器只有 1 项。`assets/audio/library/*.ogg` 仍由 `.gitignore` 排除，当前仓库工作区只有 `.gitkeep`，没有 OGG 实体文件；本地工作区若仍存在其他 `.ogg`，目录清单测试会因数量不等于 1 失败，需只保留 `暮春.ogg`。
+- 文档与工具同步：README、ARCHITECTURE、DEVELOPMENT、PRIVACY、TROUBLESHOOTING、PLATFORM_COMPATIBILITY、RELEASE_CHECKLIST、THIRD_PARTY_NOTICES、IMPROVEMENT_ROADMAP 决策记录、用户手册脚本与 Release 说明模板更新为“仅保留暮春”口径；未修改 `schemaVersion`、核心事件模型或其他数据格式。
+- 验证：`dart format --output=none --set-exit-if-changed lib test tool` 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；`flutter test --no-pub` 323 项（322 通过、1 项仅 Windows 用例在 Linux 跳过）；覆盖率门槛通过（核心 92.07%、存储 84.44%、导入导出 84.86%、全部 `lib/` 85.62%）。
+
 ### 稳定维护（数据健康检查、并发与恢复回归、五平台验收表与数据规模基准）
 
 - 只读数据健康检查：新增 `DataHealthCheckService`（`lib/features/countdowns/data/data_health_check.dart`），检查主事件文件、`.bak`/`.tmp`、`backups/*.json`（不超过 20 MB 时逐份用 `CountdownStoreCodec.decode` 校验；超过 20 MB 报告未校验提示）、`backups/full-import-journal.json`、暂存目录、事件引用的封面/音频文件存在且非空，以及受管 `covers/` 与 `sounds/` 目录中的孤儿资源；目录提供方异常时返回 `health_check_unavailable` 报告。只报告、不修复/移动/删除任何文件；主数据读取失败时跳过资源引用扫描，避免把仍被引用资源误报为孤儿。

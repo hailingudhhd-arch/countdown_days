@@ -107,7 +107,7 @@ GitHub Actions 的 Android job 在下载 Gradle 依赖时收到 Maven Central �
    .\scripts\package_windows.ps1 -SkipInstaller
    ```
 
-4. 若安装包未包含内置音乐，请确认本地 `assets/audio/library/` 已有 67 首有授权的 OGG 文件（仓库不提交这些文件）。
+4. 若安装包未包含内置音乐，请确认本地 `assets/audio/library/` 已有有授权的 `暮春.ogg`，且未混入其他 OGG 文件（仓库不提交该文件）。
 
 ## 5. Linux 桌面构建缺少依赖
 
@@ -247,19 +247,19 @@ Android 上事件到期没有通知/声音，或应用提示精确闹钟权限�
 - 若同时出现“检测到内存压力”提示，它不代表 GPU 不兼容，是否关闭重型透镜由用户决定；低配设备建议保留默认低内存设置。
 - 不要通过删除 `glass-settings.v1.json` 之外的系统文件来排障；设置文件损坏时应用会回退默认设置。
 
-## 14. 仓库不包含内置 OGG 音频
+## 14. 仓库不包含内置 OGG 音频（仅保留“暮春”）
 
 **现象**
 
-从 GitHub 克隆后，“选择声音”里 67 首内置曲目无法播放，或提示改用本地导入。
+从 GitHub 克隆后，“选择声音”里的内置曲目“暮春”无法播放，或提示改用本地导入。
 
 **原因**
 
-`.gitignore` 排除了 `assets/audio/library/*.ogg`，仓库只包含 67 首曲目元数据与界面。完整的 67 首音库只存在于本地工作区和由完整工作区构建的安装包中。
+`.gitignore` 排除了 `assets/audio/library/*.ogg`，仓库只包含“暮春”1 条曲目元数据与界面；其余 66 首已从目录和文档中移除。`暮春.ogg` 仅存在于本地工作区和包含该文件的本地工作区构建的安装包中。
 
 **处理**
 
-- 将有权使用的同名 OGG 文件放入 `assets/audio/library/`；`bundled_sound_catalog_test.dart` 在文件齐全时执行清单、打包可读性与 SHA-256 去重校验，缺文件时跳过磁盘断言。
+- 将有权使用的 `暮春.ogg` 放入 `assets/audio/library/`，并确保目录内只保留这一首 OGG；`bundled_sound_catalog_test.dart` 在存在音频时要求目录清单与“暮春”一致，缺文件时跳过磁盘断言。
 - 或直接在事件编辑页导入本地 MP3/WAV/M4A/AAC/OGG（单文件 ≤ 50 MB），应用会复制到私有 `sounds/` 目录。
 - 不要从未知来源下载音频填入仓库。
 

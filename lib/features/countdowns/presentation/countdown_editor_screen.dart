@@ -1904,7 +1904,7 @@ class _SoundEditor extends StatelessWidget {
         ),
         const SizedBox(height: 7),
         Text(
-          '在液态玻璃音乐库中选择 67 首内置音频，或浏览本机文件。支持 MP3、WAV、M4A、AAC、OGG，最大 50 MB。',
+          '在液态玻璃音乐库中选择内置音频，或浏览本机文件。支持 MP3、WAV、M4A、AAC、OGG，最大 50 MB。',
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
@@ -2151,7 +2151,7 @@ class _SoundSelectionSheetState extends State<_SoundSelectionSheet> {
               key: const ValueKey('sound-picker-search'),
               controller: _searchController,
               decoration: InputDecoration(
-                hintText: '搜索 67 首已去重音乐',
+                hintText: '搜索内置音乐',
                 prefixIcon: const Icon(Icons.search_rounded),
                 suffixIcon: _query.isEmpty
                     ? null

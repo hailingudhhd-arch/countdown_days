@@ -206,7 +206,7 @@ assets/audio/<file>
 
 - `quality` 运行 `flutter test --coverage --coverage-path=coverage/lcov.info --reporter expanded`，失败时输出失败用例注解。
 - `tool/coverage_report.dart` 解析 lcov，按模块统计行覆盖率并生成 Markdown/JSON 摘要；`--enforce` 门槛：核心业务（领域模型 + 控制器）≥ 90%、存储与文件读写 ≥ 83%、JSON 导入导出链路 ≥ 84%、全部 `lib/` ≥ 82%。
-- 本地当前基线（2026-12-28，323 项测试，322 通过 + 1 项仅 Windows 跳过）：核心 92.07%（813/883）、存储 84.44%（1590/1883）、导入导出 84.86%（1390/1638）、整体 85.63%（9384/10959）。
+- 本地当前基线（2026-12-28，323 项测试，322 通过 + 1 项仅 Windows 跳过）：核心 92.07%（813/883）、存储 84.44%（1590/1883）、导入导出 84.86%（1390/1638）、整体 85.62%（9383/10959）。
 - CI 上传 `coverage-report` artifact（`lcov.info`、Markdown、JSON、`flutter-test.log`，保留 14 天），并在 Job Summary 展示摘要。
 - GitHub Actions 展示方式评估：采用仓库原生的 Job Summary（`$GITHUB_STEP_SUMMARY` Markdown 表格）+ artifact 下载完整报告，不引入 Codecov/Coveralls 或 PR 评论机器人，避免额外账号、外部令牌与第三方服务依赖；每次运行在 Actions 页面即可看到模块覆盖率、门槛与最低覆盖文件。
 - 核心模块覆盖检查（2026-12-28，323 项测试）：重点文件覆盖率：`countdown_event.dart` 94.26%（312/331，含重复周期与日期规则）、`countdown_controller.dart` 88.53%（301/340，事件管理）、`countdown_repository.dart` 91.55%（130/142，存储）、`countdown_exchange.dart` 89.07%（220/247）、`countdown_store_codec.dart` 91.30%（63/69）、`data_health_check.dart` 84.15%（207/246）、`full_backup.dart` 83.24%（740/889）；重复周期与闰年/月末/夏令时边界由 `test/features/countdowns/domain/` 下对应测试覆盖，不为追求数字新增无业务断言价值的测试。
@@ -274,7 +274,7 @@ flutter test --no-pub tool/benchmarks/event_scale_benchmark_test.dart
 
 - 背景放进 `assets/images/backgrounds/`，同步更新 `background_catalog.dart`、`assets/licenses/BACKGROUNDS-NOTICES.md` 与对应许可证全文。
 - 只使用拥有明确再分发许可的素材；用户上传素材在运行时复制到应用私有目录，不进入仓库。
-- 音频放进 `assets/audio/library/`，文件名与目录登记保持一致。该目录的 `*.ogg` 被 `.gitignore` 排除，不随 Git 仓库分发；本地有完整 67 首音库时，`bundled_sound_catalog_test.dart` 会校验磁盘清单、打包可读性与 SHA-256 去重；干净检出缺少音频时跳过这三类断言，但仍校验 67 条目录元数据、唯一性与 `暮春` 标签。
+- 音频放进 `assets/audio/library/`，文件名与目录登记保持一致。当前只保留 1 首内置曲目“暮春”（`assets/audio/library/暮春.ogg`），其余 66 首已移除；该目录的 `*.ogg` 仍被 `.gitignore` 排除，不随 Git 仓库分发。`bundled_sound_catalog_test.dart` 在干净检出缺少音频时校验目录仅 1 条且路径/标签为“暮春”；本地存在任意 OGG 时要求磁盘清单只含 `暮春.ogg`（缺失或多余文件均失败），并执行打包可读性与非空检查。
 
 ### 新增交互动效
 

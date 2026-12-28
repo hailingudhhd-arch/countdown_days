@@ -78,7 +78,7 @@ lib/
         countdown_audio_player.dart 全局音频预览会话与清理
         countdown_audio_backend_io.dart 桌面/iOS media_kit 与 Android MediaPlayer 适配
         music_waveform.dart         音乐律动条
-        bundled_sound_catalog.dart  67 首内置曲目元数据
+        bundled_sound_catalog.dart  仅“暮春”1 首内置曲目元数据
     pet/
       domain/pet_companion.dart     团子状态、成长阶段与交互规则
       application/pet_controller.dart 初始化、计时变化与互动动作
@@ -304,7 +304,7 @@ sequenceDiagram
 
 - `PetCompanion` 保存名字、等级/成长值、积分、心情、精力、喂食/玩耍/休息/签到统计与时间戳；`PetController` 按真实时间推进状态并通过 `JsonFilePetRepository` 写入 `pet-companion.v1.json`。
 - 宠物面板 `pet_companion_sheet.dart` 提供喂食（8 积分）、玩耍（3 积分）、休息（免费）、每日签到与改名；`pet_desktop_overlay.dart` 提供桌面悬浮层（由首页设置控制）。
-- 内置音乐目录 `bundled_sound_catalog.dart` 登记 67 首曲目；仓库 `.gitignore` 排除了 `assets/audio/library/*.ogg`，所以干净克隆后需自行提供有授权的 OGG 文件，内置曲目会提示改用本地导入。
+- 内置音乐目录 `bundled_sound_catalog.dart` 仅登记 1 首曲目“暮春”（`assets/audio/library/暮春.ogg`），其余 66 首已移除；仓库 `.gitignore` 排除了 `assets/audio/library/*.ogg`，所以干净克隆后需自行提供有授权的 `暮春.ogg`，否则内置曲目会提示改用本地导入。
 - `GlobalCountdownAudioSession` 统一管理预览播放器生命周期；桌面/iOS 使用 `media_kit`，Android 使用原生 `MediaPlayer` 桥接以避开打包 `libmpv.so`（见 `android/app/build.gradle.kts` 的 packaging 排除项与 `third_party/media_kit_libs_android_audio`）。
 
 ## 9. 平台原生集成

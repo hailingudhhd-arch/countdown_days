@@ -1422,8 +1422,14 @@ void main() {
       find.byKey(const ValueKey('sound-picker-options-list')),
     );
     final delegate = optionsList.childrenDelegate as SliverChildBuilderDelegate;
-    expect(delegate.childCount, 67);
-    expect(find.text('67 / 67'), findsOneWidget);
+    expect(delegate.childCount, 1);
+    expect(find.text('1 / 1'), findsOneWidget);
+    expect(
+      find.byKey(
+        const ValueKey('sound-picker-option-assets/audio/library/暮春.ogg'),
+      ),
+      findsOneWidget,
+    );
 
     await tester.enterText(
       find.byKey(const ValueKey('sound-picker-search')),
@@ -1434,7 +1440,7 @@ void main() {
       const ValueKey('sound-picker-option-assets/audio/library/暮春.ogg'),
     );
     expect(springOption, findsOneWidget);
-    expect(find.text('1 / 67'), findsOneWidget);
+    expect(find.text('1 / 1'), findsOneWidget);
     expect(
       find.byKey(
         const ValueKey('sound-picker-option-glass-assets/audio/library/暮春.ogg'),
