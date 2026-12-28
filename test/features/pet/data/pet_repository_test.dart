@@ -49,26 +49,26 @@ void main() {
   });
 
   test(
-    'failed temporary write cleans the leftover and keeps the previous pet',
+    'blocked temporary path keeps the previous pet and the directory',
     () async {
       final repository = newRepository();
       final previous = PetCompanion.starter(DateTime(2026, 8, 21))
           .copyWith(name: '旧宠物', coins: 80);
       final latest = previous.copyWith(name: '未提交宠物', coins: 999);
       await repository.save(previous);
-      await Link(temporaryFile().path).create('/dev/full');
+      final blocker = Directory(temporaryFile().path);
+      await blocker.create();
 
       await expectLater(
         repository.save(latest),
         throwsA(isA<FileSystemException>()),
       );
 
-      expect(await temporaryFile().exists(), isFalse);
+      expect(await blocker.exists(), isTrue);
       final recovered = await repository.load();
       expect(recovered!.name, '旧宠物');
       expect(recovered.coins, 80);
     },
-    skip: !Platform.isLinux || !File('/dev/full').existsSync(),
   );
 
   test('keeps a backup and recovers it when primary json is corrupt', () async {
@@ -82,12 +82,18 @@ void main() {
     expect(await backupFile().exists(), isTrue);
     expect(jsonDecode(await backupFile().readAsString())['name'], '第一版');
 
-    await primaryFile().writeAsString('{broken json', flush: true);
+    const corruptPayload = '{broken json';
+    await primaryFile().writeAsString(corruptPayload, flush: true);
 
     final recovered = await newRepository().load();
     expect(recovered, isNotNull);
     expect(recovered!.name, '第一版');
     expect(recovered.coins, 120);
+    expect(
+      await primaryFile().readAsString(),
+      corruptPayload,
+      reason: 'loading recovery must not erase the damaged original bytes',
+    );
 
     final third = first.copyWith(name: '恢复后的第三版', coins: 360);
     await repository.save(third);
@@ -95,6 +101,35 @@ void main() {
     expect(reloaded!.name, '恢复后的第三版');
     expect(reloaded.coins, 360);
   });
+
+  test(
+    'failed temporary write keeps the valid pet primary and backup intact',
+    () async {
+      final repository = newRepository();
+      final first = PetCompanion.starter(DateTime(2026, 8, 21))
+          .copyWith(name: '备份宠物', coins: 120);
+      final second = first.copyWith(name: '当前宠物', coins: 240);
+      final pending = first.copyWith(name: '未提交宠物', coins: 999);
+      await repository.save(first);
+      await repository.save(second);
+      final primaryBefore = await primaryFile().readAsString();
+      final backupBefore = await backupFile().readAsString();
+      final blocker = Directory(temporaryFile().path);
+      await blocker.create();
+
+      await expectLater(
+        repository.save(pending),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(await primaryFile().readAsString(), primaryBefore);
+      expect(await backupFile().readAsString(), backupBefore);
+      expect(await blocker.exists(), isTrue);
+      final loaded = await newRepository().load();
+      expect(loaded!.name, '当前宠物');
+      expect(loaded.coins, 240);
+    },
+  );
 
   test('recovers a valid temporary file after an abrupt exit', () async {
     final repository = newRepository();

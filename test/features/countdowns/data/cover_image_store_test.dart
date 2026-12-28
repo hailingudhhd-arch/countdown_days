@@ -39,31 +39,74 @@ void main() {
   });
 
   test(
-    'failed temporary write removes the leftover without creating a cover',
+    'blocked temporary directory fails without creating or deleting a cover',
     () async {
       final coverDirectory = Directory(
         '${temporaryRoot.path}${Platform.pathSeparator}countdown_days'
         '${Platform.pathSeparator}covers',
       );
       await coverDirectory.create(recursive: true);
-      final temporaryLink = Link(
+      final temporaryDirectory = Directory(
         '${coverDirectory.path}${Platform.pathSeparator}event.png.tmp',
       );
-      await temporaryLink.create('/dev/full');
+      await temporaryDirectory.create();
 
       await expectLater(
         store.save(eventId: 'event', bytes: <int>[1, 2, 3], extension: 'png'),
         throwsA(isA<FileSystemException>()),
       );
 
-      expect(await File(temporaryLink.path).exists(), isFalse);
+      expect(await temporaryDirectory.exists(), isTrue);
       expect(
         await File('${coverDirectory.path}${Platform.pathSeparator}event.png')
             .exists(),
         isFalse,
       );
     },
-    skip: !Platform.isLinux || !File('/dev/full').existsSync(),
+  );
+
+  test(
+    'preserves the original write error when backup restoration is blocked',
+    () async {
+      final coverDirectory = Directory(
+        '${temporaryRoot.path}${Platform.pathSeparator}countdown_days'
+        '${Platform.pathSeparator}covers',
+      );
+      await coverDirectory.create(recursive: true);
+      final targetDirectory = Directory(
+        '${coverDirectory.path}${Platform.pathSeparator}event.png',
+      );
+      await targetDirectory.create();
+      final backup = File(
+        '${coverDirectory.path}${Platform.pathSeparator}event.png.bak',
+      );
+      await backup.writeAsBytes(<int>[9, 9, 9]);
+      final temporaryDirectory = Directory(
+        '${coverDirectory.path}${Platform.pathSeparator}event.png.tmp',
+      );
+      await temporaryDirectory.create();
+
+      FileSystemException? failure;
+      try {
+        await store.save(
+          eventId: 'event',
+          bytes: <int>[1, 2, 3],
+          extension: 'png',
+        );
+      } on FileSystemException catch (error) {
+        failure = error;
+      }
+
+      expect(failure, isNotNull);
+      expect(
+        failure!.path,
+        temporaryDirectory.path,
+        reason: 'the temporary write error must win over the blocked restore',
+      );
+      expect(await backup.readAsBytes(), <int>[9, 9, 9]);
+      expect(await targetDirectory.exists(), isTrue);
+      expect(await temporaryDirectory.exists(), isTrue);
+    },
   );
 
   test(

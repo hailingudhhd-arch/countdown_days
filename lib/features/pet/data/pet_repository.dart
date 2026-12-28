@@ -79,6 +79,7 @@ class JsonFilePetRepository implements PetRepository {
     final payload = jsonEncode(companion.toJson());
 
     try {
+      await deleteTemporaryArtifactQuietly(files.temporary);
       await files.temporary.writeAsString(payload, flush: true);
       final persisted = await files.temporary.readAsString();
       if (persisted != payload) {
@@ -112,7 +113,10 @@ class JsonFilePetRepository implements PetRepository {
   }
 
   Future<PetCompanion?> _recoverTemporary(_PetFiles files) async {
-    if (!await files.temporary.exists()) {
+    // Never follow a symlink left at the temporary path; only a regular file
+    // may be promoted as crash recovery.
+    if (await FileSystemEntity.type(files.temporary.path, followLinks: false) !=
+        FileSystemEntityType.file) {
       return null;
     }
 

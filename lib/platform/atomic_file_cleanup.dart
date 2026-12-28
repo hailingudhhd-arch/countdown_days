@@ -15,8 +15,8 @@ Future<void> deleteTemporaryArtifactQuietly(File file) async {
     } else if (type == FileSystemEntityType.file) {
       await file.delete();
     }
-  } on FileSystemException {
-    // Preserve the original write failure; stale temp files are reported by
-    // the read-only data health check and replaced by the next save.
+  } on Object {
+    // Preserve the original write failure even when cleanup itself fails
+    // (for example a stale entry is locked or became a directory).
   }
 }

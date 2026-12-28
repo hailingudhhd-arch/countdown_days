@@ -289,8 +289,13 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
         try {
           await temporary.rename(file.path);
         } on Object {
-          if (!await file.exists() && await backup.exists()) {
-            await backup.copy(file.path);
+          try {
+            if (!await file.exists() && await backup.exists()) {
+              await backup.copy(file.path);
+            }
+          } on Object {
+            // Preserve the original rename failure; the backup remains
+            // readable on the next load even if copying it back fails too.
           }
           rethrow;
         }

@@ -47,7 +47,6 @@ class FileAppBackgroundStore implements AppBackgroundStore {
     final temporary = File('${target.path}.tmp');
     final backup = File('${target.path}.bak');
     await _deleteQuietly(temporary);
-    await _deleteQuietly(backup);
     try {
       await temporary.writeAsBytes(bytes, flush: true);
       if (await temporary.length() != bytes.length) {
@@ -68,8 +67,13 @@ class FileAppBackgroundStore implements AppBackgroundStore {
         try {
           await temporary.rename(target.path);
         } on Object {
-          if (!await target.exists() && await backup.exists()) {
-            await backup.copy(target.path);
+          try {
+            if (!await target.exists() && await backup.exists()) {
+              await backup.copy(target.path);
+            }
+          } on Object {
+            // Preserve the original rename failure; the backup stays available
+            // for the next recovery attempt.
           }
           rethrow;
         }
@@ -128,6 +132,8 @@ class FileAppBackgroundStore implements AppBackgroundStore {
     if (await file.exists()) {
       await file.delete();
     }
+    await _deleteQuietly(File('${file.path}.bak'));
+    await _deleteQuietly(File('${file.path}.tmp'));
   }
 
   Future<Directory> _backgroundDirectory({bool create = false}) async {

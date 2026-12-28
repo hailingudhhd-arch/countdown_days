@@ -15,6 +15,12 @@ class _StreamingFakePlayer implements CountdownAudioPlayer {
   final StreamController<Duration> _duration =
       StreamController<Duration>.broadcast();
   Completer<void>? playCompleter;
+  final Map<String, Completer<void>> playGates = {};
+  final Map<String, Object> playFailures = {};
+  final List<String> playedPaths = [];
+  int stopCalls = 0;
+  int disposeCalls = 0;
+  bool closeStreamsOnDispose = true;
 
   @override
   Stream<void> get completed => _completed.stream;
@@ -30,20 +36,33 @@ class _StreamingFakePlayer implements CountdownAudioPlayer {
 
   @override
   Future<void> playFile(String path, {double volume = 0.8}) async {
-    if (playCompleter != null) {
+    playedPaths.add(path);
+    final gate = playGates[path];
+    if (gate != null) {
+      await gate.future;
+    } else if (playCompleter != null) {
       await playCompleter!.future;
+    }
+    final failure = playFailures[path];
+    if (failure != null) {
+      throw failure;
     }
   }
 
   @override
-  Future<void> stop() async {}
+  Future<void> stop() async {
+    stopCalls++;
+  }
 
   @override
   Future<void> dispose() async {
-    await _completed.close();
-    await _errors.close();
-    await _position.close();
-    await _duration.close();
+    disposeCalls++;
+    if (closeStreamsOnDispose) {
+      await _completed.close();
+      await _errors.close();
+      await _position.close();
+      await _duration.close();
+    }
   }
 }
 
@@ -287,5 +306,190 @@ void main() {
       ),
     );
     await player.dispose();
+  });
+
+  test(
+    'a slow opening track cannot activate after a newer track was chosen',
+    () async {
+      final player = _StreamingFakePlayer();
+      final gateA = Completer<void>();
+      final gateB = Completer<void>();
+      player.playGates['/a.ogg'] = gateA;
+      player.playGates['/b.ogg'] = gateB;
+      final session = GlobalCountdownAudioSession(playerFactory: () => player);
+
+      final first = session.play(sourceId: 'a', path: '/a.ogg');
+      await Future<void>.delayed(Duration.zero);
+      final second = session.play(sourceId: 'b', path: '/b.ogg');
+      await Future<void>.delayed(Duration.zero);
+      expect(player.playedPaths, <String>['/a.ogg']);
+
+      gateA.complete();
+      await first;
+      await Future<void>.delayed(Duration.zero);
+
+      expect(player.playedPaths, <String>['/a.ogg', '/b.ogg']);
+      expect(session.isPlaying, isFalse);
+      expect(session.isPlayingFor('a'), isFalse);
+      expect(player.stopCalls, greaterThanOrEqualTo(1));
+
+      gateB.complete();
+      await second;
+      expect(session.isPlaying, isTrue);
+      expect(session.isPlayingFor('b'), isTrue);
+      expect(session.currentPath, '/b.ogg');
+      expect(session.isPlayingFor('a'), isFalse);
+      session.dispose();
+    },
+  );
+
+  test('only the latest of several pending tracks is opened', () async {
+    final player = _StreamingFakePlayer();
+    final gateA = Completer<void>();
+    final gateC = Completer<void>();
+    player.playGates['/a.ogg'] = gateA;
+    player.playGates['/c.ogg'] = gateC;
+    final session = GlobalCountdownAudioSession(playerFactory: () => player);
+
+    final first = session.play(sourceId: 'a', path: '/a.ogg');
+    await Future<void>.delayed(Duration.zero);
+    final second = session.play(sourceId: 'b', path: '/b.ogg');
+    await Future<void>.delayed(Duration.zero);
+    final third = session.play(sourceId: 'c', path: '/c.ogg');
+
+    await second;
+    expect(player.playedPaths, <String>['/a.ogg']);
+    gateA.complete();
+    await first;
+    await Future<void>.delayed(Duration.zero);
+    expect(player.playedPaths, <String>['/a.ogg', '/c.ogg']);
+
+    gateC.complete();
+    await third;
+    expect(session.isPlayingFor('c'), isTrue);
+    expect(session.currentPath, '/c.ogg');
+    session.dispose();
+  });
+
+  test(
+    'stop clears a queued track while the old decoder open settles',
+    () async {
+      final player = _StreamingFakePlayer();
+      final gateA = Completer<void>();
+      final gateC = Completer<void>();
+      player.playGates['/a.ogg'] = gateA;
+      player.playGates['/c.ogg'] = gateC;
+      final session = GlobalCountdownAudioSession(playerFactory: () => player);
+
+      final first = session.play(sourceId: 'a', path: '/a.ogg');
+      await Future<void>.delayed(Duration.zero);
+      final cancelled = session.play(sourceId: 'b', path: '/b.ogg');
+      await session.stop();
+      await cancelled;
+      expect(session.isPlaying, isFalse);
+
+      final replacement = session.play(sourceId: 'c', path: '/c.ogg');
+      expect(session.isPlaying, isFalse);
+      gateA.complete();
+      await first;
+      await Future<void>.delayed(Duration.zero);
+      expect(player.playedPaths, <String>['/a.ogg', '/c.ogg']);
+
+      gateC.complete();
+      await replacement;
+      expect(session.isPlayingFor('c'), isTrue);
+      session.dispose();
+    },
+  );
+
+  test('a failed opening does not cancel a newer pending track', () async {
+    final player = _StreamingFakePlayer();
+    final gateA = Completer<void>();
+    final gateB = Completer<void>();
+    player.playGates['/a.ogg'] = gateA;
+    player.playGates['/b.ogg'] = gateB;
+    player.playFailures['/a.ogg'] = const AudioPlaybackException(
+      'open failed',
+      kind: AudioPlaybackFailureKind.unsupportedFormat,
+    );
+    final session = GlobalCountdownAudioSession(playerFactory: () => player);
+
+    final first = session.play(sourceId: 'a', path: '/a.ogg');
+    await Future<void>.delayed(Duration.zero);
+    final second = session.play(sourceId: 'b', path: '/b.ogg');
+
+    gateA.complete();
+    await expectLater(first, throwsA(isA<AudioPlaybackException>()));
+    await Future<void>.delayed(Duration.zero);
+    gateB.complete();
+    await second;
+
+    expect(session.isPlayingFor('b'), isTrue);
+    expect(session.currentPath, '/b.ogg');
+    expect(player.playedPaths, <String>['/a.ogg', '/b.ogg']);
+    session.dispose();
+  });
+
+  test(
+    'play failure is recoverable and toggles keep state consistent',
+    () async {
+      final player = _StreamingFakePlayer();
+      player.playFailures['/bad.ogg'] = const AudioPlaybackException(
+        'bad file',
+        kind: AudioPlaybackFailureKind.unsupportedFormat,
+      );
+      final session = GlobalCountdownAudioSession(playerFactory: () => player);
+
+      await expectLater(
+        session.play(sourceId: 'bad', path: '/bad.ogg'),
+        throwsA(isA<AudioPlaybackException>()),
+      );
+      expect(session.isPlaying, isFalse);
+      expect(session.currentPath, isNull);
+
+      await session.toggle(sourceId: 'good', path: '/good.ogg');
+      expect(session.isPlayingFor('good'), isTrue);
+      await session.toggle(sourceId: 'good', path: '/good.ogg');
+      expect(session.isPlaying, isFalse);
+      await session.toggle(sourceId: 'good', path: '/good.ogg');
+      expect(session.isPlayingFor('good'), isTrue);
+      await session.toggle(sourceId: 'good', path: '/good.ogg');
+      await session.toggle(sourceId: 'good', path: '/good.ogg');
+      expect(session.isPlayingFor('good'), isTrue);
+      await session.stop();
+      expect(session.isPlaying, isFalse);
+      expect(session.currentPath, isNull);
+      session.dispose();
+    },
+  );
+
+  test('dispose clears pending work and ignores late stream events', () async {
+    final player = _StreamingFakePlayer()
+      ..closeStreamsOnDispose = false
+      ..playGates['/a.ogg'] = Completer<void>()
+      ..playGates['/b.ogg'] = Completer<void>();
+    final session = GlobalCountdownAudioSession(playerFactory: () => player);
+
+    final first = session.play(sourceId: 'a', path: '/a.ogg');
+    await Future<void>.delayed(Duration.zero);
+    final pending = session.play(sourceId: 'b', path: '/b.ogg');
+
+    session.dispose();
+    await pending;
+    session.dispose();
+    expect(player.disposeCalls, 1);
+
+    player.playGates['/a.ogg']!.complete();
+    await first;
+    await Future<void>.delayed(Duration.zero);
+    expect(player.playedPaths, <String>['/a.ogg']);
+
+    player._errors.add(const AudioPlaybackException('late error'));
+    player._position.add(const Duration(seconds: 3));
+    player._completed.add(null);
+    await Future<void>.delayed(Duration.zero);
+    expect(session.isPlaying, isFalse);
+    expect(session.currentPath, isNull);
+    expect(session.progress, 0);
   });
 }

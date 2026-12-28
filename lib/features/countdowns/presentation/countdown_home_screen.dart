@@ -82,8 +82,8 @@ class CountdownHomeScreen extends StatefulWidget {
   final String? backgroundPath;
   final String? backgroundPresetId;
   final Future<String?> Function() onPickBackground;
-  final Future<void> Function() onResetBackground;
-  final Future<void> Function(String? presetId) onSelectBackgroundPreset;
+  final Future<bool> Function() onResetBackground;
+  final Future<bool> Function(String? presetId) onSelectBackgroundPreset;
   final bool musicVisualizerEnabled;
   final ValueChanged<bool> onMusicVisualizerChanged;
   final bool lensShaderEnabled;
@@ -1535,8 +1535,9 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       return;
     }
     _isOpeningEditor = true;
+    CountdownEditorResult? result;
     try {
-      final result = await Navigator.of(context).push<CountdownEditorResult>(
+      result = await Navigator.of(context).push<CountdownEditorResult>(
         MaterialPageRoute<CountdownEditorResult>(
           builder: (_) => CountdownEditorScreen(
             initialDate: widget.controller.now,
@@ -1549,40 +1550,44 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
           ),
         ),
       );
-      if (result == null || !mounted) {
-        return;
-      }
-
-      var created = false;
-      await _runMutation(() async {
-        await widget.controller.add(
-          title: result.title,
-          targetAt: result.targetAt,
-          allDay: result.allDay,
-          repeatRule: result.repeatRule,
-          emoji: result.emoji,
-          colorValue: result.colorValue,
-          note: result.note,
-          startAt: result.startAt,
-          milestones: result.milestones,
-          coverBytes: result.coverBytes,
-          coverExtension: result.coverExtension,
-          soundBytes: result.soundBytes,
-          soundExtension: result.soundExtension,
-          soundName: result.soundName,
-        );
-        created = true;
-      }, successMessage: '倒数日已创建');
-      if (created) {
-        // Pet rewards are best-effort and must never turn a saved countdown into
-        // a creation failure. Reward failures are contained independently.
-        unawaited(_awardCreatedCountdownReward());
-      }
-      if (mounted) {
-        _resetListFilters();
-      }
     } finally {
+      // Only the route itself owns the open-editor lock. Persistence is
+      // serialized by the controller, so a slow save must not swallow a tap
+      // that opens another editor right after this route closes.
       _isOpeningEditor = false;
+    }
+    if (result == null || !mounted) {
+      return;
+    }
+    final editorResult = result;
+
+    var created = false;
+    await _runMutation(() async {
+      await widget.controller.add(
+        title: editorResult.title,
+        targetAt: editorResult.targetAt,
+        allDay: editorResult.allDay,
+        repeatRule: editorResult.repeatRule,
+        emoji: editorResult.emoji,
+        colorValue: editorResult.colorValue,
+        note: editorResult.note,
+        startAt: editorResult.startAt,
+        milestones: editorResult.milestones,
+        coverBytes: editorResult.coverBytes,
+        coverExtension: editorResult.coverExtension,
+        soundBytes: editorResult.soundBytes,
+        soundExtension: editorResult.soundExtension,
+        soundName: editorResult.soundName,
+      );
+      created = true;
+    }, successMessage: '倒数日已创建');
+    if (created) {
+      // Pet rewards are best-effort and must never turn a saved countdown into
+      // a creation failure. Reward failures are contained independently.
+      unawaited(_awardCreatedCountdownReward());
+    }
+    if (mounted) {
+      _resetListFilters();
     }
   }
 
@@ -1686,8 +1691,9 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       return;
     }
     _isOpeningEditor = true;
+    CountdownEditorResult? result;
     try {
-      final result = await Navigator.of(context).push<CountdownEditorResult>(
+      result = await Navigator.of(context).push<CountdownEditorResult>(
         MaterialPageRoute<CountdownEditorResult>(
           builder: (_) => CountdownEditorScreen(
             event: event,
@@ -1700,36 +1706,37 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
           ),
         ),
       );
-      if (result == null || !mounted) {
-        return;
-      }
-
-      await _runMutation(
-        () => widget.controller.update(
-          event.copyWith(
-            title: result.title,
-            targetAt: result.targetAt,
-            allDay: result.allDay,
-            repeatRule: result.repeatRule,
-            emoji: result.emoji,
-            colorValue: result.colorValue,
-            note: result.note,
-            startAt: result.startAt,
-            milestones: result.milestones,
-          ),
-          coverBytes: result.coverBytes,
-          coverExtension: result.coverExtension,
-          removeCover: result.removeCover,
-          soundBytes: result.soundBytes,
-          soundExtension: result.soundExtension,
-          soundName: result.soundName,
-          removeSound: result.removeSound,
-        ),
-        successMessage: '倒数日已更新',
-      );
     } finally {
       _isOpeningEditor = false;
     }
+    if (result == null || !mounted) {
+      return;
+    }
+    final editorResult = result;
+
+    await _runMutation(
+      () => widget.controller.update(
+        event.copyWith(
+          title: editorResult.title,
+          targetAt: editorResult.targetAt,
+          allDay: editorResult.allDay,
+          repeatRule: editorResult.repeatRule,
+          emoji: editorResult.emoji,
+          colorValue: editorResult.colorValue,
+          note: editorResult.note,
+          startAt: editorResult.startAt,
+          milestones: editorResult.milestones,
+        ),
+        coverBytes: editorResult.coverBytes,
+        coverExtension: editorResult.coverExtension,
+        removeCover: editorResult.removeCover,
+        soundBytes: editorResult.soundBytes,
+        soundExtension: editorResult.soundExtension,
+        soundName: editorResult.soundName,
+        removeSound: editorResult.removeSound,
+      ),
+      successMessage: '倒数日已更新',
+    );
   }
 
   Future<void> _confirmDelete(CountdownEvent event) async {
@@ -3879,8 +3886,8 @@ class _GlassSettingsSheet extends StatefulWidget {
   final String? backgroundPath;
   final String? backgroundPresetId;
   final Future<String?> Function() onPickBackground;
-  final Future<void> Function() onResetBackground;
-  final Future<void> Function(String? presetId) onSelectBackgroundPreset;
+  final Future<bool> Function() onResetBackground;
+  final Future<bool> Function(String? presetId) onSelectBackgroundPreset;
   final bool musicVisualizerEnabled;
   final ValueChanged<bool> onMusicVisualizerChanged;
   final bool lensShaderEnabled;
@@ -4125,8 +4132,8 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
     }
     setState(() => _isPickingBackground = true);
     try {
-      await widget.onResetBackground();
-      if (mounted) {
+      final succeeded = await widget.onResetBackground();
+      if (mounted && succeeded) {
         setState(() {
           _backgroundPath = null;
           _backgroundPresetId = null;
@@ -4151,12 +4158,18 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
   }
 
   Future<void> _selectBackgroundPreset(String? presetId) async {
+    if (_isPickingBackground) {
+      return;
+    }
     final preset = countdownBackgroundPresetById(presetId);
+    final succeeded = await widget.onSelectBackgroundPreset(preset?.id);
+    if (!mounted || !succeeded) {
+      return;
+    }
     setState(() {
       _backgroundPath = null;
       _backgroundPresetId = preset?.id;
     });
-    await widget.onSelectBackgroundPreset(preset?.id);
   }
 
   @override

@@ -65,28 +65,45 @@ class ManagedFileStore {
     final backup = File('${target.path}.bak');
 
     try {
+      await deleteTemporaryArtifactQuietly(temporary);
       await temporary.writeAsBytes(bytes, flush: true);
       await _recoverBackup(target: target, backup: backup);
       if (await target.exists()) {
         await target.rename(backup.path);
       }
       await temporary.rename(target.path);
-    } on Object {
-      if (!await target.exists() && await backup.exists()) {
-        await backup.rename(target.path);
+    } on Object catch (error, stackTrace) {
+      try {
+        if (!await target.exists() && await backup.exists()) {
+          await backup.rename(target.path);
+        }
+      } on Object {
+        // Keep the original write failure. The backup remains recoverable on
+        // the next load/save even if restoring it here also fails.
       }
       await deleteTemporaryArtifactQuietly(temporary);
-      rethrow;
+      Error.throwWithStackTrace(error, stackTrace);
     }
 
-    if (await backup.exists()) {
-      await backup.delete();
+    // The new primary is already committed. Cleanup failures must not turn a
+    // successful save into an apparent failure that makes the UI disagree
+    // with what is actually on disk.
+    try {
+      if (await backup.exists()) {
+        await backup.delete();
+      }
+    } on FileSystemException {
+      // A stale backup is harmless and is replaced on the next save.
     }
-    await _deleteOtherExtensions(
-      directory: directory,
-      eventId: eventId,
-      retainedExtension: extension,
-    );
+    try {
+      await _deleteOtherExtensions(
+        directory: directory,
+        eventId: eventId,
+        retainedExtension: extension,
+      );
+    } on FileSystemException {
+      // Old extension files are unreferenced; orphan cleanup can report them.
+    }
     return _normalizedAbsoluteFilePath(target.path);
   }
 

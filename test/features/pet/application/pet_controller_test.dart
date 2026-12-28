@@ -218,6 +218,91 @@ void main() {
     await Future.wait([secondInitialize, concurrentInitialize]);
     expect(controller.companion.coins, 110);
   });
+
+  test(
+    'can reload after an initial load failure without losing data',
+    () async {
+      final now = DateTime(2026, 8, 21, 9);
+      final repository = _RetryableLoadPetRepository(
+        stored: PetCompanion.starter(now).copyWith(name: '恢复宠物', coins: 50),
+      );
+      final controller = PetController(
+        repository: repository,
+        clock: () => now,
+      );
+
+      await controller.initialize();
+      expect(controller.canWrite, isFalse);
+      expect(controller.loadError, isNotNull);
+      expect(repository.saveCount, 0);
+
+      repository.failLoad = false;
+      await controller.initialize();
+
+      expect(controller.canWrite, isTrue);
+      expect(controller.loadError, isNull);
+      expect(controller.companion.name, '恢复宠物');
+      expect(await controller.checkIn(), isTrue);
+      expect(controller.companion.coins, 60);
+      expect((await repository.load())!.name, '恢复宠物');
+      expect(repository.saveCount, 1);
+    },
+  );
+
+  test(
+    'overlapping care actions persist in order without lost updates',
+    () async {
+      final now = DateTime(2026, 8, 21, 9);
+      final repository = _DelayedSavePetRepository();
+      final controller = PetController(
+        repository: repository,
+        clock: () => now,
+      );
+      await controller.initialize();
+
+      await Future.wait<void>([
+        controller.careFor(PetAction.play),
+        controller.careFor(PetAction.feed),
+      ]);
+
+      expect(repository.savedSnapshots, hasLength(2));
+      expect(repository.savedSnapshots[0].lastAction, PetAction.play);
+      expect(repository.savedSnapshots[0].happiness, 92);
+      expect(repository.savedSnapshots[1].lastAction, PetAction.feed);
+      expect(repository.savedSnapshots[1].happiness, 98);
+      expect(repository.savedSnapshots[1].energy, 92);
+      expect(repository.savedSnapshots[1].coins, 29);
+      final stored = await repository.load();
+      expect(stored!.happiness, 98);
+      expect(stored.energy, 92);
+      expect(stored.coins, 29);
+    },
+  );
+
+  test(
+    'a save already in flight still commits when the page disposes',
+    () async {
+      final now = DateTime(2026, 8, 21, 9);
+      final repository = _GatedSavePetRepository();
+      final controller = PetController(
+        repository: repository,
+        clock: () => now,
+      );
+      await controller.initialize();
+
+      final care = controller.careFor(PetAction.play);
+      await repository.firstSaveStarted.future;
+      controller.dispose();
+      repository.firstSaveGate.complete();
+      await care;
+
+      final stored = await repository.load();
+      expect(stored, isNotNull);
+      expect(stored!.happiness, 92);
+      expect(stored.energy, 74);
+      expect(stored.coins, 37);
+    },
+  );
 }
 
 class _CountingPetRepository implements PetRepository {
@@ -288,5 +373,63 @@ class _ManualLoadPetRepository implements PetRepository {
   Future<void> save(PetCompanion companion) async {
     saveCount++;
     _saved = companion;
+  }
+}
+
+class _RetryableLoadPetRepository implements PetRepository {
+  _RetryableLoadPetRepository({required this.stored});
+
+  final PetCompanion stored;
+  bool failLoad = true;
+  int saveCount = 0;
+  PetCompanion? _saved;
+
+  @override
+  Future<PetCompanion?> load() async {
+    if (failLoad) {
+      throw const FileSystemException('temporary pet read failure');
+    }
+    return _saved ?? stored;
+  }
+
+  @override
+  Future<void> save(PetCompanion companion) async {
+    saveCount++;
+    _saved = companion;
+  }
+}
+
+class _DelayedSavePetRepository implements PetRepository {
+  final List<PetCompanion> savedSnapshots = <PetCompanion>[];
+  PetCompanion? _stored;
+
+  @override
+  Future<PetCompanion?> load() async => _stored;
+
+  @override
+  Future<void> save(PetCompanion companion) async {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    _stored = companion;
+    savedSnapshots.add(companion);
+  }
+}
+
+class _GatedSavePetRepository implements PetRepository {
+  final Completer<void> firstSaveStarted = Completer<void>();
+  final Completer<void> firstSaveGate = Completer<void>();
+  bool _firstSave = true;
+  PetCompanion? _stored;
+
+  @override
+  Future<PetCompanion?> load() async => _stored;
+
+  @override
+  Future<void> save(PetCompanion companion) async {
+    if (_firstSave) {
+      _firstSave = false;
+      firstSaveStarted.complete();
+      await firstSaveGate.future;
+    }
+    _stored = companion;
   }
 }

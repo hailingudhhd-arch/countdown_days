@@ -125,6 +125,147 @@ void main() {
   );
 
   test(
+    'refreshes an all-day order exactly when the calendar day crosses midnight',
+    () async {
+      var currentTime = DateTime(2026, 12, 29, 23, 59, 59, 999, 999);
+      final today = _allDay('today', DateTime(2026, 12, 29));
+      final tomorrow = _allDay('tomorrow', DateTime(2026, 12, 30));
+      final controller = CountdownController(
+        repository: MemoryCountdownRepository(
+          initialEvents: <CountdownEvent>[tomorrow, today],
+        ),
+        clock: () => currentTime,
+      );
+      await controller.initialize();
+
+      final beforeMidnight = controller.events;
+      expect(beforeMidnight.map((event) => event.id), <String>[
+        'today',
+        'tomorrow',
+      ]);
+      expect(identical(beforeMidnight, controller.events), isTrue);
+
+      currentTime = DateTime(2026, 12, 30);
+      final afterMidnight = controller.events;
+      expect(identical(beforeMidnight, afterMidnight), isFalse);
+      expect(afterMidnight.map((event) => event.id), <String>[
+        'tomorrow',
+        'today',
+      ]);
+      expect(afterMidnight.last.statusAt(currentTime).isPast, isTrue);
+    },
+  );
+
+  test(
+    'updating a date and deleting an event both invalidate sorted cache',
+    () async {
+      final currentTime = DateTime(2026, 12, 28, 12);
+      final first = CountdownEvent(
+        id: 'first',
+        title: '较晚事件',
+        targetAt: DateTime(2026, 12, 30, 10),
+        createdAt: DateTime(2026, 12, 1),
+        allDay: false,
+      );
+      final second = CountdownEvent(
+        id: 'second',
+        title: '较早事件',
+        targetAt: DateTime(2026, 12, 29, 9),
+        createdAt: DateTime(2026, 12, 1),
+        allDay: false,
+      );
+      final controller = CountdownController(
+        repository: MemoryCountdownRepository(
+          initialEvents: <CountdownEvent>[first, second],
+        ),
+        clock: () => currentTime,
+      );
+      await controller.initialize();
+
+      final initialOrder = controller.events;
+      expect(initialOrder.map((event) => event.id), <String>[
+        'second',
+        'first',
+      ]);
+
+      await controller.update(
+        first.copyWith(targetAt: DateTime(2026, 12, 28, 13)),
+      );
+      final afterUpdate = controller.events;
+      expect(identical(initialOrder, afterUpdate), isFalse);
+      expect(afterUpdate.map((event) => event.id), <String>['first', 'second']);
+
+      final cachedBeforeDelete = controller.events;
+      await controller.delete('second');
+      final afterDelete = controller.events;
+      expect(identical(cachedBeforeDelete, afterDelete), isFalse);
+      expect(afterDelete.map((event) => event.id), <String>['first']);
+    },
+  );
+
+  test(
+    'repeating event rolls over and rule edits refresh derived status',
+    () async {
+      var currentTime = DateTime(2026, 12, 28, 9, 55);
+      final weekly = CountdownEvent(
+        id: 'weekly',
+        title: '每周例会',
+        targetAt: DateTime(2026, 12, 28, 10),
+        createdAt: DateTime(2026, 12, 1),
+        allDay: false,
+        repeatRule: RepeatRule.weekly,
+      );
+      final other = CountdownEvent(
+        id: 'other',
+        title: '明天',
+        targetAt: DateTime(2026, 12, 29, 9),
+        createdAt: DateTime(2026, 12, 1),
+        allDay: false,
+      );
+      final controller = CountdownController(
+        repository: MemoryCountdownRepository(
+          initialEvents: <CountdownEvent>[other, weekly],
+        ),
+        clock: () => currentTime,
+      );
+      await controller.initialize();
+
+      final beforeOccurrence = controller.events;
+      expect(beforeOccurrence.map((event) => event.id), <String>[
+        'weekly',
+        'other',
+      ]);
+      final beforeStatus = beforeOccurrence.first.statusAt(currentTime);
+      expect(beforeStatus.isPast, isFalse);
+      expect(beforeStatus.target, DateTime(2026, 12, 28, 10));
+
+      currentTime = DateTime(2026, 12, 28, 10, 0, 1);
+      final afterOccurrence = controller.events;
+      expect(identical(beforeOccurrence, afterOccurrence), isFalse);
+      expect(afterOccurrence.map((event) => event.id), <String>[
+        'other',
+        'weekly',
+      ]);
+      final rolled = afterOccurrence.last.statusAt(currentTime);
+      expect(rolled.isPast, isFalse);
+      expect(rolled.target, DateTime(2027, 1, 4, 10));
+      expect(rolled.prefix, isNot('就是现在'));
+
+      final cachedBeforeRuleChange = controller.events;
+      await controller.update(
+        weekly.copyWith(
+          repeatRule: RepeatRule.none,
+          targetAt: DateTime(2026, 12, 28, 10),
+        ),
+      );
+      final afterRuleChange = controller.events;
+      expect(identical(cachedBeforeRuleChange, afterRuleChange), isFalse);
+      expect(afterRuleChange.last.id, 'weekly');
+      expect(afterRuleChange.last.statusAt(currentTime).isPast, isTrue);
+    },
+  );
+
+  test(
     'sorts 2000 events with warm-cache reuse under a generous budget',
     () async {
       final base = DateTime(2026, 12, 28, 8);

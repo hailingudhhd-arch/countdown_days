@@ -110,6 +110,10 @@ class JsonFileCountdownRepository implements CountdownRepository {
     final payload = CountdownStoreCodec.encode(events);
 
     try {
+      // A leftover temp entry may be a symlink or a directory. Remove a
+      // regular file/link first so writes never follow an existing link, while
+      // a directory still fails and is reported instead of being wiped.
+      await deleteTemporaryArtifactQuietly(files.temporary);
       await files.temporary.writeAsString(payload, flush: true);
       if (await files.primary.exists()) {
         if (_primaryNeedsRecovery) {
@@ -142,7 +146,10 @@ class JsonFileCountdownRepository implements CountdownRepository {
   Future<List<CountdownEvent>?> _recoverTemporary(
     _RepositoryFiles files,
   ) async {
-    if (!await files.temporary.exists()) {
+    // Only a regular temporary file is eligible for crash recovery. Following
+    // a symlink here could promote an external file into the active store.
+    if (await FileSystemEntity.type(files.temporary.path, followLinks: false) !=
+        FileSystemEntityType.file) {
       return null;
     }
 
@@ -205,6 +212,7 @@ class JsonFileCountdownRepository implements CountdownRepository {
     final temporary = File('$path.tmp');
     try {
       final payload = CountdownStoreCodec.encode(events);
+      await deleteTemporaryArtifactQuietly(temporary);
       await temporary.writeAsString(payload, flush: true);
       final persisted = await temporary.readAsString();
       if (persisted != payload) {

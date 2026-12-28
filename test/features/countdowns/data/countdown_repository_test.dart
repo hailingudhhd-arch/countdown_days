@@ -29,25 +29,35 @@ void main() {
     expect(await repository.load(), isNull);
   });
 
-  test('failed temporary write cleans the leftover and preserves the previous store', () async {
-    final previous = <CountdownEvent>[
-      _event(id: 'previous', title: '旧版本', targetAt: DateTime(2027, 1, 1)),
-    ];
-    final latest = <CountdownEvent>[
-      _event(id: 'latest', title: '未提交版本', targetAt: DateTime(2027, 2, 1)),
-    ];
-    await repository.save(previous);
-    final temporaryPath = '${_primaryFile(temporaryRoot).path}.tmp';
-    await Link(temporaryPath).create('/dev/full');
+  test(
+    'blocked temporary path preserves the previous store and the directory',
+    () async {
+      final previous = <CountdownEvent>[
+        _event(id: 'previous', title: '旧版本', targetAt: DateTime(2027, 1, 1)),
+      ];
+      final latest = <CountdownEvent>[
+        _event(id: 'latest', title: '未提交版本', targetAt: DateTime(2027, 2, 1)),
+      ];
+      await repository.save(previous);
+      final temporaryDirectory = Directory(
+        '${_primaryFile(temporaryRoot).path}.tmp',
+      );
+      await temporaryDirectory.create();
+      final marker = File(
+        '${temporaryDirectory.path}${Platform.pathSeparator}keep.txt',
+      );
+      await marker.writeAsString('keep');
 
-    await expectLater(
-      repository.save(latest),
-      throwsA(isA<FileSystemException>()),
-    );
+      await expectLater(
+        repository.save(latest),
+        throwsA(isA<FileSystemException>()),
+      );
 
-    expect(await File(temporaryPath).exists(), isFalse);
-    expect(await repository.load(), previous);
-  }, skip: !Platform.isLinux || !File('/dev/full').existsSync());
+      expect(await temporaryDirectory.exists(), isTrue);
+      expect(await marker.readAsString(), 'keep');
+      expect(await repository.load(), previous);
+    },
+  );
 
   test('persists and reloads events', () async {
     final events = <CountdownEvent>[
@@ -61,6 +71,94 @@ void main() {
       directoryProvider: () async => temporaryRoot,
     );
     expect(await reloaded.load(), events);
+  });
+
+  test(
+    'failed temporary write keeps both the valid primary and its backup',
+    () async {
+      final oldest = <CountdownEvent>[
+        _event(id: 'oldest', title: '备份版本', targetAt: DateTime(2027, 1, 1)),
+      ];
+      final current = <CountdownEvent>[
+        _event(id: 'current', title: '正式版本', targetAt: DateTime(2027, 2, 1)),
+      ];
+      final pending = <CountdownEvent>[
+        _event(id: 'pending', title: '失败版本', targetAt: DateTime(2027, 3, 1)),
+      ];
+      await repository.save(oldest);
+      await repository.save(current);
+      final primary = _primaryFile(temporaryRoot);
+      final backup = File('${primary.path}.bak');
+      final temporary = File('${primary.path}.tmp');
+      final primaryBefore = await primary.readAsString();
+      final backupBefore = await backup.readAsString();
+      final temporaryDirectory = Directory(temporary.path);
+      await temporaryDirectory.create();
+
+      await expectLater(
+        repository.save(pending),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(await primary.readAsString(), primaryBefore);
+      expect(await backup.readAsString(), backupBefore);
+      expect(await temporaryDirectory.exists(), isTrue);
+      expect(await repository.load(), current);
+    },
+  );
+
+  test('removes a temporary symlink instead of writing through it', () async {
+    final primary = _primaryFile(temporaryRoot);
+    await primary.parent.create(recursive: true);
+    final outside = File(
+      '${temporaryRoot.path}${Platform.pathSeparator}outside-target.txt',
+    );
+    await outside.writeAsString('do not overwrite');
+    final temporary = File('${primary.path}.tmp');
+    await Link(temporary.path).create(outside.path);
+    final events = <CountdownEvent>[
+      _event(id: 'safe', title: '安全写入', targetAt: DateTime(2027, 2, 1)),
+    ];
+
+    await repository.save(events);
+
+    expect(await outside.readAsString(), 'do not overwrite');
+    expect(
+      await FileSystemEntity.type(temporary.path, followLinks: false),
+      FileSystemEntityType.notFound,
+    );
+    expect(await repository.load(), events);
+  });
+
+  test('never promotes a temporary symlink during load recovery', () async {
+    final stable = <CountdownEvent>[
+      _event(id: 'stable', title: '稳定版本', targetAt: DateTime(2027, 1, 1)),
+    ];
+    final outside = <CountdownEvent>[
+      _event(id: 'outside', title: '外部文件', targetAt: DateTime(2027, 2, 1)),
+    ];
+    await repository.save(stable);
+    final primary = _primaryFile(temporaryRoot);
+    final outsideFile = File(
+      '${temporaryRoot.path}${Platform.pathSeparator}outside-recovery.json',
+    );
+    await outsideFile.writeAsString(CountdownStoreCodec.encode(outside));
+    final temporary = Link('${primary.path}.tmp');
+    await temporary.create(outsideFile.path);
+
+    expect(await repository.load(), stable);
+    expect(
+      await FileSystemEntity.type(temporary.path, followLinks: false),
+      FileSystemEntityType.link,
+    );
+    expect(
+      CountdownStoreCodec.decode(await outsideFile.readAsString()).events,
+      outside,
+    );
+    expect(
+      CountdownStoreCodec.decode(await primary.readAsString()).events,
+      stable,
+    );
   });
 
   test(

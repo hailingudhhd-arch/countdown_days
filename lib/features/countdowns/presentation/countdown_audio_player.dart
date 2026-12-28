@@ -39,6 +39,7 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
   double _progress = 0;
   bool _isPlaying = false;
   bool _operationInFlight = false;
+  _PendingPlaybackRequest? _pendingPlaybackRequest;
   bool _isDisposed = false;
   int _generation = 0;
 
@@ -62,7 +63,7 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
     required String path,
     double volume = 0.8,
   }) async {
-    if (_isDisposed || _operationInFlight) {
+    if (_isDisposed) {
       return;
     }
     if (isPlayingFor(sourceId)) {
@@ -77,15 +78,43 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
   ///
   /// A completion sound is an event, rather than a user-operated toggle: it
   /// must never be interpreted as a request to stop an already-playing sound.
+  ///
+  /// If another track is still opening its decoder, the newest request is kept
+  /// as the single pending playback and the older attempt is invalidated. Once
+  /// the native open settles, the stale attempt is stopped and the pending one
+  /// starts, so a slow old track can never become the active one instead of
+  /// the track the user chose last.
   Future<void> play({
     required String sourceId,
     required String path,
     double volume = 0.8,
-  }) async {
-    if (_isDisposed || _operationInFlight) {
-      return;
+  }) {
+    if (_isDisposed) {
+      return Future<void>.value();
     }
+    if (_operationInFlight) {
+      ++_generation;
+      final superseded = _pendingPlaybackRequest;
+      _pendingPlaybackRequest = null;
+      if (superseded != null && !superseded.completer.isCompleted) {
+        superseded.completer.complete();
+      }
+      final pending = _PendingPlaybackRequest(
+        sourceId: sourceId,
+        path: path,
+        volume: volume,
+      );
+      _pendingPlaybackRequest = pending;
+      return pending.completer.future;
+    }
+    return _playNow(sourceId: sourceId, path: path, volume: volume);
+  }
 
+  Future<void> _playNow({
+    required String sourceId,
+    required String path,
+    required double volume,
+  }) async {
     _operationInFlight = true;
     final generation = ++_generation;
     final player = _player ??= playerFactory();
@@ -174,7 +203,34 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
       }
       rethrow;
     } finally {
-      _operationInFlight = false;
+      if (_isDisposed) {
+        _operationInFlight = false;
+      } else {
+        final pending = _pendingPlaybackRequest;
+        if (pending != null) {
+          _pendingPlaybackRequest = null;
+          unawaited(_drainPendingPlayback(pending));
+        } else {
+          _operationInFlight = false;
+        }
+      }
+    }
+  }
+
+  Future<void> _drainPendingPlayback(_PendingPlaybackRequest pending) async {
+    try {
+      await _playNow(
+        sourceId: pending.sourceId,
+        path: pending.path,
+        volume: pending.volume,
+      );
+      if (!pending.completer.isCompleted) {
+        pending.completer.complete();
+      }
+    } on Object catch (error, stackTrace) {
+      if (!pending.completer.isCompleted) {
+        pending.completer.completeError(error, stackTrace);
+      }
     }
   }
 
@@ -184,6 +240,11 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
     }
     final player = _player;
     ++_generation;
+    final pending = _pendingPlaybackRequest;
+    _pendingPlaybackRequest = null;
+    if (pending != null && !pending.completer.isCompleted) {
+      pending.completer.complete();
+    }
     _deferredPlaybackError = null;
     _lastPlaybackError = null;
     // Update the controls immediately, including while playFile is still
@@ -256,6 +317,11 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
     }
     _isDisposed = true;
     ++_generation;
+    final pending = _pendingPlaybackRequest;
+    _pendingPlaybackRequest = null;
+    if (pending != null && !pending.completer.isCompleted) {
+      pending.completer.complete();
+    }
     _deferredPlaybackError = null;
     _lastPlaybackError = null;
     _isPlaying = false;
@@ -285,6 +351,19 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
     progressListenable.dispose();
     super.dispose();
   }
+}
+
+class _PendingPlaybackRequest {
+  _PendingPlaybackRequest({
+    required this.sourceId,
+    required this.path,
+    required this.volume,
+  });
+
+  final String sourceId;
+  final String path;
+  final double volume;
+  final Completer<void> completer = Completer<void>();
 }
 
 Future<void> cleanupStaleCountdownAudioPreviews() async {

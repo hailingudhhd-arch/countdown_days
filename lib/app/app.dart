@@ -681,53 +681,58 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _resetBackground() =>
+  Future<bool> _resetBackground() =>
       _enqueueBackgroundOperation(_resetBackgroundNow);
 
-  Future<void> _resetBackgroundNow() async {
+  Future<bool> _resetBackgroundNow() async {
     final previousPath = _backgroundPath;
     try {
+      // Persist before changing the live appearance: if either preference
+      // cannot be written, keep showing the previous background so the UI and
+      // what will be loaded after a restart stay consistent.
+      await _glassSettingsStore.saveBackgroundPresetId(null);
       await _glassSettingsStore.saveBackgroundPath(null);
-      try {
-        await _glassSettingsStore.saveBackgroundPresetId(null);
-      } on Object {
-        // Keep restoring the photo even if the preset flag cannot be saved.
-      }
-      if (previousPath != null) {
-        await _backgroundStore.delete(previousPath);
-      }
-      if (mounted) {
-        setState(() {
-          _backgroundPath = null;
-          _backgroundPresetId = null;
-        });
-      }
     } on Object {
-      // The default photo remains usable even if an obsolete file cannot be
-      // cleaned up; do not make a visual preference disruptive.
-      if (mounted) {
-        setState(() {
-          _backgroundPath = null;
-          _backgroundPresetId = null;
-        });
+      return false;
+    }
+    if (previousPath != null) {
+      try {
+        await _backgroundStore.delete(previousPath);
+      } on Object {
+        // Settings already point at the default appearance; a stale private
+        // background file is harmless and can be cleaned up later.
       }
     }
+    if (mounted) {
+      setState(() {
+        _backgroundPath = null;
+        _backgroundPresetId = null;
+      });
+    }
+    return true;
   }
 
-  Future<void> _selectBackgroundPreset(String? presetId) =>
+  Future<bool> _selectBackgroundPreset(String? presetId) =>
       _enqueueBackgroundOperation(() => _selectBackgroundPresetNow(presetId));
 
-  Future<void> _selectBackgroundPresetNow(String? presetId) async {
+  Future<bool> _selectBackgroundPresetNow(String? presetId) async {
     final previousPath = _backgroundPath;
     final selectedId = countdownBackgroundPresetById(presetId)?.id;
     try {
+      // The photo path takes precedence on startup, so clear it only after
+      // the preset preference was persisted. On failure leave the live photo
+      // untouched instead of showing a preset that would disappear on restart.
       await _glassSettingsStore.saveBackgroundPresetId(selectedId);
       await _glassSettingsStore.saveBackgroundPath(null);
-      if (previousPath != null) {
-        await _backgroundStore.delete(previousPath);
-      }
     } on Object {
-      // A failed preference write must not interrupt the live preview.
+      return false;
+    }
+    if (previousPath != null) {
+      try {
+        await _backgroundStore.delete(previousPath);
+      } on Object {
+        // Preferences already committed; stale private files are non-fatal.
+      }
     }
     if (mounted) {
       setState(() {
@@ -735,6 +740,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         _backgroundPresetId = selectedId;
       });
     }
+    return true;
   }
 
   void _changeMusicVisualizerEnabled(bool enabled) {

@@ -110,4 +110,36 @@ void main() {
     expect(await File('$path.bak').readAsBytes(), <int>[1, 2, 3]);
     expect(await File('$path.tmp').exists(), isFalse);
   });
+
+  test(
+    'failed replacement keeps both the current image and its backup',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'countdown-background-failure-',
+      );
+      addTearDown(() async {
+        if (await temporaryDirectory.exists()) {
+          await temporaryDirectory.delete(recursive: true);
+        }
+      });
+      final store = FileAppBackgroundStore(
+        directoryProvider: () async => temporaryDirectory,
+      );
+      final path = await store.save(bytes: <int>[1, 2, 3], extension: 'png');
+      await store.save(bytes: <int>[4, 5, 6, 7], extension: 'png');
+      final backup = File('$path.bak');
+      expect(await backup.readAsBytes(), <int>[1, 2, 3]);
+      final tmpBlocker = Directory('$path.tmp');
+      await tmpBlocker.create();
+
+      await expectLater(
+        store.save(bytes: <int>[8, 9], extension: 'png'),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(await File(path).readAsBytes(), <int>[4, 5, 6, 7]);
+      expect(await backup.readAsBytes(), <int>[1, 2, 3]);
+      expect(await tmpBlocker.exists(), isTrue);
+    },
+  );
 }
