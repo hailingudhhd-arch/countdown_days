@@ -14,19 +14,34 @@ import 'package:flutter_test/flutter_test.dart';
 /// Run explicitly with:
 ///   flutter test --no-pub tool/benchmarks/event_scale_benchmark_test.dart
 ///
+/// For one-process-per-tier RSS isolation:
+///   dart tool/benchmarks/run_isolated_benchmarks.dart
+///
+/// Optional env for an isolated tier:
+///   COUNTDOWN_BENCH_SCALE=1000
+///   COUNTDOWN_BENCH_OUTPUT=/abs/path/event_1000.json
+///
 /// This file is outside `test/`, so the normal regression suite does not run
-/// it. Results are saved to `build/benchmarks/event_scale_benchmark.md` and
-/// `.json`. It measures serialization, file persistence, controller loading,
+/// it. It measures serialization, file persistence, controller loading,
 /// cold/warm sorting and status derivation on the host; it does not measure
 /// GPU frame time, scrolling smoothness, animations, or pet runtime overhead.
 void main() {
   test('event scale benchmark 100 / 1000 / 2000 / 5000 / 10000', () async {
+    final environmentScale = Platform.environment['COUNTDOWN_BENCH_SCALE'];
+    final outputOverride = Platform.environment['COUNTDOWN_BENCH_OUTPUT'];
+    final scales = environmentScale == null
+        ? const <int>[100, 1000, 2000, 5000, 10000]
+        : <int>[int.parse(environmentScale)];
+    final isolated = outputOverride != null && outputOverride.isNotEmpty;
     final temporaryRoot = await Directory.systemTemp.createTemp(
       'countdown_event_benchmark_',
     );
     try {
+      // Warm the codec/repository code paths before the first measured tier
+      // so 3-sample medians do not include first-call JIT compilation.
+      await _measureScale(17, temporaryRoot);
       final rows = <Map<String, Object?>>[];
-      for (final count in <int>[100, 1000, 2000, 5000, 10000]) {
+      for (final count in scales) {
         rows.add(await _measureScale(count, temporaryRoot));
       }
       final stamp = DateTime.now().toUtc().toIso8601String();
@@ -37,24 +52,34 @@ void main() {
           'osVersion': Platform.operatingSystemVersion,
           'dartVersion': Platform.version,
           'execution': 'flutter test (host-side microbenchmark, not device UI)',
+          'isolatedProcessPerTier': isolated,
         },
         'rows': rows,
       };
-      final outputDirectory = Directory(
-        'build${Platform.pathSeparator}benchmarks',
-      );
-      await outputDirectory.create(recursive: true);
-      final jsonFile = File(
-        '${outputDirectory.path}${Platform.pathSeparator}event_scale_benchmark.json',
-      );
-      await jsonFile.writeAsString(
-        '${const JsonEncoder.withIndent('  ').convert(payload)}\n',
-        flush: true,
-      );
-      final markdownFile = File(
-        '${outputDirectory.path}${Platform.pathSeparator}event_scale_benchmark.md',
-      );
-      await markdownFile.writeAsString(_buildMarkdown(payload), flush: true);
+      if (isolated) {
+        final outputFile = File(outputOverride);
+        await outputFile.parent.create(recursive: true);
+        await outputFile.writeAsString(
+          '${const JsonEncoder.withIndent('  ').convert(payload)}\n',
+          flush: true,
+        );
+      } else {
+        final outputDirectory = Directory(
+          'build${Platform.pathSeparator}benchmarks',
+        );
+        await outputDirectory.create(recursive: true);
+        final jsonFile = File(
+          '${outputDirectory.path}${Platform.pathSeparator}event_scale_benchmark.json',
+        );
+        await jsonFile.writeAsString(
+          '${const JsonEncoder.withIndent('  ').convert(payload)}\n',
+          flush: true,
+        );
+        final markdownFile = File(
+          '${outputDirectory.path}${Platform.pathSeparator}event_scale_benchmark.md',
+        );
+        await markdownFile.writeAsString(_buildMarkdown(payload), flush: true);
+      }
 
       for (final row in rows) {
         // ignore: avoid_print
@@ -69,7 +94,7 @@ void main() {
           'rssAfterLoadMb=${row['rssAfterLoadMb']}',
         );
       }
-      expect(rows, hasLength(5));
+      expect(rows, hasLength(scales.length));
     } finally {
       if (await temporaryRoot.exists()) {
         await temporaryRoot.delete(recursive: true);
@@ -238,8 +263,10 @@ String _buildMarkdown(Map<String, Object?> payload) {
     ..writeln('- Dart：${environment['dartVersion']}')
     ..writeln('- 执行方式：${environment['execution']}')
     ..writeln()
-    ..writeln('> 仅为主机侧数据层微基准，3 次取中位数；不代表真机帧率、滚动流畅度、动画或宠物运行时开销。')
-    ..writeln('> RSS 为未强制 GC 的主机进程常驻内存粗略快照，仅用于观察量级，不代表移动端内存占用。')
+    ..writeln('> 仅为主机侧数据层微基准，3 次取中位数；每次运行前有预热，不代表真机帧率、滚动流畅度、动画或宠物运行时开销。')
+    ..writeln(
+      '> RSS 为未强制 GC 的主机进程常驻内存粗略快照，仅用于观察量级，不代表移动端内存占用；隔离进程运行由 `dart tool/benchmarks/run_isolated_benchmarks.dart` 生成。',
+    )
     ..writeln()
     ..writeln(
       '| 事件数 | JSON 字节 | 编码 ms | 解码 ms | 仓库保存 ms | 仓库加载 ms | 控制器初始化 ms | 冷排序 ms | 热排序 ms | 状态派生 ms | 加载后 RSS MB | RSS 增量 MB |',

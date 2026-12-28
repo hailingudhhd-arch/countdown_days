@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:countdown_days/features/countdowns/data/countdown_store_codec.dart';
 import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:countdown_days/platform/atomic_file_cleanup.dart';
 import 'package:countdown_days/platform/platform_io.dart';
+import 'package:crypto/crypto.dart';
 
 abstract interface class CountdownRepository {
   /// Returns `null` when the app has never created its event store.
@@ -47,10 +49,8 @@ class JsonFileCountdownRepository implements CountdownRepository {
   final CountdownDirectoryProvider _directoryProvider;
   final DateTime Function() _clock;
   Future<void> _operationQueue = Future<void>.value();
-  bool _primaryValidated = false;
-  bool _backupValidated = false;
-  _FileSignature? _primarySignature;
-  _FileSignature? _backupSignature;
+  _ValidatedFile? _primaryValidation;
+  _ValidatedFile? _backupValidation;
 
   @override
   Future<List<CountdownEvent>?> load() => _enqueue(_load);
@@ -64,24 +64,24 @@ class JsonFileCountdownRepository implements CountdownRepository {
 
     if (await files.primary.exists()) {
       try {
-        final events = await _read(files.primary);
-        _markPrimaryValidated(await _signature(files.primary));
-        return events;
+        final validated = await _readValidated(files.primary);
+        _markPrimaryValidated(validated.validation);
+        return validated.events;
       } on FormatException {
         _clearPrimaryValidation();
         if (await files.backup.exists()) {
-          final events = await _read(files.backup);
-          _markBackupValidated(await _signature(files.backup));
-          return events;
+          final validated = await _readValidated(files.backup);
+          _markBackupValidated(validated.validation);
+          return validated.events;
         }
         rethrow;
       }
     }
 
     if (await files.backup.exists()) {
-      final events = await _read(files.backup);
-      _markBackupValidated(await _signature(files.backup));
-      return events;
+      final validated = await _readValidated(files.backup);
+      _markBackupValidated(validated.validation);
+      return validated.events;
     }
     return null;
   }
@@ -127,10 +127,10 @@ class JsonFileCountdownRepository implements CountdownRepository {
       }
 
       await files.temporary.rename(files.primary.path);
-      _markPrimaryValidated(await _signature(files.primary));
-      if (await files.backup.exists()) {
-        _markBackupValidated(await _signature(files.backup));
-      } else {
+      _markPrimaryValidated(
+        await _validationForPayload(files.primary, payload),
+      );
+      if (!await files.backup.exists()) {
         _clearBackupValidation();
       }
     } on Object {
@@ -145,47 +145,49 @@ class JsonFileCountdownRepository implements CountdownRepository {
   }
 
   Future<void> _rotatePrimaryToBackup(_RepositoryFiles files) async {
-    final primarySignature = await _signature(files.primary);
-    if (!_primaryValidated ||
-        primarySignature == null ||
-        primarySignature != _primarySignature) {
-      if (await _isValidStoreFile(files.primary)) {
-        _markPrimaryValidated(primarySignature);
-      } else {
-        _clearPrimaryValidation();
-      }
-    }
-    if (!_primaryValidated) {
+    final primaryValidation = await _resolveValidation(
+      files.primary,
+      _primaryValidation,
+    );
+    if (primaryValidation == null) {
+      _clearPrimaryValidation();
       if (!await preserveDamagedRegularFile(files.primary)) {
         throw const FileSystemException(
           'Damaged countdown store could not be preserved.',
         );
       }
       await files.primary.delete();
-      _clearPrimaryValidation();
       return;
     }
+    _markPrimaryValidated(primaryValidation);
+
     if (await files.backup.exists()) {
-      final backupSignature = await _signature(files.backup);
-      if (!_backupValidated ||
-          backupSignature == null ||
-          backupSignature != _backupSignature) {
-        if (await _isValidStoreFile(files.backup)) {
-          _markBackupValidated(backupSignature);
-        } else {
-          _clearBackupValidation();
+      final backupValidation = await _resolveValidation(
+        files.backup,
+        _backupValidation,
+      );
+      if (backupValidation == null) {
+        _clearBackupValidation();
+        if (!await preserveDamagedRegularFile(files.backup)) {
+          throw const FileSystemException(
+            'Damaged countdown backup could not be preserved.',
+          );
         }
-      }
-      if (!_backupValidated &&
-          !await preserveDamagedRegularFile(files.backup)) {
-        throw const FileSystemException(
-          'Damaged countdown backup could not be preserved.',
-        );
+      } else {
+        _markBackupValidated(backupValidation);
       }
       await files.backup.delete();
     }
     await files.primary.rename(files.backup.path);
-    _markBackupValidated(primarySignature);
+    final backupSignature = await _signature(files.backup);
+    _markBackupValidated(
+      backupSignature == null
+          ? null
+          : _ValidatedFile(
+              signature: backupSignature,
+              sha256Hex: primaryValidation.sha256Hex,
+            ),
+    );
     _clearPrimaryValidation();
   }
 
@@ -207,21 +209,13 @@ class JsonFileCountdownRepository implements CountdownRepository {
     }
 
     if (await files.primary.exists()) {
-      var primaryIsValid = false;
-      try {
-        await _read(files.primary);
-        primaryIsValid = true;
-      } on FormatException {
-        // The valid temporary file supersedes a corrupt primary file.
-      }
-
-      _primaryValidated = primaryIsValid;
-      _primarySignature = primaryIsValid
-          ? await _signature(files.primary)
-          : null;
-      if (primaryIsValid) {
+      final primaryValidation = await _resolveValidation(files.primary, null);
+      if (primaryValidation != null) {
+        _markPrimaryValidated(primaryValidation);
         await _rotatePrimaryToBackup(files);
       } else {
+        // The valid temporary file supersedes a corrupt primary file.
+        _clearPrimaryValidation();
         if (!await preserveDamagedRegularFile(files.primary)) {
           // Leave the damaged primary and pending temporary file untouched;
           // the regular load path can still fall back to a valid .bak.
@@ -233,7 +227,7 @@ class JsonFileCountdownRepository implements CountdownRepository {
 
     try {
       await files.temporary.rename(files.primary.path);
-      _markPrimaryValidated(await _signature(files.primary));
+      _markPrimaryValidated(await _validationForFile(files.primary));
       return temporaryEvents;
     } on Object {
       _clearPrimaryValidation();
@@ -243,24 +237,20 @@ class JsonFileCountdownRepository implements CountdownRepository {
     }
   }
 
-  void _markPrimaryValidated(_FileSignature? signature) {
-    _primaryValidated = signature != null;
-    _primarySignature = signature;
+  void _markPrimaryValidated(_ValidatedFile? validation) {
+    _primaryValidation = validation;
   }
 
-  void _markBackupValidated(_FileSignature? signature) {
-    _backupValidated = signature != null;
-    _backupSignature = signature;
+  void _markBackupValidated(_ValidatedFile? validation) {
+    _backupValidation = validation;
   }
 
   void _clearPrimaryValidation() {
-    _primaryValidated = false;
-    _primarySignature = null;
+    _primaryValidation = null;
   }
 
   void _clearBackupValidation() {
-    _backupValidated = false;
-    _backupSignature = null;
+    _backupValidation = null;
   }
 
   Future<_FileSignature?> _signature(File file) async {
@@ -271,6 +261,7 @@ class JsonFileCountdownRepository implements CountdownRepository {
       }
       return (
         modifiedMicros: stat.modified.microsecondsSinceEpoch,
+        changedMicros: stat.changed.microsecondsSinceEpoch,
         size: stat.size,
       );
     } on FileSystemException {
@@ -278,13 +269,68 @@ class JsonFileCountdownRepository implements CountdownRepository {
     }
   }
 
-  Future<bool> _isValidStoreFile(File file) async {
-    try {
-      await _read(file);
-      return true;
-    } on Object {
-      return false;
+  Future<_ValidatedFile?> _validationForPayload(
+    File file,
+    String payload,
+  ) async {
+    final signature = await _signature(file);
+    if (signature == null) {
+      return null;
     }
+    return _ValidatedFile(
+      signature: signature,
+      sha256Hex: sha256.convert(utf8.encode(payload)).toString(),
+    );
+  }
+
+  Future<_ValidatedFile?> _validationForFile(File file) async {
+    try {
+      return await _validationForPayload(file, await file.readAsString());
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Reuses a cached validation only when metadata still matches AND the
+  /// current bytes hash to the previously validated payload digest. The
+  /// signature alone is never trusted: an external writer can preserve both
+  /// file size and modification time. Any mismatch falls back to a full
+  /// schema/checksum decode.
+  Future<_ValidatedFile?> _resolveValidation(
+    File file,
+    _ValidatedFile? cached,
+  ) async {
+    if (cached != null) {
+      final signature = await _signature(file);
+      if (signature != null && signature == cached.signature) {
+        try {
+          final digest = sha256.convert(await file.readAsBytes()).toString();
+          if (digest == cached.sha256Hex) {
+            return cached;
+          }
+        } on Object {
+          // Fall through to a full read so the caller reports corruption or
+          // preserves the damaged file instead of trusting stale metadata.
+        }
+      }
+    }
+    try {
+      final payload = await file.readAsString();
+      CountdownStoreCodec.decode(payload);
+      return await _validationForPayload(file, payload);
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<({List<CountdownEvent> events, _ValidatedFile? validation})>
+  _readValidated(File file) async {
+    final payload = await file.readAsString();
+    final events = CountdownStoreCodec.decode(payload).events;
+    return (
+      events: events,
+      validation: await _validationForPayload(file, payload),
+    );
   }
 
   Future<void> _restorePrimaryFromBackupIfMissing(
@@ -302,8 +348,12 @@ class JsonFileCountdownRepository implements CountdownRepository {
         throw const FileSystemException('Restored countdown store differs.');
       }
       CountdownStoreCodec.decode(restoredPayload);
-      _markPrimaryValidated(await _signature(files.primary));
-      _markBackupValidated(await _signature(files.backup));
+      _markPrimaryValidated(
+        await _validationForPayload(files.primary, restoredPayload),
+      );
+      _markBackupValidated(
+        await _validationForPayload(files.backup, backupPayload),
+      );
     } on Object {
       _clearPrimaryValidation();
       _clearBackupValidation();
@@ -469,7 +519,14 @@ class MemoryCountdownRepository implements CountdownRepository {
   }
 }
 
-typedef _FileSignature = ({int modifiedMicros, int size});
+typedef _FileSignature = ({int modifiedMicros, int changedMicros, int size});
+
+class _ValidatedFile {
+  const _ValidatedFile({required this.signature, required this.sha256Hex});
+
+  final _FileSignature signature;
+  final String sha256Hex;
+}
 
 class _RepositoryFiles {
   const _RepositoryFiles({

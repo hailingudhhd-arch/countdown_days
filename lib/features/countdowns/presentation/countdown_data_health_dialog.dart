@@ -1,5 +1,6 @@
 import 'package:countdown_days/features/countdowns/data/data_health_check.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 Future<void> showCountdownDataHealthReport(
   BuildContext context,
@@ -80,6 +81,22 @@ class CountdownDataHealthReportDialog extends StatelessWidget {
         ),
       ),
       actions: [
+        TextButton.icon(
+          key: const ValueKey('data-health-copy-diagnostic'),
+          onPressed: () async {
+            await Clipboard.setData(
+              ClipboardData(text: report.toDiagnosticText()),
+            );
+            if (!context.mounted) {
+              return;
+            }
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              const SnackBar(content: Text('诊断报告已复制，不包含事件标题、备注或媒体文件名')),
+            );
+          },
+          icon: const Icon(Icons.copy_rounded, size: 18),
+          label: const Text('复制诊断'),
+        ),
         FilledButton(
           key: const ValueKey('data-health-report-close'),
           onPressed: () => Navigator.of(context).pop(),
@@ -118,6 +135,17 @@ class _DataHealthIssueCard extends StatelessWidget {
               fontWeight: FontWeight.w800,
             ),
           ),
+          if (issue.filePath != null || issue.fileState != null) ...[
+            const SizedBox(height: 4),
+            SelectableText(
+              '位置：${issue.filePath ?? '受管存储'}'
+              '${issue.fileState == null ? '' : ' · 状态：${issue.fileState}'}'
+              '${issue.impact == null ? '' : ' · 影响：${issue.impact}'}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
           const SizedBox(height: 4),
           SelectableText(issue.detail, style: theme.textTheme.bodySmall),
           const SizedBox(height: 4),

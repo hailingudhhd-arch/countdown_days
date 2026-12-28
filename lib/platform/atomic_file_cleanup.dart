@@ -22,8 +22,12 @@ Future<void> deleteTemporaryArtifactQuietly(File file) async {
 }
 
 /// Preserves a damaged regular file beside itself as `<path><suffix>` before
-/// recovery replaces it. Returns `false` when the path is not a regular file
-/// or the copy fails, so callers can avoid deleting unarchived user data.
+/// recovery replaces it. If that archive already exists a numbered suffix
+/// (`.corrupt.1`, `.corrupt.2`, ...) is used so an earlier failure's evidence
+/// is never overwritten. The copy is staged under a temporary archive name
+/// and renamed into place before returning success. Returns `false` when the
+/// path is not a regular file or no archive could be completed, so callers
+/// can avoid deleting unarchived user data.
 Future<bool> preserveDamagedRegularFile(
   File source, {
   String suffix = '.corrupt',
@@ -36,8 +40,28 @@ Future<bool> preserveDamagedRegularFile(
     if (type != FileSystemEntityType.file) {
       return false;
     }
-    await source.copy('${source.path}$suffix');
-    return true;
+    for (var index = 0; index < 10000; index++) {
+      final archivePath = index == 0
+          ? '${source.path}$suffix'
+          : '${source.path}$suffix.$index';
+      if (await FileSystemEntity.type(archivePath, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        continue;
+      }
+      // A unique staging path avoids following or overwriting a stale entry
+      // left by an interrupted archive copy and is never mistaken for a
+      // completed `.corrupt` archive.
+      final stamp = DateTime.now().microsecondsSinceEpoch;
+      final stagingPath = '$archivePath.$stamp.partial';
+      try {
+        await source.copy(stagingPath);
+        await File(stagingPath).rename(archivePath);
+        return true;
+      } on Object {
+        await deleteTemporaryArtifactQuietly(File(stagingPath));
+      }
+    }
+    return false;
   } on Object {
     return false;
   }

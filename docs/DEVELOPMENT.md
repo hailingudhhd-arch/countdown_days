@@ -102,7 +102,8 @@ docs/                        调研、开发、平台验收与许可证说明
 - **完整性范围与边界**：该摘要只覆盖事件 JSON 的 `events` 数组，不覆盖封面、音频、设置或其他文件；它用于发现意外损坏或普通改动，不是数字签名、MAC 或防篡改机制，有意修改者可以同步重算摘要。`schemaVersion` 单独校验，不能把摘要当成跨设备安全认证。
 - 读取 `schemaVersion: 1` 的旧文件时不要求校验字段；若携带 `integrity` 字段会因格式不一致被拒绝，避免旧格式被误标为新格式；下一次成功保存会原子升级为 v2，旧主文件轮转为 `.bak`。
 - 写入流程：写入 `.tmp` → 校验可用后把当前主文件轮转为 `.bak` → 将 `.tmp` 重命名为正式主文件；轮转或重命名任一步失败都会回滚主文件（必要时从 `.bak` 复制）并删除残留 `.tmp`，失败的保存不会被下次启动误恢复。
-- 启动加载顺序：若存在完整 `.tmp` 则提升；否则读取主文件；主文件损坏或校验失败时回退 `.bak`。若主文件不可信，下一次保存会先保留备份再修复主文件。
+- 启动加载顺序：若存在完整 `.tmp` 则提升；否则读取主文件；主文件损坏或校验失败时回退 `.bak`。若主文件不可信，下一次保存会先把损坏文件复制为 `.corrupt`（已存在则递增为 `.corrupt.1`、`.corrupt.2`…）再修复主文件；损坏备份在轮转前归档为 `.bak.corrupt`（同样递增编号）。归档先复制到唯一 `.partial` 临时名再重命名，归档无法完成时保守停止写入，不删除未归档数据。
+- **校验缓存边界**：仓库缓存主文件/备份的“文件签名（修改时间、变更时间、大小）+ 已验证内容 SHA-256”，仅在签名一致且重新读取当前字节的 SHA-256 与缓存摘要一致时复用校验结果，否则回退完整 schema 与摘要解码。不要仅凭 mtime/size 跳过内容校验；恢复 mtime 的同大小外部改写也应触发损坏归档。代价是热保存轮转时需读取并哈希主文件（10,000 条事件主机保存约 225–249 ms），以数据安全优先。
 - `JsonFileCountdownRepository` 与 `MemoryCountdownRepository` 的读取、写入和备份快照共用同一条串行队列：`load()` 不会与后续 `save()` 并发，启动加载或并发读取不会看到写入中的中间状态；不要绕过仓库直接写事件文件。
 - 测试与开发调试请使用临时目录或 `MemoryCountdownRepository`，不要读写 `%LOCALAPPDATA%\countdown_days\countdowns.v1.json`。
 
@@ -110,10 +111,19 @@ docs/                        调研、开发、平台验收与许可证说明
 
 - `DataHealthCheckService`（`lib/features/countdowns/data/data_health_check.dart`）只检查、不修复：主事件文件及其 `.bak`/`.tmp`、`backups/*.json`（不超过 20 MB 时逐份解码校验，超限提示未校验）、事务日志 `backups/full-import-journal.json` 与 `staging/` 残留、事件引用的封面/音频是否存在且非空、受管目录中无引用的资源。它不写文件、不恢复临时文件、不删除或移动任何资源。
 - 当主事件文件读取失败（`hasReadError = true`）时跳过资源引用扫描并给出 `resource_check_skipped` 提示，避免把仍被引用的资源误报为孤儿；目录提供方不可用时返回 `health_check_unavailable` 报告而非抛出异常。
-- 真实运行模式在首页首帧后异步执行一次检查，不阻塞首页；存在异常时用 SnackBar 提示数量并可打开报告。设置“数据迁移与备份”里的“检查数据健康”按钮可手动重试。报告对话框只展示统计、错误/提示详情和处理建议，并明确声明不会自动修改文件。
-- 测试：`test/features/countdowns/data/data_health_check_test.dart`（12 项：健康目录、主文件损坏/缺失/不可读、备份损坏与超限、临时/暂存/事务日志、资源缺失与孤儿、目录不可用等只读场景）与 `test/features/countdowns/presentation/countdown_data_health_test.dart`（4 项：设置页正常/失败、启动提示不自动修复、检查异常不阻塞首页）。
+- 保留的历史损坏归档（`.corrupt`、`.corrupt.N`、`.bak.corrupt*`）会以 warning 报告并计入 `preservedArchiveCount`，不影响当前主文件与备份各自的有效性判定；报告中的 `DataHealthIssue` 可选提供 `filePath`、`fileState`、`hasUsableBackup`、`hasValidTemporary`、`impact`、`recoveryPath` 结构化字段。
+- 真实运行模式在首页首帧后异步执行一次检查，不阻塞首页；存在异常时用 SnackBar 提示数量并可打开报告。设置“数据迁移与备份”里的“检查数据健康”按钮可手动重试。报告对话框只展示统计、错误/提示详情和处理建议，并明确声明不会自动修改文件；“复制诊断”输出 `toDiagnosticText()`，诊断 JSON 为 `toDiagnosticJson()`，两者均只含版本/计数/结构化异常，不包含事件标题、备注或媒体文件名。
+- 测试：`test/features/countdowns/data/data_health_check_test.dart`（14 项：健康目录、主文件损坏/缺失/不可读、备份损坏与超限、临时/暂存/事务日志、资源缺失与孤儿、目录不可用、损坏归档 warning 与诊断脱敏等只读场景）与 `test/features/countdowns/presentation/countdown_data_health_test.dart`（4 项：设置页正常/失败、启动提示不自动修复、检查异常不阻塞首页）。
 
 新增字段时保持向后兼容：`fromJson` 对缺失字段提供默认值，`toJson` 仅追加可选字段；破坏性结构变更必须提升 `schemaVersion` 并提供旧版本迁移测试。
+
+## 宠物完成奖励批量事务
+
+- `PetController.rewardForCountdownCompletions(Iterable<String> eventIds)` 是完成奖励的唯一批处理入口：按首次出现顺序去重并忽略空 ID，在一次 `_mutate` 中计算新增完成 ID 与金币增量，只执行一次 `repository.save`；每条新完成事件奖励 50 积分，金币上限 999999。单事件 `rewardForCountdownCompletion` 委托该实现。
+- `PetCompanion.completedCountdownIds` 不再在读取时截断为 500 条；反序列化时去掉空字符串和重复 ID 并保持首次出现顺序，字段名与 `schemaVersion` 不变。这样超过 500 条历史完成后旧事件不会因记录被截断而重复发奖。
+- 幂等与失败语义：已存在于完成记录中的 ID 不再发奖；同批重复 ID 只发一次；保存失败时内存状态不提前更新、磁盘不产生部分提交，控制器返回空结果，调用方可按同一批 ID 重试。
+- 首页 `CountdownHomeScreen` 在时间刷新/监听触发后收集本轮新完成事件，按 ID 加入在途集合（已在集合中的跳过），只调用一次批量奖励方法；成功后移除在途 ID 并显示一条合并 SnackBar（单条带事件标题，多条显示“已发放 N 条倒数日完成奖励，共获得 M 积分。”），失败时只释放 ID 由下一次刷新重试。若保存期间事件被删除，仍按已捕获 ID 发奖并保留完成记录（沿用“完成即享有奖励”规则）。
+- 测试：`test/features/pet/application/pet_controller_test.dart` 覆盖 100/1000/10000 条单次写盘与幂等、部分已领+重复顺序、失败回滚与重试、在途重复触发；`test/features/pet/presentation/pet_completion_reward_batch_test.dart` 覆盖 730 条过期事件单次保存/单条提示和失败后下一轮刷新重试。
 
 ## JSON 导入导出与备份
 
@@ -206,10 +216,10 @@ assets/audio/<file>
 
 - `quality` 运行 `flutter test --coverage --coverage-path=coverage/lcov.info --reporter expanded`，失败时输出失败用例注解。
 - `tool/coverage_report.dart` 解析 lcov，按模块统计行覆盖率并生成 Markdown/JSON 摘要；`--enforce` 门槛：核心业务（领域模型 + 控制器）≥ 90%、存储与文件读写 ≥ 83%、JSON 导入导出链路 ≥ 84%、全部 `lib/` ≥ 82%。
-- 本地当前基线（2026-12-28，323 项测试，322 通过 + 1 项仅 Windows 跳过）：核心 92.07%（813/883）、存储 84.44%（1590/1883）、导入导出 84.86%（1390/1638）、整体 85.62%（9383/10959）。
+- 本地当前基线（2026-12-28，397 项测试，396 通过 + 1 项仅 Windows 跳过）：核心 92.41%（840/909）、存储 85.57%（1761/2058）、导入导出 85.37%（1459/1709）、整体 86.03%（9751/11335）。
 - CI 上传 `coverage-report` artifact（`lcov.info`、Markdown、JSON、`flutter-test.log`，保留 14 天），并在 Job Summary 展示摘要。
 - GitHub Actions 展示方式评估：采用仓库原生的 Job Summary（`$GITHUB_STEP_SUMMARY` Markdown 表格）+ artifact 下载完整报告，不引入 Codecov/Coveralls 或 PR 评论机器人，避免额外账号、外部令牌与第三方服务依赖；每次运行在 Actions 页面即可看到模块覆盖率、门槛与最低覆盖文件。
-- 核心模块覆盖检查（2026-12-28，323 项测试）：重点文件覆盖率：`countdown_event.dart` 94.26%（312/331，含重复周期与日期规则）、`countdown_controller.dart` 88.53%（301/340，事件管理）、`countdown_repository.dart` 91.55%（130/142，存储）、`countdown_exchange.dart` 89.07%（220/247）、`countdown_store_codec.dart` 91.30%（63/69）、`data_health_check.dart` 84.15%（207/246）、`full_backup.dart` 83.24%（740/889）；重复周期与闰年/月末/夏令时边界由 `test/features/countdowns/domain/` 下对应测试覆盖，不为追求数字新增无业务断言价值的测试。
+- 核心模块覆盖检查（2026-12-28，397 项测试）：重点文件覆盖率：`countdown_event.dart` 94.26%（312/331，含重复周期与日期规则）、`countdown_controller.dart` 88.56%（302/341，事件管理）、`countdown_repository.dart` 92.99%（199/214，存储）、`countdown_exchange.dart` 89.07%（220/247）、`countdown_store_codec.dart` 91.30%（63/69）、`data_health_check.dart` 85.92%（293/341）、`full_backup.dart` 83.43%（740/887）、`pet_controller.dart` 98.25%（112/114）、`pet_companion.dart` 92.68%（114/123）；重复周期与闰年/月末/夏令时边界由 `test/features/countdowns/domain/` 下对应测试覆盖，不为追求数字新增无业务断言价值的测试。
 
 ### 构建产物归档
 
@@ -242,12 +252,14 @@ assets/audio/<file>
 ### 数据规模基准
 
 ```bash
-flutter test --no-pub tool/benchmarks/event_scale_benchmark_test.dart
+dart tool/benchmarks/run_isolated_benchmarks.dart
+COUNTDOWN_INCLUDE_STRESS=1 dart tool/benchmarks/run_isolated_benchmarks.dart
 ```
 
-- 脚本位于 `tool/benchmarks/event_scale_benchmark_test.dart`，不在 `test/` 下，常规 `flutter test` 不会执行；对 2000、5000、10000 条事件各运行 3 次取中位数。
-- 指标：JSON 编码/解码、`JsonFileCountdownRepository` 保存/加载、`CountdownController` 初始化、冷/热排序、状态派生耗时；输出 `build/benchmarks/event_scale_benchmark.md` 与 `.json`（`build/` 为生成产物，不提交）。
-- 参考结果（2026-12-28，Linux 主机侧 `flutter test`）：2000 条编码 39.43 ms / 解码 53.98 ms / 仓库保存 36.11 ms / 加载 53.66 ms；5000 条 90.05 / 105.42 / 94.22 / 109.77 ms；10000 条 159.34 / 199.80 / 199.77 / 204.13 ms，控制器初始化 224.70 ms。仅用于数据层回归对比，不代表真机帧率、列表滚动或动画性能。
+- 推荐通过 `tool/benchmarks/run_isolated_benchmarks.dart` 运行：每个档位单独启动 `flutter test` 进程；Widget 冷启动与热态也各自独立进程，避免冷启动和 RSS 在档位间累积混表。常规档位 100、1000、2000、5000、10000 条；设置 `COUNTDOWN_INCLUDE_STRESS=1` 追加 20000、50000 条压力档。
+- 单脚本仍可运行 `flutter test --no-pub tool/benchmarks/event_scale_benchmark_test.dart` 或 `widget_scale_benchmark_test.dart`，每档 3 次取中位数；脚本位于 `tool/` 下，不在常规 `flutter test` 范围内。`build/` 生成产物不提交。
+- 数据指标：JSON 字节/编码/解码、`JsonFileCountdownRepository` 保存/加载、`CountdownController` 初始化、冷/热排序、状态派生与加载后 RSS；Widget 指标：冷/热首页首帧、列表拖动、快速滚动、切日历、连续切月、切回列表、切换排序、搜索耗时与重建 Element 数、计时刷新、编辑页开合、首页冷/热 RSS。
+- 参考结果（2026-12-28，Linux 主机侧隔离进程）：10000 条保存 225–249 ms、加载 216–228 ms、编码约 118–138 ms、解码 149–165 ms；20000 条保存 505.8 ms / 加载 437.4 ms / RSS 321.2 MB；50000 条保存 1060.9 ms / 加载 995.0 ms / RSS 503.0 MB。Widget 热态首帧 10k 约 509 ms、20k 约 613 ms、50k 约 833 ms，50k 连续切月约 3.48 s（主机软件渲染器墙钟，含手势/帧等待）。以上仅用于回归对比，不代表真机帧率、滚动流畅度或移动端内存。
 
 ### 五平台验收
 
@@ -287,9 +299,11 @@ flutter test --no-pub tool/benchmarks/event_scale_benchmark_test.dart
 - 每个缺陷修复至少补一项回归测试；日期相关改动补闰年、月末、跨年、跨午夜或 UTC 边界用例。
 - 仓库测试使用 `Directory.systemTemp.createTemp` 并在 `tearDown` 删除目录。
 - 组件测试优先使用内存仓库和确定性时间，不依赖真实时钟与网络。
-- 配置一致性测试位于 `test/tooling_config_test.dart`；修改 `toolchain_versions.json`、`.fvmrc`、`pubspec.yaml` 版本/Dart 约束、安装脚本默认版本、平台应用标识或 `CHANGELOG.md` 版本段时需同步维护。当前测试总数为 323 项（322 通过、1 项仅 Windows 用例在 Linux 跳过；2026-12-28 本地运行）。
+- 配置一致性测试位于 `test/tooling_config_test.dart`；修改 `toolchain_versions.json`、`.fvmrc`、`pubspec.yaml` 版本/Dart 约束、安装脚本默认版本、平台应用标识或 `CHANGELOG.md` 版本段时需同步维护。当前测试总数为 397 项（396 通过、1 项仅 Windows 用例在 Linux 跳过；2026-12-28 本地运行）。
 - 持久化与性能回归测试：`test/app/glass_settings_test.dart`（`.bak` 恢复、损坏副本保留、写入失败保留旧值）、`test/app/app_background_store_test.dart`（10 MB 限制、`.tmp`/`.bak` 原子替换与旧扩展名清理）、`test/features/countdowns/application/countdown_sort_cache_test.dart`（缓存边界/时钟回拨/变更失效与 2000 事件排序预算）、`test/features/countdowns/domain/countdown_date_boundaries_test.dart`（百年闰年、跨年 31 日、系统时间回拨）、`test/features/countdowns/presentation/media_file_checks_test.dart`（封面路径状态缓存）。
-- 并发与健康检查回归测试：`test/features/countdowns/data/countdown_repository_concurrency_test.dart`（并发保存、读写穿插、失败后可恢复与恢复后再保存）、`test/features/countdowns/application/countdown_controller_concurrency_test.dart`（控制器并发新增串行化）、`test/features/countdowns/data/data_health_check_test.dart` 与 `test/features/countdowns/presentation/countdown_data_health_test.dart`（只读健康检查与报告入口）。
+- 并发与健康检查回归测试：`test/features/countdowns/data/countdown_repository_concurrency_test.dart`（并发保存、读写穿插、失败后可恢复与恢复后再保存）、`test/features/countdowns/application/countdown_controller_concurrency_test.dart`（控制器并发新增串行化）、`test/features/countdowns/data/data_health_check_test.dart` 与 `test/features/countdowns/presentation/countdown_data_health_test.dart`（只读健康检查、损坏归档 warning 与脱敏诊断）。
+- 恢复极端边界与长期运行回归：`test/features/countdowns/data/countdown_repository_test.dart`（重复损坏 `.corrupt.N`、主备同时损坏保留、同大小且恢复 mtime 篡改、另一仓库实例篡改、轮转失败重试与恢复失败保留备份）、`test/platform/atomic_file_cleanup_test.dart`（归档编号与符号链接拒绝）、`test/features/countdowns/presentation/countdown_audio_session_test.dart`（50 次快速切歌、旧曲慢加载失败不阻塞新曲）、`test/features/countdowns/presentation/countdown_runtime_resources_test.dart`（50 次首页进入退出资源释放）、`test/features/pet/presentation/pet_completion_reward_batch_test.dart`（批量奖励单次保存/提示与失败重试）。
+- **工程维护约定**：涉及奖励、导入或批量写盘的改动必须明确单次事务边界、幂等重试与部分失败语义，并为“重复触发/在途触发/保存失败重试”补回归；涉及文件校验缓存的改动必须证明缓存不把“同大小+恢复 mtime”的外部改写当成安全内容；涉及恢复与归档的改动必须覆盖重复损坏不覆盖证据、普通文件缺失与符号链接拒绝；性能基准改动保留独立进程隔离与冷/热分层，不把主机软件渲染器或进程 RSS 写成真机帧率/移动端内存结论；长期资源测试只能证明已覆盖的进入退出次数与监听释放，不替代真机长时观察。
 - 测试数量与结果以实际运行为准，不把 CI 构建通过写成真机验证通过。
 
 ## 发布检查清单

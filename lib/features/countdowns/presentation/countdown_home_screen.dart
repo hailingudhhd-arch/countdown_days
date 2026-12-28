@@ -1614,19 +1614,22 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       return;
     }
     final now = widget.controller.now;
-    final completedIds = widget.petController.companion.completedCountdownIds;
+    final completedIds = widget.petController.companion.completedCountdownIds
+        .toSet();
+    final eventIds = events.map((event) => event.id).toSet();
+    _queuedCompletionRewardIds.removeWhere((id) => !eventIds.contains(id));
     final hasEligibleReward = events.any(
-      (event) => event.statusAt(now).isPast && !completedIds.contains(event.id),
+      (event) =>
+          event.statusAt(now).isPast &&
+          !completedIds.contains(event.id) &&
+          !_queuedCompletionRewardIds.contains(event.id),
     );
     if (!hasEligibleReward) {
-      _queuedCompletionRewardIds.removeWhere(
-        (id) => !events.any((event) => event.id == id),
-      );
       return;
     }
     _completionRewardSyncScheduled = true;
     // Never mutate pet state from build: defer to a microtask after the frame
-    // finishes, then process one deterministic pass with error containment.
+    // finishes, then settle all newly completed events in ONE pet transaction.
     Future<void>.microtask(() {
       _completionRewardSyncScheduled = false;
       if (!mounted) {
@@ -1641,28 +1644,73 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       return;
     }
     final now = widget.controller.now;
-    final completedIds = widget.petController.companion.completedCountdownIds;
+    final completedIds = widget.petController.companion.completedCountdownIds
+        .toSet();
+    final batchIds = <String>[];
+    final titlesById = <String, String>{};
     for (final event in events) {
       if (!event.statusAt(now).isPast || completedIds.contains(event.id)) {
         continue;
       }
-      // Build can run again for minute ticks, audio state changes and glass
-      // settings, and pet listeners fire on every save. Queue each eligible
-      // completion at most once while it is in flight or already recorded.
+      // Keep each ID queued at most once while the batch save is in flight.
       if (!_queuedCompletionRewardIds.add(event.id)) {
         continue;
       }
-      unawaited(
-        widget.petController
-            .rewardForCountdownCompletion(event.id)
-            .then<void>(
-              (_) => _queuedCompletionRewardIds.remove(event.id),
-              onError: (Object _) {
-                _queuedCompletionRewardIds.remove(event.id);
-              },
-            ),
-      );
+      batchIds.add(event.id);
+      titlesById[event.id] = event.title;
     }
+    if (batchIds.isEmpty) {
+      return;
+    }
+    unawaited(_commitCompletionRewardBatch(batchIds, titlesById));
+  }
+
+  Future<void> _commitCompletionRewardBatch(
+    List<String> eventIds,
+    Map<String, String> titlesById,
+  ) async {
+    try {
+      final result = await widget.petController.rewardForCountdownCompletions(
+        eventIds,
+      );
+      _queuedCompletionRewardIds.removeAll(eventIds);
+      if (!mounted) {
+        return;
+      }
+      _showCompletionRewardSummary(result, titlesById);
+    } on Object {
+      // No pet state or ledger entry was committed. Releasing the IDs lets the
+      // next scheduled refresh retry the same batch without partial rewards.
+      _queuedCompletionRewardIds.removeAll(eventIds);
+    }
+  }
+
+  void _showCompletionRewardSummary(
+    PetCompletionRewardResult result,
+    Map<String, String> titlesById,
+  ) {
+    if (!mounted || !result.awardedAny) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) {
+      return;
+    }
+    final String message;
+    if (result.awardedEventIds.length == 1) {
+      final eventId = result.awardedEventIds.single;
+      final title = titlesById[eventId]?.trim() ?? '';
+      message = title.isEmpty
+          ? '完成奖励已发放，获得 ${result.coinsAwarded} 积分。'
+          : '「$title」完成奖励已发放，获得 ${result.coinsAwarded} 积分。';
+    } else {
+      message =
+          '已发放 ${result.awardedEventIds.length} 条倒数日完成奖励，'
+          '共获得 ${result.coinsAwarded} 积分。';
+    }
+    // One merged, best-effort notification after persistence; reward success
+    // never depends on whether this UI message can be displayed.
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _copySummary(CountdownEvent event) async {

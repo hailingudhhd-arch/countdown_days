@@ -45,7 +45,7 @@ void main() {
         home: MusicWaveform(seed: 7, color: Colors.blue, isPlaying: true),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump(const Duration(milliseconds: 32));
 
     await tester.pumpWidget(
       const MaterialApp(
@@ -85,43 +85,44 @@ void main() {
     expect(tester.binding.transientCallbackCount, 0);
   });
 
-  testWidgets('repeated home enter and exit releases timers and listeners', (
-    tester,
-  ) async {
-    final events = List<CountdownEvent>.generate(
-      40,
-      (index) => CountdownEvent(
-        id: 'runtime-$index',
-        title: '反复进入退出 $index',
-        targetAt: DateTime(2027, 1, 1 + (index % 20)),
-        createdAt: DateTime(2026, 1, 1),
-        allDay: index.isEven,
-      ),
-      growable: false,
-    );
-
-    for (var cycle = 0; cycle < 5; cycle += 1) {
-      await tester.pumpWidget(
-        App(
-          now: DateTime(2026, 12, 28, 10),
-          repository: MemoryCountdownRepository(initialEvents: events),
-          launchAtStartupService: MemoryLaunchAtStartupService(
-            isSupported: false,
-          ),
-          audioPlayerFactory: _SilentAudioPlayer.new,
+  testWidgets(
+    '50 repeated home enters and exits release timers and listeners',
+    (tester) async {
+      final events = List<CountdownEvent>.generate(
+        12,
+        (index) => CountdownEvent(
+          id: 'runtime-$index',
+          title: '反复进入退出 $index',
+          targetAt: DateTime(2027, 1, 1 + (index % 20)),
+          createdAt: DateTime(2026, 1, 1),
+          allDay: index.isEven,
         ),
+        growable: false,
       );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 120));
-      expect(find.text('倒数日'), findsOneWidget);
 
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump();
+      for (var cycle = 0; cycle < 50; cycle += 1) {
+        await tester.pumpWidget(
+          App(
+            now: DateTime(2026, 12, 28, 10),
+            repository: MemoryCountdownRepository(initialEvents: events),
+            launchAtStartupService: MemoryLaunchAtStartupService(
+              isSupported: false,
+            ),
+            audioPlayerFactory: _SilentAudioPlayer.new,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 32));
+        expect(find.text('倒数日'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
+
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.binding.transientCallbackCount, 0);
       expect(tester.takeException(), isNull);
-    }
-
-    await tester.pump(const Duration(seconds: 2));
-    expect(tester.binding.transientCallbackCount, 0);
-    expect(tester.takeException(), isNull);
-  });
+    },
+  );
 }

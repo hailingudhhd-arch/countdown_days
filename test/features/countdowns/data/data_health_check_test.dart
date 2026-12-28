@@ -381,6 +381,79 @@ void main() {
     );
   });
 
+  test(
+    'reports preserved corrupt archives as warnings without hiding valid data',
+    () async {
+      final events = <CountdownEvent>[_event(id: 'live', title: '当前有效数据')];
+      await repository.save(events);
+      await repository.save(events);
+      final primary = _primaryFile(temporaryRoot);
+      await File('${primary.path}.corrupt').writeAsString('{old damage');
+      await File('${primary.path}.corrupt.1').writeAsString('{second damage');
+      await File('${primary.path}.bak.corrupt')
+          .writeAsString('{old bak damage');
+
+      final report = await service.check(events: events);
+
+      expect(report.status, DataHealthStatus.warning);
+      expect(report.errorCount, 0);
+      expect(report.preservedArchiveCount, 3);
+      final archiveIssue = report.issues.singleWhere(
+        (issue) => issue.code == 'preserved_corrupt_archives',
+      );
+      expect(archiveIssue.severity, DataHealthSeverity.warning);
+      expect(archiveIssue.fileState, contains('3'));
+      expect(archiveIssue.hasUsableBackup, isTrue);
+      expect(archiveIssue.impact, contains('不影响正常使用'));
+      expect(
+        report.issues.map((issue) => issue.code),
+        isNot(contains('primary_corrupt')),
+      );
+      expect(
+        report.issues.map((issue) => issue.code),
+        isNot(contains('backup_corrupt')),
+      );
+      expect((await repository.load())!.single.id, 'live');
+    },
+  );
+
+  test(
+    'diagnostic export omits private event content and media names',
+    () async {
+      final events = <CountdownEvent>[
+        CountdownEvent(
+          id: 'private-1',
+          title: '绝密标题内容',
+          targetAt: DateTime(2027, 1, 1),
+          createdAt: DateTime(2026, 1, 1),
+          note: '私密个人备注',
+          coverImagePath: '/tmp/private-secret-cover-name.png',
+        ),
+      ];
+      await repository.save(events);
+
+      final report = await service.check(events: events);
+      final jsonText = jsonEncode(report.toDiagnosticJson());
+      final plainText = report.toDiagnosticText();
+
+      expect(report.missingResourceCount, 1);
+      for (final exported in <String>[jsonText, plainText]) {
+        expect(exported, contains(countdownAppVersion));
+        expect(exported, contains('2'));
+        expect(exported, isNot(contains('绝密标题内容')));
+        expect(exported, isNot(contains('私密个人备注')));
+        expect(exported, isNot(contains('private-secret-cover-name')));
+        expect(exported, isNot(contains('private-1')));
+      }
+      final decoded = jsonDecode(
+        jsonEncode(report.toDiagnosticJson()),
+      ) as Map<String, dynamic>;
+      expect(decoded['appVersion'], countdownAppVersion);
+      expect(decoded['dataSchemaVersion'], 2);
+      expect(decoded['issues'], isA<List<dynamic>>());
+    },
+  );
+
   test('reports unavailable directory provider without throwing', () async {
     final failing = DataHealthCheckService(
       directoryProvider: () async => throw StateError('no storage'),

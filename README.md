@@ -132,6 +132,7 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | 2026-12-28 | 本轮底层稳定性维护提交 | 335（334 通过 + 1 跳过） | 新增 12 项：临时写失败清理 3、背景旧备份清理 1、宠物未初始化写入保护 1、精确到期排序缓存 1、音频会话销毁竞态 1、首页/编辑页/设置/背景 UI 稳定性 6 | 数据安全、核心逻辑、资源释放与 UI 竞态修复；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 `flutter test --coverage` 334 通过 + 1 跳过；覆盖率门槛全部通过（核心 92.10%、存储 84.95%、导入导出 85.00%、整体 85.87%）；2000/5000/10000 条事件主机侧基准已复跑；Windows/Android 原生构建与真机验收未验证 |
 | 2026-12-28 | 本轮异常注入与异步生命周期提交 | 362（361 通过 + 1 跳过） | 新增 27 项：原子清理 3、仓库/受管存储/背景备份恢复 6、宠物控制器并发 3、音频生命周期 6、事件排序边界 3、UI 并发与背景失败恢复 6（表内按测试文件归类，少数为替换旧失败注入用例） | 临时路径不跟随符号链接、清理/恢复失败保留原始异常、背景替换保留旧备份、背景失败不改界面、音频最新曲目待播、慢保存不阻塞下一次编辑；`dart format` 0 改动、`flutter analyze --fatal-infos --fatal-warnings` 无问题、全量测试 361 通过 + 1 跳过；覆盖率门槛通过（核心 92.10%、存储 84.95%、导入导出 85.02%、整体 85.97%）；Windows/Android 原生构建与真机验收未验证 |
 | 2026-12-28 | 本轮深层稳定性与规模基准提交 | 375（374 通过 + 1 跳过） | 新增 13 项：事件仓库损坏归档/恢复 4、宠物仓库损坏归档与临时提升 1、健康检查状态与符号链接诊断 2、音频工厂失败恢复/暂停切换/销毁 3、控制器销毁在途保存 1、长期资源 Widget 3 | 损坏主文件/备份归档为 `.corrupt`/`.bak.corrupt`，复制恢复后摘要重验以文件签名缓存保持保存性能，音频工厂失败不再卡死会话；健康检查新增正常/警告/错误状态与临时路径非普通文件诊断；新增 100/1000/2000/5000/10000 条主机数据层与 Widget 基准（不代表真机帧率/流畅度）；`dart format` 0 改动、`flutter analyze --fatal-infos --fatal-warnings` 无问题、全量测试 374 通过 + 1 跳过；覆盖率门槛通过（核心 92.10%、存储 84.69%、导入导出 84.80%、整体 85.88%）；Windows/Android 真机验收与 iOS/macOS 安装未验证 |
+| 2026-12-28 | 本轮批量业务、恢复边界与长期稳定性提交 | 397（396 通过 + 1 跳过） | 新增 22 项：宠物控制器批量奖励事务 6、首页批量奖励 Widget 2、原子清理编号归档 3、事件仓库恢复与同大小篡改 7、健康检查归档/诊断 2、音频 50 次切换与失败恢复 2；长期首页进入退出测试扩为 50 次 | 宠物完成奖励改为单次批量保存与合并提示，移除 500 条完成记录截断并保证失败不部分提交、可重试；损坏归档使用 `.corrupt.N` 不覆盖旧证据，仓库缓存增加当前字节 SHA-256 复核以识别恢复 mtime 的同大小篡改；隔离进程基准拆冷/热并补交互指标，新增 20000/50000 压力档；健康检查识别 `.corrupt` 归档并提供脱敏诊断复制；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 `flutter test` 396 通过 + 1 跳过；覆盖率门槛通过（核心 92.41%、存储 85.57%、导入导出 85.37%、整体 86.03%）；Windows/Android/Linux 真机与 iOS/macOS 签名安装未验证 |
 
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
 
@@ -203,19 +204,19 @@ macOS/Linux：
 
 `check` 会依次校验工具链版本、检查格式（含 `tool/`）、运行静态分析、带覆盖率测试并检查覆盖率门槛。提交前应全部通过。
 
-数据规模基准（100 / 1000 / 2000 / 5000 / 10000 条事件，不随常规全量测试运行）：
+数据规模基准（常规 100 / 1000 / 2000 / 5000 / 10000 条事件；设置 `COUNTDOWN_INCLUDE_STRESS=1` 追加 20000 / 50000 压力档；不随常规全量测试运行）：
 
 ```powershell
-.\work\toolchains\flutter\bin\flutter.bat test --no-pub tool/benchmarks/event_scale_benchmark_test.dart
-.\work\toolchains\flutter\bin\flutter.bat test --no-pub tool/benchmarks/widget_scale_benchmark_test.dart
+.\work\toolchains\flutter\bin\dart.bat tool/benchmarks/run_isolated_benchmarks.dart
+$env:COUNTDOWN_INCLUDE_STRESS = "1"; .\work\toolchains\flutter\bin\dart.bat tool/benchmarks/run_isolated_benchmarks.dart
 ```
 
 ```bash
-flutter test --no-pub tool/benchmarks/event_scale_benchmark_test.dart
-flutter test --no-pub tool/benchmarks/widget_scale_benchmark_test.dart
+dart tool/benchmarks/run_isolated_benchmarks.dart
+COUNTDOWN_INCLUDE_STRESS=1 dart tool/benchmarks/run_isolated_benchmarks.dart
 ```
 
-基准产物写入 `build/benchmarks/event_scale_benchmark.md/.json` 与 `build/benchmarks/widget_scale_benchmark.md/.json`。数据层基准仅代表当前主机侧数据耗时；Widget 基准为无 GPU 的 WidgetTester 软件渲染器墙钟耗时，不代表真机 GPU 帧时间、滚动流畅度或移动端内存；Widget 基准使用未来事件以隔离宠物完成奖励积压。五平台逐项验收步骤与证据要求见 [五平台验收表](docs/PLATFORM_ACCEPTANCE.md)。
+隔离运行器按档位分别启动独立 `flutter test` 进程：数据层每档单独进程；Widget 每档的冷启动与热态也各自使用独立进程，避免冷启动与 RSS 跨档累积混表。产物写入 `build/benchmarks/event_scale_benchmark.md/.json`、`widget_scale_benchmark.md/.json`，压力档写入 `event_stress_benchmark.md/.json`、`widget_stress_benchmark.md/.json`，每进程原始结果位于 `build/benchmarks/isolated/`。数据层基准仅代表当前主机侧数据耗时；Widget 基准为无 GPU 的 WidgetTester 软件渲染器墙钟耗时（含手势与帧等待），不代表真机 GPU 帧时间、滚动流畅度或移动端内存；Widget 基准使用未来事件以隔离宠物完成奖励积压。五平台逐项验收步骤与证据要求见 [五平台验收表](docs/PLATFORM_ACCEPTANCE.md)。
 
 ## Windows 安装包
 
@@ -294,6 +295,7 @@ work/           本地 SDK 与临时文件，不提交
 - [2026-12-28 稳定维护报告（第二轮：底层稳定性修复与回归测试）](docs/MAINTENANCE_REPORT_2026-12-28_ROUND2.md)
 - [2026-12-28 稳定维护报告（第三轮：异常注入与异步生命周期）](docs/MAINTENANCE_REPORT_2026-12-28_ROUND3.md)
 - [2026-12-28 稳定维护报告（第四轮：深层稳定性、并发与规模基准）](docs/MAINTENANCE_REPORT_2026-12-28_ROUND4.md)
+- [2026-12-28 稳定维护报告（第五轮：批量业务处理、恢复边界与长期稳定性）](docs/MAINTENANCE_REPORT_2026-12-28_ROUND5.md)
 - [隐私政策](docs/PRIVACY.md)
 - [发布检查清单](docs/RELEASE_CHECKLIST.md)
 - [项目视觉与功能说明书（PDF）](docs/COUNTDOWN_DAYS_SHOWCASE.pdf)

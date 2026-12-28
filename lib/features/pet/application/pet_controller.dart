@@ -132,22 +132,58 @@ class PetController extends ChangeNotifier {
   }
 
   Future<bool> rewardForCountdownCompletion(String eventId) async {
-    if (_companion.completedCountdownIds.contains(eventId)) {
-      return false;
+    final result = await rewardForCountdownCompletions(<String>[eventId]);
+    return result.awardedEventIds.isNotEmpty;
+  }
+
+  /// Awards all not-yet-rewarded completion IDs in one persisted transaction.
+  ///
+  /// Ordering follows the first appearance in [eventIds], duplicates within
+  /// the batch are ignored, and the entire ledger + coin update is written by
+  /// a single repository save. If the save fails, no ID or coin is committed
+  /// in memory or on disk, so retrying the same batch is safe.
+  Future<PetCompletionRewardResult> rewardForCountdownCompletions(
+    Iterable<String> eventIds,
+  ) async {
+    final orderedIds = <String>[];
+    final seenInBatch = <String>{};
+    for (final eventId in eventIds) {
+      if (eventId.isNotEmpty && seenInBatch.add(eventId)) {
+        orderedIds.add(eventId);
+      }
     }
-    var awarded = false;
+    if (orderedIds.isEmpty) {
+      return PetCompletionRewardResult.empty;
+    }
+
+    var result = PetCompletionRewardResult.empty;
     await _mutate((pet) {
-      if (pet.completedCountdownIds.contains(eventId)) {
+      final completed = pet.completedCountdownIds.toSet();
+      final newlyAwarded = <String>[];
+      for (final eventId in orderedIds) {
+        if (completed.add(eventId)) {
+          newlyAwarded.add(eventId);
+        }
+      }
+      if (newlyAwarded.isEmpty) {
         return pet;
       }
-      awarded = true;
-      final ids = <String>[...pet.completedCountdownIds, eventId];
-      if (ids.length > 500) {
-        ids.removeRange(0, ids.length - 500);
-      }
-      return pet.copyWith(coins: pet.coins + 50, completedCountdownIds: ids);
+      final nextCoins = (pet.coins + newlyAwarded.length * 50)
+          .clamp(0, 999999)
+          .toInt();
+      result = PetCompletionRewardResult(
+        awardedEventIds: List<String>.unmodifiable(newlyAwarded),
+        coinsAwarded: nextCoins - pet.coins,
+      );
+      return pet.copyWith(
+        coins: nextCoins,
+        completedCountdownIds: <String>[
+          ...pet.completedCountdownIds,
+          ...newlyAwarded,
+        ],
+      );
     });
-    return awarded;
+    return result;
   }
 
   Future<void> rename(String name) {
@@ -206,6 +242,23 @@ class PetController extends ChangeNotifier {
     _isDisposed = true;
     super.dispose();
   }
+}
+
+class PetCompletionRewardResult {
+  const PetCompletionRewardResult({
+    required this.awardedEventIds,
+    required this.coinsAwarded,
+  });
+
+  static const empty = PetCompletionRewardResult(
+    awardedEventIds: <String>[],
+    coinsAwarded: 0,
+  );
+
+  final List<String> awardedEventIds;
+  final int coinsAwarded;
+
+  bool get awardedAny => awardedEventIds.isNotEmpty;
 }
 
 class PetInsufficientCoinsException implements Exception {

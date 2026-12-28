@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:countdown_days/features/pet/application/pet_controller.dart';
@@ -303,6 +304,170 @@ void main() {
       expect(stored.coins, 37);
     },
   );
+
+  for (final eventCount in const <int>[100, 1000, 10000]) {
+    test('settles $eventCount completion rewards in one idempotent write', () async {
+      final now = DateTime(2026, 8, 21, 9);
+      final repository = _BatchPetRepository();
+      final controller = PetController(
+        repository: repository,
+        clock: () => now,
+      );
+      await controller.initialize();
+
+      final ids = <String>[
+        for (var index = 0; index < eventCount; index++) 'done-$index',
+      ];
+      final result = await controller.rewardForCountdownCompletions(ids);
+
+      expect(result.awardedEventIds, ids);
+      expect(result.coinsAwarded, eventCount * 50);
+      expect(controller.companion.coins, 40 + eventCount * 50);
+      expect(controller.companion.completedCountdownIds, ids);
+      expect(repository.attemptedSaves, 1);
+      expect(repository.successfulSaves, 1);
+
+      // Replaying the same batch (same process) must not write or award twice.
+      final replay = await controller.rewardForCountdownCompletions(ids);
+      expect(replay.awardedAny, isFalse);
+      expect(repository.attemptedSaves, 1);
+
+      // A restart loads the same ledger from JSON and still skips the batch.
+      final decoded = PetCompanion.fromJson(
+        jsonDecode(jsonEncode(controller.companion.toJson()))
+            as Map<String, dynamic>,
+      );
+      expect(decoded.completedCountdownIds, ids);
+      final restarted = PetController(repository: repository, clock: () => now);
+      await restarted.initialize();
+      expect(restarted.companion.completedCountdownIds, ids);
+      final afterRestart = await restarted.rewardForCountdownCompletions(ids);
+      expect(afterRestart.awardedAny, isFalse);
+      expect(repository.attemptedSaves, 1);
+      expect(repository.successfulSaves, 1);
+    });
+  }
+
+  test(
+    'partial ledger and duplicate IDs award only missing events in order',
+    () async {
+      final now = DateTime(2026, 8, 21, 9);
+      final repository = _BatchPetRepository(
+        initialCompanion: PetCompanion.starter(now).copyWith(
+          coins: 80,
+          completedCountdownIds: const <String>['already-done'],
+        ),
+      );
+      final controller = PetController(
+        repository: repository,
+        clock: () => now,
+      );
+      await controller.initialize();
+
+      final result = await controller.rewardForCountdownCompletions(
+        const <String>[
+          'already-done',
+          'new-1',
+          'new-1',
+          '',
+          'new-2',
+          'already-done',
+        ],
+      );
+
+      expect(result.awardedEventIds, const <String>['new-1', 'new-2']);
+      expect(result.coinsAwarded, 100);
+      expect(controller.companion.coins, 180);
+      expect(controller.companion.completedCountdownIds, const <String>[
+        'already-done',
+        'new-1',
+        'new-2',
+      ]);
+      expect(repository.attemptedSaves, 1);
+      expect(repository.successfulSaves, 1);
+      expect(repository.lastCommitted!.coins, 180);
+      expect(repository.lastCommitted!.completedCountdownIds, hasLength(3));
+    },
+  );
+
+  test(
+    'failed batch save commits no partial reward and retries cleanly',
+    () async {
+      final now = DateTime(2026, 8, 21, 9);
+      final repository = _BatchPetRepository(
+        initialCompanion: PetCompanion.starter(now).copyWith(
+          coins: 40,
+          completedCountdownIds: const <String>['old-done'],
+        ),
+        failNextSaves: 1,
+      );
+      final controller = PetController(
+        repository: repository,
+        clock: () => now,
+      );
+      await controller.initialize();
+      final before = controller.companion;
+      final ids = <String>[
+        for (var index = 0; index < 100; index++) 'batch-$index',
+      ];
+
+      await expectLater(
+        controller.rewardForCountdownCompletions(ids),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(controller.companion.coins, before.coins);
+      expect(
+        controller.companion.completedCountdownIds,
+        before.completedCountdownIds,
+      );
+      expect(repository.attemptedSaves, 1);
+      expect(repository.successfulSaves, 0);
+      expect(repository.lastCommitted, isNull);
+
+      final retry = await controller.rewardForCountdownCompletions(ids);
+      expect(retry.awardedEventIds, ids);
+      expect(retry.coinsAwarded, 5000);
+      expect(controller.companion.coins, 5040);
+      expect(controller.companion.completedCountdownIds, hasLength(101));
+      expect(repository.attemptedSaves, 2);
+      expect(repository.successfulSaves, 1);
+      expect(repository.lastCommitted!.completedCountdownIds, hasLength(101));
+    },
+  );
+
+  test(
+    'repeated startup trigger while a batch save is in flight awards only once',
+    () async {
+      final now = DateTime(2026, 8, 21, 9);
+      final repository = _BatchPetRepository(gateNextSave: true);
+      final controller = PetController(
+        repository: repository,
+        clock: () => now,
+      );
+      await controller.initialize();
+      final ids = <String>[
+        for (var index = 0; index < 600; index++) 'event-$index',
+      ];
+
+      final first = controller.rewardForCountdownCompletions(ids);
+      await repository.saveStarted.future;
+      final second = controller.rewardForCountdownCompletions(ids);
+      final reinitialize = controller.initialize();
+      repository.saveGate.complete();
+      final results = await Future.wait<PetCompletionRewardResult>([
+        first,
+        second,
+      ]);
+      await reinitialize;
+
+      expect(results.where((result) => result.awardedAny), hasLength(1));
+      expect(controller.companion.coins, 40 + 600 * 50);
+      expect(controller.companion.completedCountdownIds, ids);
+      expect(repository.successfulSaves, 1);
+      expect(repository.attemptedSaves, 1);
+    },
+  );
 }
 
 class _CountingPetRepository implements PetRepository {
@@ -431,5 +596,44 @@ class _GatedSavePetRepository implements PetRepository {
       await firstSaveGate.future;
     }
     _stored = companion;
+  }
+}
+
+class _BatchPetRepository implements PetRepository {
+  _BatchPetRepository({
+    PetCompanion? initialCompanion,
+    this.failNextSaves = 0,
+    this.gateNextSave = false,
+  }) : _committed = initialCompanion;
+
+  PetCompanion? _committed;
+  PetCompanion? lastCommitted;
+  int failNextSaves;
+  bool gateNextSave;
+  int attemptedSaves = 0;
+  int successfulSaves = 0;
+  final Completer<void> saveStarted = Completer<void>();
+  final Completer<void> saveGate = Completer<void>();
+
+  @override
+  Future<PetCompanion?> load() async => _committed;
+
+  @override
+  Future<void> save(PetCompanion companion) async {
+    attemptedSaves++;
+    if (gateNextSave) {
+      gateNextSave = false;
+      if (!saveStarted.isCompleted) {
+        saveStarted.complete();
+      }
+      await saveGate.future;
+    }
+    if (failNextSaves > 0) {
+      failNextSaves--;
+      throw const FileSystemException('simulated batch save failure');
+    }
+    _committed = companion;
+    lastCommitted = companion;
+    successfulSaves++;
   }
 }

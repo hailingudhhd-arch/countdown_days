@@ -552,4 +552,60 @@ void main() {
     expect(session.currentPath, isNull);
     expect(session.progress, 0);
   });
+  test('50 rapid track switches always settle on the final request', () async {
+    final player = _StreamingFakePlayer();
+    final gateFirst = Completer<void>();
+    player.playGates['/track-0.ogg'] = gateFirst;
+    final session = GlobalCountdownAudioSession(playerFactory: () => player);
+
+    final futures = <Future<void>>[
+      session.play(sourceId: 'track-0', path: '/track-0.ogg'),
+    ];
+    await Future<void>.delayed(Duration.zero);
+    for (var index = 1; index < 50; index += 1) {
+      futures.add(
+        session.play(sourceId: 'track-$index', path: '/track-$index.ogg'),
+      );
+    }
+    await Future<void>.delayed(Duration.zero);
+    gateFirst.complete();
+    await Future.wait<void>(futures);
+
+    expect(session.isPlaying, isTrue);
+    expect(session.isPlayingFor('track-49'), isTrue);
+    expect(session.currentPath, '/track-49.ogg');
+    expect(player.playedPaths, contains('/track-49.ogg'));
+    expect(player.playedPaths, isNot(contains('/track-48.ogg')));
+    session.dispose();
+  });
+
+  test(
+    'rapid switches survive a slow first load and a failed old load',
+    () async {
+      final player = _StreamingFakePlayer();
+      final gateOld = Completer<void>();
+      player.playGates['/old.ogg'] = gateOld;
+      player.playFailures['/old.ogg'] = const AudioPlaybackException(
+        'old file corrupt',
+        kind: AudioPlaybackFailureKind.unsupportedFormat,
+      );
+      final session = GlobalCountdownAudioSession(playerFactory: () => player);
+
+      final oldPlay = session.play(sourceId: 'old', path: '/old.ogg');
+      for (var index = 0; index < 10; index += 1) {
+        unawaited(
+          session.play(sourceId: 'new-$index', path: '/new-$index.ogg'),
+        );
+      }
+      await Future<void>.delayed(Duration.zero);
+      gateOld.complete();
+      await expectLater(oldPlay, throwsA(isA<AudioPlaybackException>()));
+      await Future<void>.delayed(Duration.zero);
+
+      expect(session.isPlayingFor('new-9'), isTrue);
+      expect(session.currentPath, '/new-9.ogg');
+      expect(player.playedPaths, isNot(contains('/new-8.ogg')));
+      session.dispose();
+    },
+  );
 }

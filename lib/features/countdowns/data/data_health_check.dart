@@ -9,6 +9,7 @@ import 'package:countdown_days/platform/platform_io.dart';
 /// Larger snapshots are reported as unchecked instead of being loaded into
 /// memory on startup.
 const int maximumHealthCheckBackupBytes = 20 * 1024 * 1024;
+const String countdownAppVersion = '0.1.2+3';
 
 enum DataHealthSeverity { warning, error }
 
@@ -21,6 +22,12 @@ class DataHealthIssue {
     required this.title,
     required this.detail,
     required this.recommendation,
+    this.filePath,
+    this.fileState,
+    this.hasUsableBackup,
+    this.hasValidTemporary,
+    this.impact,
+    this.recoveryPath,
   });
 
   final String code;
@@ -28,6 +35,15 @@ class DataHealthIssue {
   final String title;
   final String detail;
   final String recommendation;
+
+  /// Optional structured diagnostic location/effect fields. When omitted the
+  /// human-readable [detail] and [recommendation] still carry the guidance.
+  final String? filePath;
+  final String? fileState;
+  final bool? hasUsableBackup;
+  final bool? hasValidTemporary;
+  final String? impact;
+  final String? recoveryPath;
 }
 
 class DataHealthReport {
@@ -43,6 +59,7 @@ class DataHealthReport {
     required this.temporaryFileCount,
     required this.stagingDirectoryCount,
     required this.issues,
+    this.preservedArchiveCount = 0,
   });
 
   final DateTime checkedAt;
@@ -56,6 +73,84 @@ class DataHealthReport {
   final int temporaryFileCount;
   final int stagingDirectoryCount;
   final List<DataHealthIssue> issues;
+  final int preservedArchiveCount;
+
+  /// Exportable diagnostic report safe to share for support: it deliberately
+  /// omits event titles, notes, media filenames and other user content.
+  Map<String, Object> toDiagnosticJson({
+    String appVersion = countdownAppVersion,
+  }) {
+    return <String, Object>{
+      'app': 'Countdown Days',
+      'appVersion': appVersion,
+      'dataSchemaVersion': CountdownStoreCodec.currentSchemaVersion,
+      'generatedAt': checkedAt.toUtc().toIso8601String(),
+      'status': status.name,
+      'summary': <String, Object>{
+        'eventCount': eventCount,
+        'backupFileCount': backupFileCount,
+        'checkedBackupFileCount': checkedBackupFileCount,
+        'managedResourceCount': managedResourceCount,
+        'referencedResourceCount': referencedResourceCount,
+        'orphanResourceCount': orphanResourceCount,
+        'missingResourceCount': missingResourceCount,
+        'temporaryFileCount': temporaryFileCount,
+        'stagingDirectoryCount': stagingDirectoryCount,
+        'preservedArchiveCount': preservedArchiveCount,
+        'warningCount': warningCount,
+        'errorCount': errorCount,
+      },
+      'issues': <Map<String, Object>>[
+        for (final issue in issues)
+          <String, Object>{
+            'code': issue.code,
+            'severity': issue.severity.name,
+            'title': issue.title,
+            'location': issue.filePath ?? 'managed storage',
+            'state': issue.fileState ?? 'inspected',
+            if (issue.hasUsableBackup != null)
+              'hasUsableBackup': issue.hasUsableBackup!,
+            if (issue.hasValidTemporary != null)
+              'hasValidTemporary': issue.hasValidTemporary!,
+            'impact': issue.impact ?? 'see in-app health check details',
+            'recoveryPath': issue.recoveryPath ?? issue.recommendation,
+            'recommendation': issue.recommendation,
+          },
+      ],
+    };
+  }
+
+  String toDiagnosticText({String appVersion = countdownAppVersion}) {
+    final lines = <String>[
+      'Countdown Days 诊断报告',
+      '应用版本：$appVersion',
+      '数据格式版本：${CountdownStoreCodec.currentSchemaVersion}',
+      '检查时间：${checkedAt.toUtc().toIso8601String()}',
+      '状态：${status.name}（警告 $warningCount，错误 $errorCount）',
+      '事件数量：$eventCount',
+      '备份文件：$backupFileCount（已校验 $checkedBackupFileCount）',
+      '资源：受管 $managedResourceCount，引用 $referencedResourceCount，'
+          '缺失 $missingResourceCount，无引用 $orphanResourceCount',
+      '临时文件：$temporaryFileCount，暂存目录：$stagingDirectoryCount，'
+          '损坏归档：$preservedArchiveCount',
+    ];
+    if (issues.isEmpty) {
+      lines.add('异常列表：无');
+    } else {
+      lines.add('异常列表：');
+      for (final issue in issues) {
+        lines.add(
+          '- [${issue.severity.name}] ${issue.code} · ${issue.title}'
+          ' | 位置：${issue.filePath ?? '受管存储'}'
+          ' | 状态：${issue.fileState ?? '已检查'}'
+          ' | 影响：${issue.impact ?? '详见应用内健康检查说明'}'
+          ' | 建议：${issue.recommendation}',
+        );
+      }
+    }
+    lines.add('说明：本报告不包含事件标题、备注或媒体文件名。');
+    return lines.join('\n');
+  }
 
   DataHealthStatus get status {
     if (issues.any((issue) => issue.severity == DataHealthSeverity.error)) {
@@ -296,6 +391,63 @@ class DataHealthCheckService implements DataHealthChecker {
           ),
         );
       }
+    }
+
+    var preservedArchiveCount = 0;
+    final preservedArchiveNames = <String>[];
+    try {
+      await for (final entity in workspace.list(followLinks: false)) {
+        if (entity is! File) {
+          continue;
+        }
+        final name = _baseName(entity.path);
+        final isPrimaryArchive =
+            name == '$_storeFileName.corrupt' ||
+            name.startsWith('$_storeFileName.corrupt.');
+        final isBackupArchive =
+            name == '$_storeFileName.bak.corrupt' ||
+            name.startsWith('$_storeFileName.bak.corrupt.');
+        if (isPrimaryArchive || isBackupArchive) {
+          preservedArchiveCount += 1;
+          preservedArchiveNames.add(name);
+        }
+      }
+    } on FileSystemException catch (error) {
+      issues.add(
+        DataHealthIssue(
+          code: 'corrupt_archive_scan_failed',
+          severity: DataHealthSeverity.warning,
+          title: '损坏归档文件扫描失败',
+          detail: '无法列出数据目录中的 .corrupt 归档：${_brief(error.message)}',
+          recommendation: '检查数据目录权限；该情况不影响当前主文件与备份的独立校验。',
+        ),
+      );
+    }
+    if (preservedArchiveCount > 0) {
+      // Preserved corrupt archives are forensic evidence only; their presence
+      // does not downgrade a valid primary/backup pair to unusable.
+      issues.add(
+        DataHealthIssue(
+          code: 'preserved_corrupt_archives',
+          severity: DataHealthSeverity.warning,
+          title: '存在已保留的损坏文件归档',
+          detail:
+              '检测到 $preservedArchiveCount 个历史损坏归档'
+              '（${_samples(preservedArchiveNames)}）。'
+              '当前主文件和备份的有效性仍按各自校验结果独立判断。',
+          recommendation: '保留归档供排查；确认当前数据正常后可手动备份归档，检查器不会自动删除。',
+          filePath: workspace.path,
+          fileState: '已归档 $preservedArchiveCount 个 .corrupt 文件',
+          hasUsableBackup: backupState.state == _StoreFileState.valid,
+          hasValidTemporary:
+              temporaryType == FileSystemEntityType.file &&
+              temporaryFileCount > 0,
+          impact: primaryState.state == _StoreFileState.valid
+              ? '当前主文件校验有效，不影响正常使用'
+              : '需结合主文件与备份校验状态处理',
+          recoveryPath: '当前有效主文件与 .bak 优先；归档仅用于人工排查，不会自动修改或删除',
+        ),
+      );
     }
 
     var backupFileCount = 0;
@@ -539,6 +691,7 @@ class DataHealthCheckService implements DataHealthChecker {
       temporaryFileCount: temporaryFileCount,
       stagingDirectoryCount: stagingDirectoryCount,
       issues: List<DataHealthIssue>.unmodifiable(issues),
+      preservedArchiveCount: preservedArchiveCount,
     );
   }
 

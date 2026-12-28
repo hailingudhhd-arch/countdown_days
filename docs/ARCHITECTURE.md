@@ -96,7 +96,7 @@ shaders/liquid_glass.frag           自定义液态玻璃片元着色器
 assets/                             壁纸、封面素材、内置音频目录与许可证
 test/                               镜像 lib 的单元与组件测试
 tool/                               工具链校验、覆盖率报告、发布校验
-tool/benchmarks/                    数据规模基准（2000/5000/10000 条事件，非全量测试）
+tool/benchmarks/                    隔离进程数据规模基准（100–10000 常规范，可加 20000/50000 压力档，非全量测试）
 scripts/                            本地引导、诊断、检查与 Windows 打包脚本
 ```
 
@@ -159,6 +159,7 @@ countdown_days/
   countdowns.v1.json             主事件文件（schemaVersion 2）
   countdowns.v1.json.bak         上一次有效主文件
   countdowns.v1.json.tmp         写入中的临时文件（仅写入/崩溃恢复期间存在）
+  countdowns.v1.json.corrupt    损坏主文件归档（重复时 .corrupt.1/.2…；备份为 .bak.corrupt*）
   glass-settings.v1.json         玻璃、主题、背景选择与交互设置（原子写入）
   glass-settings.v1.json.bak     上一份有效玻璃设置
   glass-settings.v1.json.corrupt 无法解析且已被替换的损坏设置副本（仅恢复写入时存在）
@@ -181,6 +182,8 @@ countdown_days/
 - `CountdownStoreCodec` 写入 `schemaVersion: 2`、`integrity: {algorithm: "sha256", digest}` 与 `events`。摘要针对 `events` 的规范 JSON（对象键递归排序、无多余空白），因此键顺序或缩进变化不影响校验。
 - 兼容 `schemaVersion: 1`：无 `integrity` 字段可读；携带 `integrity` 的 v1 文件被拒绝，避免通过降级字段绕过校验。下一次成功保存时自动升级为 v2。
 - `JsonFileCountdownRepository` 的 `load()`、`save()` 与 `createBackupSnapshot()` 共用同一条串行队列：先写 `.tmp`，将现有主文件轮转为 `.bak`，再把 `.tmp` 重命名为正式文件；失败时从 `.bak` 恢复主文件并删除残留 `.tmp`。读取会等待此前排队的写入完成，后续写入也会等待当前读取结束，避免启动加载与保存竞争。
+- 损坏文件在替换/删除前先归档：主文件为 `<path>.corrupt`（重复损坏递增 `.corrupt.1`、`.corrupt.2`…），备份为 `.bak.corrupt*`；归档先复制到唯一 `.partial` 临时名再重命名，拒绝符号链接/目录，归档失败时保守停止写入。
+- 校验缓存保存“文件签名（修改时间、变更时间、大小）+ 已验证内容 SHA-256”；仅在签名一致且重读当前字节的 SHA-256 与缓存摘要一致时复用缓存，否则完整解码校验。同大小且恢复 mtime 的外部改写也会被识别并归档。
 - SHA-256 摘要只覆盖 `events` 规范 JSON，用于发现损坏或普通改动，不防有意篡改，也不覆盖封面/音频等其他文件；`schemaVersion` 单独校验。
 - 启动加载：完整且校验证通过的 `.tmp` 会被提升为主文件；否则读取主文件；主文件 `FormatException` 或摘要不匹配时回退 `.bak` 并标记 `_primaryNeedsRecovery`。主文件和备份都不可用时，控制器进入只读保护状态（`hasReadError = true`），拒绝编辑覆盖原文件。
 - `createBackupSnapshot` 用于破坏性导入前备份：写入 `backups/pre-import-*.json.tmp`，回读并再次 decode 校验后重命名为正式快照，再按原因只保留最新 10 份。
@@ -191,10 +194,11 @@ countdown_days/
 
 `lib/features/countdowns/data/data_health_check.dart` 定义 `DataHealthChecker`、`DataHealthReport`、`DataHealthIssue` 与只读实现 `DataHealthCheckService`；`countdown_data_health_dialog.dart` 只负责展示报告。
 
-- 检查范围：主事件文件 `countdowns.v1.json`（解析与 SHA-256 校验）、同目录 `.bak`/`.tmp`、`backups/*.json`（单份不超过 20 MB 时逐份调用 `CountdownStoreCodec.decode`；超限给出“未校验”提示）、`backups/full-import-journal.json`、`staging/` 子目录，以及当前事件引用的封面/音频是否存在且非空和受管 `covers/`、`sounds/` 中无引用的资源。
+- 检查范围：主事件文件 `countdowns.v1.json`（解析与 SHA-256 校验）、同目录 `.bak`/`.tmp`、历史损坏归档 `.corrupt*`/`.bak.corrupt*`、`backups/*.json`（单份不超过 20 MB 时逐份调用 `CountdownStoreCodec.decode`；超限给出“未校验”提示）、`backups/full-import-journal.json`、`staging/` 子目录，以及当前事件引用的封面/音频是否存在且非空和受管 `covers/`、`sounds/` 中无引用的资源。
 - 只报告不修复：不写文件、不恢复 `.tmp`/`.bak`、不修改事务日志、不移动或删除任何资源；修复与清理必须走既有仓库恢复、完整备份恢复或用户确认的孤儿清理路径。
 - 避免误导：目录提供方不可用时返回 `health_check_unavailable` 报告；事件文件读取失败（`hasReadError = true`）时跳过资源引用扫描并给出提示，避免将仍被引用的资源误报为孤儿。
-- 入口：真实模式首页首帧后异步检查一次，存在问题时 SnackBar 提示数量并可打开报告；设置“数据迁移与备份”中的“检查数据健康”按钮可手动重试。报告按错误/提示展示统计、问题详情与处理建议，并声明只读。
+- 报告模型：`DataHealthIssue` 可携带位置、状态、是否有可用备份/临时文件、影响与恢复路径；损坏归档仅作为 warning 并计入 `preservedArchiveCount`，不把有效主文件/备份误判为不可用。
+- 入口：真实模式首页首帧后异步检查一次，存在问题时 SnackBar 提示数量并可打开报告；设置“数据迁移与备份”中的“检查数据健康”按钮可手动重试。报告按错误/提示展示统计、问题详情与处理建议，并声明只读；提供“复制诊断”，文本/JSON 诊断不含事件标题、备注或媒体文件名。
 
 ## 6. JSON 导入导出与事务
 
@@ -302,7 +306,8 @@ sequenceDiagram
 
 ## 8. 电子宠物与音频
 
-- `PetCompanion` 保存名字、等级/成长值、积分、心情、精力、喂食/玩耍/休息/签到统计与时间戳；`PetController` 按真实时间推进状态并通过 `JsonFilePetRepository` 写入 `pet-companion.v1.json`。
+- `PetCompanion` 保存名字、等级/成长值、积分、心情/精力、喂食/玩耍/休息/签到统计、完成事件 ID 记录与时间戳；`completedCountdownIds` 不截断条数（旧文件读取时去空、去重并保序）。`PetController` 按真实时间推进状态并通过 `JsonFilePetRepository` 写入 `pet-companion.v1.json`。
+- 完成奖励由 `PetController.rewardForCountdownCompletions` 批量处理：一次 `_mutate` 与一次 `repository.save`，按首次出现顺序去重，每条新完成事件 50 积分、金币上限 999999，保存失败不部分提交；首页 `CountdownHomeScreen` 每轮刷新只提交一批并只显示一条合并通知，失败由下一轮刷新重试。
 - 宠物面板 `pet_companion_sheet.dart` 提供喂食（8 积分）、玩耍（3 积分）、休息（免费）、每日签到与改名；`pet_desktop_overlay.dart` 提供桌面悬浮层（由首页设置控制）。
 - 内置音乐目录 `bundled_sound_catalog.dart` 仅登记 1 首曲目“暮春”（`assets/audio/library/暮春.ogg`），其余 66 首已移除；仓库 `.gitignore` 排除了 `assets/audio/library/*.ogg`，所以干净克隆后需自行提供有授权的 `暮春.ogg`，否则内置曲目会提示改用本地导入。
 - `GlobalCountdownAudioSession` 统一管理预览播放器生命周期；桌面/iOS 使用 `media_kit`，Android 使用原生 `MediaPlayer` 桥接以避开打包 `libmpv.so`（见 `android/app/build.gradle.kts` 的 packaging 排除项与 `third_party/media_kit_libs_android_audio`）。
@@ -324,7 +329,7 @@ Android 权限仅围绕到期提醒与本地媒体：`POST_NOTIFICATIONS`、`SCH
 ## 10. 测试与交付流水线
 
 - `test/` 按领域、数据、应用、界面拆分，存储与组件测试使用 `Memory*` 实现和临时目录，避免触碰真实用户数据。
-- 数据规模基准位于 `tool/benchmarks/event_scale_benchmark_test.dart`，不放在 `test/` 下，不随常规全量测试执行；运行命令为 `flutter test --no-pub tool/benchmarks/event_scale_benchmark_test.dart`，输出 `build/benchmarks/event_scale_benchmark.md` 与 `.json`。
+- 数据规模基准位于 `tool/benchmarks/`，不放在 `test/` 下，不随常规全量测试执行；推荐运行 `dart tool/benchmarks/run_isolated_benchmarks.dart`（设置 `COUNTDOWN_INCLUDE_STRESS=1` 追加 20000/50000 压力档），按档位分别启动独立进程，Widget 冷/热态也各自独立进程；输出 `build/benchmarks/*.md/.json` 与 `isolated/*.json`。
 - 五平台验收等级、逐项清单与发布门禁见 `docs/PLATFORM_ACCEPTANCE.md`；测试/CI 通过不能替代平台运行验证。
 - 覆盖率由 `tool/coverage_report.dart` 从 `coverage/lcov.info` 统计并强制门槛：核心业务 ≥ 90%、存储 ≥ 83%、导入导出 ≥ 84%、全量 `lib/` ≥ 82%。
 - `.github/workflows/ci.yml` 包含 `quality`、`dependency-audit`、Android/Linux/Windows/macOS/iOS 五个平台构建以及 `summary` 汇总 job；工具链版本固定，外部 action 固定 commit SHA。

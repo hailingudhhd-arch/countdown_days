@@ -76,9 +76,18 @@ class PetCompanion {
         ? DateTime.tryParse(rawCheckIn)
         : null;
     final inviteAt = rawInvite is String ? DateTime.tryParse(rawInvite) : null;
-    final completedIds = rawCompletedIds is List
-        ? rawCompletedIds.whereType<String>().take(500).toList(growable: false)
-        : const <String>[];
+    // Keep the full completion ledger. Truncating it to 500 entries allowed
+    // older completed events to be rewarded again after a restart. Preserve
+    // first-seen order while dropping empty/duplicate IDs from legacy files.
+    final completedIds = <String>[];
+    if (rawCompletedIds is List) {
+      final seen = <String>{};
+      for (final rawId in rawCompletedIds.whereType<String>()) {
+        if (rawId.isNotEmpty && seen.add(rawId)) {
+          completedIds.add(rawId);
+        }
+      }
+    }
     final rawAction = json['lastAction'];
     PetAction? action;
     if (rawAction is String) {

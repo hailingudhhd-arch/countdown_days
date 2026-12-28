@@ -686,6 +686,306 @@ void main() {
         .toList();
     expect(snapshots, hasLength(10));
   });
+
+  test(
+    'repeated corrupt primary saves never overwrite older archives',
+    () async {
+      final backupEvents = <CountdownEvent>[
+        _event(id: 'backup', title: '有效备份', targetAt: DateTime(2027, 1, 1)),
+      ];
+      final second = <CountdownEvent>[
+        _event(id: 'second', title: '第二版', targetAt: DateTime(2027, 2, 1)),
+      ];
+      final third = <CountdownEvent>[
+        _event(id: 'third', title: '第三版', targetAt: DateTime(2027, 3, 1)),
+      ];
+      final fourth = <CountdownEvent>[
+        _event(id: 'fourth', title: '第四版', targetAt: DateTime(2027, 4, 1)),
+      ];
+      await repository.save(backupEvents);
+      await repository.save(second);
+      final primary = _primaryFile(temporaryRoot);
+
+      const firstDamage = '{first corrupt primary';
+      await primary.writeAsString(firstDamage);
+      expect(await repository.load(), backupEvents);
+      await repository.save(third);
+      expect(await File('${primary.path}.corrupt').readAsString(), firstDamage);
+
+      const secondDamage = '{second corrupt primary';
+      await primary.writeAsString(secondDamage);
+      expect(await repository.load(), backupEvents);
+      await repository.save(fourth);
+
+      expect(await File('${primary.path}.corrupt').readAsString(), firstDamage);
+      expect(
+        await File('${primary.path}.corrupt.1').readAsString(),
+        secondDamage,
+      );
+      expect(
+        CountdownStoreCodec.decode(
+          await File('${primary.path}.bak').readAsString(),
+        ).events.map((event) => event.id),
+        <String>['backup'],
+      );
+      expect(await repository.load(), fourth);
+    },
+  );
+
+  test(
+    'preserves both originals when primary and backup are corrupt',
+    () async {
+      final first = <CountdownEvent>[
+        _event(id: 'first', title: '第一版', targetAt: DateTime(2027, 1, 1)),
+      ];
+      final second = <CountdownEvent>[
+        _event(id: 'second', title: '第二版', targetAt: DateTime(2027, 2, 1)),
+      ];
+      final recovered = <CountdownEvent>[
+        _event(id: 'recovered', title: '恢复版本', targetAt: DateTime(2027, 3, 1)),
+      ];
+      final next = <CountdownEvent>[
+        _event(id: 'next', title: '下一版本', targetAt: DateTime(2027, 4, 1)),
+      ];
+      await repository.save(first);
+      await repository.save(second);
+      final primary = _primaryFile(temporaryRoot);
+      final backup = File('${primary.path}.bak');
+      const primaryDamage = '{damaged primary';
+      const backupDamage = '{damaged backup';
+      await primary.writeAsString(primaryDamage);
+      await backup.writeAsString(backupDamage);
+
+      await expectLater(repository.load(), throwsFormatException);
+      expect(await primary.readAsString(), primaryDamage);
+      expect(await backup.readAsString(), backupDamage);
+
+      await repository.save(recovered);
+      expect(
+        await File('${primary.path}.corrupt').readAsString(),
+        primaryDamage,
+      );
+      await repository.save(next);
+
+      expect(
+        await File('${primary.path}.corrupt').readAsString(),
+        primaryDamage,
+      );
+      expect(await File('${backup.path}.corrupt').readAsString(), backupDamage);
+      expect(await repository.load(), next);
+    },
+  );
+
+  test('repeated corrupt backup rotations preserve every archive', () async {
+    final first = <CountdownEvent>[
+      _event(id: 'first', title: '第一版', targetAt: DateTime(2027, 1, 1)),
+    ];
+    final second = <CountdownEvent>[
+      _event(id: 'second', title: '第二版', targetAt: DateTime(2027, 2, 1)),
+    ];
+    final third = <CountdownEvent>[
+      _event(id: 'third', title: '第三版', targetAt: DateTime(2027, 3, 1)),
+    ];
+    final fourth = <CountdownEvent>[
+      _event(id: 'fourth', title: '第四版', targetAt: DateTime(2027, 4, 1)),
+    ];
+    await repository.save(first);
+    await repository.save(second);
+    final backup = File('${_primaryFile(temporaryRoot).path}.bak');
+
+    const firstBackupDamage = '{first corrupt backup';
+    await backup.writeAsString(firstBackupDamage);
+    await repository.save(third);
+    expect(
+      await File('${backup.path}.corrupt').readAsString(),
+      firstBackupDamage,
+    );
+
+    const secondBackupDamage = '{second corrupt backup';
+    await backup.writeAsString(secondBackupDamage);
+    await repository.save(fourth);
+
+    expect(
+      await File('${backup.path}.corrupt').readAsString(),
+      firstBackupDamage,
+    );
+    expect(
+      await File('${backup.path}.corrupt.1').readAsString(),
+      secondBackupDamage,
+    );
+    expect(await repository.load(), fourth);
+  });
+
+  test(
+    'detects same-size external primary tampering with restored mtime',
+    () async {
+      final v1 = <CountdownEvent>[
+        _event(id: 'v1', title: '第一版', targetAt: DateTime(2027, 1, 1)),
+      ];
+      final v2 = <CountdownEvent>[
+        _event(id: 'v2', title: '第二版', targetAt: DateTime(2027, 2, 1)),
+      ];
+      final v3 = <CountdownEvent>[
+        _event(id: 'v3', title: '第三版', targetAt: DateTime(2027, 3, 1)),
+      ];
+      await repository.save(v1);
+      await repository.save(v2);
+      final primary = _primaryFile(temporaryRoot);
+      final before = await primary.readAsString();
+      final beforeBytes = utf8.encode(before);
+      final statBefore = await primary.stat();
+      final corruptPayload = 'x' * beforeBytes.length;
+      await primary.writeAsBytes(utf8.encode(corruptPayload), flush: true);
+      await primary.setLastModified(statBefore.modified);
+      expect((await primary.stat()).size, statBefore.size);
+
+      await repository.save(v3);
+
+      expect(
+        await File('${primary.path}.corrupt').readAsString(),
+        corruptPayload,
+      );
+      expect(
+        CountdownStoreCodec.decode(
+          await File('${primary.path}.bak').readAsString(),
+        ).events.map((event) => event.id),
+        <String>['v1'],
+      );
+      expect(await repository.load(), v3);
+    },
+  );
+
+  test(
+    'another repository instance still detects tampering from a warm cache',
+    () async {
+      final v1 = <CountdownEvent>[
+        _event(id: 'v1', title: '第一版', targetAt: DateTime(2027, 1, 1)),
+      ];
+      final v2 = <CountdownEvent>[
+        _event(id: 'v2', title: '第二版', targetAt: DateTime(2027, 2, 1)),
+      ];
+      final v3 = <CountdownEvent>[
+        _event(id: 'v3', title: '第三版', targetAt: DateTime(2027, 3, 1)),
+      ];
+      await repository.save(v1);
+      await repository.save(v2);
+      final primary = _primaryFile(temporaryRoot);
+      final beforeBytes = utf8.encode(await primary.readAsString());
+      final statBefore = await primary.stat();
+      final corrupted = 'y' * beforeBytes.length;
+      await primary.writeAsBytes(utf8.encode(corrupted), flush: true);
+      await primary.setLastModified(statBefore.modified);
+
+      final observer = JsonFileCountdownRepository(
+        directoryProvider: () async => temporaryRoot,
+      );
+      expect(await observer.load(), v1);
+      await repository.save(v3);
+
+      expect(await File('${primary.path}.corrupt').readAsString(), corrupted);
+      expect(
+        CountdownStoreCodec.decode(
+          await File('${primary.path}.bak').readAsString(),
+        ).events.map((event) => event.id),
+        <String>['v1'],
+      );
+      expect(await repository.load(), v3);
+    },
+  );
+
+  test(
+    'retry after failed rotation keeps a valid primary and backup',
+    () async {
+      final v1 = <CountdownEvent>[
+        _event(id: 'v1', title: '第1版', targetAt: DateTime(2027, 1, 1)),
+      ];
+      final v2 = <CountdownEvent>[
+        _event(id: 'v2', title: '第2版', targetAt: DateTime(2027, 2, 1)),
+      ];
+      final v3 = <CountdownEvent>[
+        _event(id: 'v3', title: '第3版', targetAt: DateTime(2027, 3, 1)),
+      ];
+      final v4 = <CountdownEvent>[
+        _event(id: 'v4', title: '第4版', targetAt: DateTime(2027, 4, 1)),
+      ];
+      await repository.save(v1);
+      await repository.save(v2);
+      final primary = _primaryFile(temporaryRoot);
+      final backup = File('${primary.path}.bak');
+      final blocker = Directory('${primary.path}.tmp');
+      await blocker.create();
+      final primaryBefore = await primary.readAsString();
+      final backupBefore = await backup.readAsString();
+
+      await expectLater(
+        repository.save(v3),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await primary.readAsString(), primaryBefore);
+      expect(await backup.readAsString(), backupBefore);
+      expect(
+        await File('${primary.path}.corrupt').exists(),
+        isFalse,
+        reason: 'failed temp write must not rotate or archive healthy files',
+      );
+
+      await blocker.delete();
+      await repository.save(v4);
+      final restarted = JsonFileCountdownRepository(
+        directoryProvider: () async => temporaryRoot,
+      );
+      expect(await restarted.load(), v4);
+      expect(
+        CountdownStoreCodec.decode(await backup.readAsString()).events
+            .map((event) => event.id),
+        <String>['v2'],
+      );
+      expect(await File('${primary.path}.tmp').exists(), isFalse);
+    },
+  );
+
+  test(
+    'failed restore leaves the last valid backup byte-for-byte intact',
+    () async {
+      final v1 = <CountdownEvent>[
+        _event(id: 'v1', title: '有效备份', targetAt: DateTime(2027, 1, 1)),
+      ];
+      final v2 = <CountdownEvent>[
+        _event(id: 'v2', title: '当前版本', targetAt: DateTime(2027, 2, 1)),
+      ];
+      final v3 = <CountdownEvent>[
+        _event(id: 'v3', title: '失败版本', targetAt: DateTime(2027, 3, 1)),
+      ];
+      await repository.save(v1);
+      await repository.save(v2);
+      final primary = _primaryFile(temporaryRoot);
+      final backup = File('${primary.path}.bak');
+      final backupBefore = await backup.readAsString();
+      await primary.delete();
+      final primaryBlocker = Directory(primary.path);
+      await primaryBlocker.create();
+      final temporaryBlocker = Directory('${primary.path}.tmp');
+      await temporaryBlocker.create();
+
+      await expectLater(
+        repository.save(v3),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(await backup.readAsString(), backupBefore);
+      expect(await primaryBlocker.exists(), isTrue);
+      expect(await temporaryBlocker.exists(), isTrue);
+
+      await primaryBlocker.delete();
+      await temporaryBlocker.delete();
+      expect(await repository.load(), v1);
+      final v4 = <CountdownEvent>[
+        _event(id: 'v4', title: '恢复后保存', targetAt: DateTime(2027, 4, 1)),
+      ];
+      await repository.save(v4);
+      expect(await repository.load(), v4);
+    },
+  );
 }
 
 File _primaryFile(Directory root) {

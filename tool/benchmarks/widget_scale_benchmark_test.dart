@@ -14,12 +14,19 @@ import 'package:flutter_test/flutter_test.dart';
 /// Run explicitly with:
 ///   flutter test --no-pub tool/benchmarks/widget_scale_benchmark_test.dart
 ///
+/// For isolated cold/hot processes and per-tier RSS:
+///   dart tool/benchmarks/run_isolated_benchmarks.dart
+///
+/// Optional env for an isolated tier:
+///   COUNTDOWN_BENCH_SCALE=1000
+///   COUNTDOWN_BENCH_MODE=cold|hot
+///   COUNTDOWN_BENCH_OUTPUT=/abs/path/widget_1000_hot.json
+///
 /// This file lives outside `test/`, so the normal regression suite skips it.
 /// It measures the real Flutter widget pipeline in the host test runner:
-/// initial home frame, one list drag frame, calendar/list toggle frame and a
-/// second list switch. It is NOT a device GPU frame-time or scrolling
-/// smoothness measurement and must be reported separately from the host data
-/// benchmark.
+/// initial home frame, list drags, calendar/month switching, sort switch,
+/// search (with rebuild count), a periodic tick and editor open/close. It is
+/// NOT a device GPU frame-time or scrolling smoothness measurement.
 void main() {
   testWidgets('widget scale benchmark 100 / 1000 / 2000 / 5000 / 10000', (
     tester,
@@ -29,20 +36,77 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final rows = <Map<String, Object?>>[];
-    for (final count in <int>[100, 1000, 2000, 5000, 10000]) {
-      rows.add(await _measureScale(tester, count));
+    final scaleEnv = Platform.environment['COUNTDOWN_BENCH_SCALE'];
+    final modeEnv = Platform.environment['COUNTDOWN_BENCH_MODE'];
+    final outputOverride = Platform.environment['COUNTDOWN_BENCH_OUTPUT'];
+    final isolated = outputOverride != null && outputOverride.isNotEmpty;
+
+    if (scaleEnv != null && scaleEnv.isNotEmpty) {
+      final count = int.parse(scaleEnv);
+      final mode = modeEnv == 'cold' ? 'cold' : 'hot';
+      if (mode == 'hot') {
+        await _warmUp(tester);
+      }
+      final row = await _measureScale(tester, count, mode: mode);
+      final payload = <String, Object?>{
+        'generatedAt': DateTime.now().toUtc().toIso8601String(),
+        'environment': <String, Object?>{
+          'platform': Platform.operatingSystem,
+          'osVersion': Platform.operatingSystemVersion,
+          'dartVersion': Platform.version,
+          'execution': 'flutter test WidgetTester on host; software test renderer, not device GPU',
+          'isolatedProcessPerTier': isolated,
+          'mode': mode,
+        },
+        'rows': <Map<String, Object?>>[row],
+      };
+      final outputFile = File(
+        isolated
+            ? outputOverride
+            : 'build${Platform.pathSeparator}benchmarks${Platform.pathSeparator}'
+                  'widget_${count}_$mode.json',
+      );
+      outputFile.parent.createSync(recursive: true);
+      outputFile.writeAsStringSync(
+        '${const JsonEncoder.withIndent('  ').convert(payload)}\n',
+        flush: true,
+      );
+      // ignore: avoid_print
+      print(
+        'WIDGET_BENCHMARK mode=$mode n=$count '
+        'homeFirstFrame=${row['homeFirstFrameMs']}ms '
+        'fastScroll=${row['fastScrollMs']}ms '
+        'calendarToggle=${row['calendarToggleMs']}ms '
+        'monthSwitch=${row['monthSwitchMs']}ms '
+        'sortSwitch=${row['sortSwitchMs']}ms '
+        'search=${row['searchMs']}ms searchRebuilds=${row['searchRebuildCount']} '
+        'tickRefresh=${row['tickRefreshMs']}ms '
+        'editorOpenClose=${row['editorOpenCloseMs']}ms '
+        'rssAfterHomeMb=${row['rssAfterHomeMb']}',
+      );
+      return;
     }
 
-    final stamp = DateTime.now().toUtc().toIso8601String();
+    // Direct all-in-one mode: cold startup is reported separately from hot
+    // tiers. RSS is cumulative across rows in this mode; use the isolated
+    // runner for per-tier RSS measurements.
+    final coldRow = await _measureScale(tester, 100, mode: 'cold');
+    await _warmUp(tester);
+    final rows = <Map<String, Object?>>[
+      for (final count in <int>[100, 1000, 2000, 5000, 10000])
+        await _measureScale(tester, count, mode: 'hot'),
+    ];
     final payload = <String, Object?>{
-      'generatedAt': stamp,
+      'generatedAt': DateTime.now().toUtc().toIso8601String(),
       'environment': <String, Object?>{
         'platform': Platform.operatingSystem,
         'osVersion': Platform.operatingSystemVersion,
         'dartVersion': Platform.version,
         'execution': 'flutter test WidgetTester on host; software test renderer, not device GPU',
+        'isolatedProcessPerTier': false,
+        'rssCumulativeAcrossRows': true,
       },
+      'coldStartup': coldRow,
       'rows': rows,
     };
     final outputDirectory = Directory(
@@ -64,11 +128,15 @@ void main() {
     for (final row in rows) {
       // ignore: avoid_print
       print(
-        'WIDGET_BENCHMARK n=${row['eventCount']} '
+        'WIDGET_BENCHMARK mode=hot n=${row['eventCount']} '
         'homeFirstFrame=${row['homeFirstFrameMs']}ms '
-        'listDrag=${row['listDragMs']}ms '
+        'fastScroll=${row['fastScrollMs']}ms '
         'calendarToggle=${row['calendarToggleMs']}ms '
-        'backToList=${row['backToListMs']}ms '
+        'monthSwitch=${row['monthSwitchMs']}ms '
+        'sortSwitch=${row['sortSwitchMs']}ms '
+        'search=${row['searchMs']}ms searchRebuilds=${row['searchRebuildCount']} '
+        'tickRefresh=${row['tickRefreshMs']}ms '
+        'editorOpenClose=${row['editorOpenCloseMs']}ms '
         'rssAfterHomeMb=${row['rssAfterHomeMb']}',
       );
     }
@@ -76,27 +144,50 @@ void main() {
   });
 }
 
+Future<void> _warmUp(WidgetTester tester) async {
+  final events = List<CountdownEvent>.generate(
+    12,
+    _benchmarkEvent,
+    growable: false,
+  );
+  await tester.pumpWidget(
+    _benchmarkApp(events, () => DateTime(2026, 12, 28, 10)),
+  );
+  await tester.pump(const Duration(milliseconds: 16));
+  final toggle = find.byKey(const ValueKey('toggle-countdown-view'));
+  if (toggle.evaluate().isNotEmpty) {
+    await tester.tap(toggle);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.tap(find.byKey(const ValueKey('toggle-countdown-view')));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump();
+}
+
+Widget _benchmarkApp(List<CountdownEvent> events, DateTime Function() clock) {
+  return App(
+    clock: clock,
+    repository: MemoryCountdownRepository(initialEvents: events),
+    launchAtStartupService: MemoryLaunchAtStartupService(isSupported: false),
+    audioPlayerFactory: _SilentAudioPlayer.new,
+  );
+}
+
 Future<Map<String, Object?>> _measureScale(
   WidgetTester tester,
-  int count,
-) async {
+  int count, {
+  required String mode,
+}) async {
   final events = List<CountdownEvent>.generate(
     count,
     _benchmarkEvent,
     growable: false,
   );
-  final repository = MemoryCountdownRepository(initialEvents: events);
+  var now = DateTime(2026, 12, 28, 10);
   final rssBefore = ProcessInfo.currentRss;
-
   final homeWatch = Stopwatch()..start();
-  await tester.pumpWidget(
-    App(
-      now: DateTime(2026, 12, 28, 10),
-      repository: repository,
-      launchAtStartupService: MemoryLaunchAtStartupService(isSupported: false),
-      audioPlayerFactory: _SilentAudioPlayer.new,
-    ),
-  );
+  await tester.pumpWidget(_benchmarkApp(events, () => now));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 16));
   homeWatch.stop();
@@ -109,31 +200,88 @@ Future<Map<String, Object?>> _measureScale(
   await tester.drag(listFinder, const Offset(0, -640));
   await tester.pump(const Duration(milliseconds: 16));
   dragWatch.stop();
-  for (var frame = 0; frame < 30; frame += 1) {
+  for (var frame = 0; frame < 10; frame += 1) {
     await tester.pump(const Duration(milliseconds: 16));
   }
-
+  final fastScrollWatch = Stopwatch()..start();
+  for (var index = 0; index < 5; index += 1) {
+    await tester.drag(listFinder, const Offset(0, -400));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  fastScrollWatch.stop();
   final calendarWatch = Stopwatch()..start();
   await tester.tap(find.byKey(const ValueKey('toggle-countdown-view')));
   await tester.pump(const Duration(milliseconds: 16));
   calendarWatch.stop();
   expect(find.byTooltip('切换到列表视图'), findsOneWidget);
-
+  final monthWatch = Stopwatch()..start();
+  for (var index = 0; index < 3; index += 1) {
+    await tester.tap(find.byKey(const ValueKey('calendar-next-month')));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  monthWatch.stop();
   final backWatch = Stopwatch()..start();
   await tester.tap(find.byKey(const ValueKey('toggle-countdown-view')));
   await tester.pump(const Duration(milliseconds: 16));
   backWatch.stop();
   expect(find.byKey(const ValueKey('countdown-list')), findsOneWidget);
+  final sortWatch = Stopwatch()..start();
+  await tester.tap(find.byKey(const ValueKey('countdown-sort-button')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('countdown-sort-title')));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 16));
+  sortWatch.stop();
+  var rebuilds = 0;
+  final previousHook = debugOnRebuildDirtyWidget;
+  debugOnRebuildDirtyWidget = (element, builtOnce) {
+    rebuilds += 1;
+  };
+  final searchWatch = Stopwatch()..start();
+  await tester.enterText(
+    find.byKey(const ValueKey('countdown-search')),
+    '基准事件 99',
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 16));
+  searchWatch.stop();
+  debugOnRebuildDirtyWidget = previousHook;
+  expect(rebuilds, greaterThan(0));
+  await tester.enterText(find.byKey(const ValueKey('countdown-search')), '');
+  await tester.pump(const Duration(milliseconds: 16));
+  now = now.add(const Duration(seconds: 1));
+  final tickWatch = Stopwatch()..start();
+  await tester.pump(const Duration(seconds: 1));
+  await tester.pump(const Duration(milliseconds: 16));
+  tickWatch.stop();
+  final editorWatch = Stopwatch()..start();
+  await tester.tap(find.byKey(const ValueKey('create-countdown')));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  expect(find.byKey(const ValueKey('countdown-title')), findsOneWidget);
+  tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  editorWatch.stop();
+  expect(find.byKey(const ValueKey('toggle-countdown-view')), findsOneWidget);
 
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pump();
 
   return <String, Object?>{
     'eventCount': count,
+    'mode': mode,
     'homeFirstFrameMs': _elapsedMs(homeWatch),
     'listDragMs': _elapsedMs(dragWatch),
+    'fastScrollMs': _elapsedMs(fastScrollWatch),
     'calendarToggleMs': _elapsedMs(calendarWatch),
+    'monthSwitchMs': _elapsedMs(monthWatch),
     'backToListMs': _elapsedMs(backWatch),
+    'sortSwitchMs': _elapsedMs(sortWatch),
+    'searchMs': _elapsedMs(searchWatch),
+    'searchRebuildCount': rebuilds,
+    'tickRefreshMs': _elapsedMs(tickWatch),
+    'editorOpenCloseMs': _elapsedMs(editorWatch),
     'rssBeforeBytes': rssBefore,
     'rssAfterHomeBytes': rssAfterHome,
     'rssAfterHomeMb': _mb(rssAfterHome),
@@ -179,6 +327,7 @@ double _mb(int bytes) =>
 String _buildMarkdown(Map<String, Object?> payload) {
   final rows = (payload['rows'] as List<Object?>).cast<Map<String, Object?>>();
   final environment = payload['environment'] as Map<String, Object?>;
+  final coldStartup = payload['coldStartup'] as Map<String, Object?>?;
   final buffer = StringBuffer()
     ..writeln('# Countdown Days Widget 规模基准（主机测试渲染器）')
     ..writeln()
@@ -188,21 +337,36 @@ String _buildMarkdown(Map<String, Object?> payload) {
     ..writeln('- 执行方式：${environment['execution']}')
     ..writeln()
     ..writeln(
-      '> 在 Flutter WidgetTester 主机环境中测量冷启动首页首帧、一次列表拖动、一次日历/列表切换的墙钟耗时；'
-      '拖动与切换包含测试手势及一帧等待，不是单帧 GPU 耗时，也不代表真机滚动流畅度或内存上限。'
-      '100 条一档包含首次应用启动/JIT/着色器预热，因此首帧高于后续档位。RSS 为未强制 GC 的主机进程快照。',
+      '> 在 Flutter WidgetTester 主机环境中测量；拖动与切换包含测试手势及一帧等待，'
+      '不是单帧 GPU 耗时，也不代表真机滚动流畅度或内存上限。'
+      '直接运行模式已先单独记录一次冷启动首帧，随后预热并测量各档热态首帧；'
+      '进程内 RSS 跨档累积，逐档独立 RSS 请使用 `dart tool/benchmarks/run_isolated_benchmarks.dart`。',
     )
-    ..writeln()
+    ..writeln();
+  if (coldStartup != null) {
+    buffer
+      ..writeln(
+        '独立冷启动记录（先于预热）：事件 ${coldStartup['eventCount']} 条，首帧 '
+        '${coldStartup['homeFirstFrameMs']} ms。',
+      )
+      ..writeln();
+  }
+  buffer
     ..writeln(
-      '| 事件数 | 首页首帧 ms | 列表拖动操作 ms | 切到日历操作 ms | 切回列表操作 ms | 首页后 RSS MB | RSS 增量 MB |',
+      '| 事件数 | 热态首页首帧 ms | 列表拖动 ms | 快速滚动 ms | 切到日历 ms | 连续切月 ms | 切回列表 ms | 切换排序 ms | 搜索 ms | 搜索重建次数 | 计时刷新 ms | 编辑页开合 ms | 首页后 RSS MB |',
     )
-    ..writeln('| ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+    ..writeln(
+      '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    );
   for (final row in rows) {
     buffer.writeln(
       '| ${row['eventCount']} | ${row['homeFirstFrameMs']} | '
-      '${row['listDragMs']} | ${row['calendarToggleMs']} | '
-      '${row['backToListMs']} | ${row['rssAfterHomeMb']} | '
-      '${row['rssDeltaMb']} |',
+      '${row['listDragMs']} | ${row['fastScrollMs']} | '
+      '${row['calendarToggleMs']} | ${row['monthSwitchMs']} | '
+      '${row['backToListMs']} | ${row['sortSwitchMs']} | '
+      '${row['searchMs']} | ${row['searchRebuildCount']} | '
+      '${row['tickRefreshMs']} | ${row['editorOpenCloseMs']} | '
+      '${row['rssAfterHomeMb']} |',
     );
   }
   return buffer.toString();
