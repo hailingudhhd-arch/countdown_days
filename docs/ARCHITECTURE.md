@@ -5,7 +5,7 @@
 - 版本基线：`pubspec.yaml` 的 `0.1.2+3`（版本名 `0.1.2`，构建号 `3`）
 - 工具链：Flutter `3.47.1`、Dart `3.13.1`，固定值见 `toolchain_versions.json`
 - 应用标识：Android/Linux/Windows 为 `io.github.hailingudhhd.countdown_days`，iOS/macOS Bundle ID 为 `io.github.hailingudhhd.countdownDays`
-- 测试基线：270 项 Flutter 单元/组件测试（2026-12-27 本地运行）
+- 测试基线：302 项 Flutter 单元/组件测试（301 通过、1 项仅 Windows 用例在 Linux 跳过；2026-12-28 本地运行）
 
 ## 1. 系统上下文
 
@@ -155,15 +155,19 @@ countdown_days/
   countdowns.v1.json             主事件文件（schemaVersion 2）
   countdowns.v1.json.bak         上一次有效主文件
   countdowns.v1.json.tmp         写入中的临时文件（仅写入/崩溃恢复期间存在）
-  glass-settings.v1.json         玻璃、主题、背景选择与交互设置
+  glass-settings.v1.json         玻璃、主题、背景选择与交互设置（原子写入）
+  glass-settings.v1.json.bak     上一份有效玻璃设置
+  glass-settings.v1.json.corrupt 无法解析且已被替换的损坏设置副本（仅恢复写入时存在）
   pet-companion.v1.json          电子宠物团子状态
+  pet-companion.v1.json.bak      上一份有效宠物状态
+  pet-companion.v1.json.tmp      宠物写入/崩溃恢复临时文件
   backups/pre-import-<UTC时间戳>.json  导入前快照（最多保留最新 10 份）
   backups/pre-full-import-<UTC时间戳>.json  完整备份导入前快照
   backups/full-import-journal.json  完整备份导入事务日志（仅导入进行中或崩溃待恢复时存在）
   staging/<transactionId>/        完整备份导入暂存区（正常完成后删除）
   covers/<eventId>.<ext>         用户选择的封面副本
   sounds/<eventId>.<ext>         用户导入的音频副本
-  backgrounds/custom-background.<ext> 全局自定义背景
+  backgrounds/custom-background.<ext> 全局自定义背景（10 MB 上限，临时文件回读后原子替换并保留 .bak）
   exports/countdown-days-*.json  Android/iOS 导出的 JSON
   exports/countdown-days-full-backup-*.cdbak  Android/iOS 导出的完整备份
 ```
@@ -176,6 +180,8 @@ countdown_days/
 - SHA-256 摘要只覆盖 `events` 规范 JSON，用于发现损坏或普通改动，不防有意篡改，也不覆盖封面/音频等其他文件；`schemaVersion` 单独校验。
 - 启动加载：完整且校验证通过的 `.tmp` 会被提升为主文件；否则读取主文件；主文件 `FormatException` 或摘要不匹配时回退 `.bak` 并标记 `_primaryNeedsRecovery`。主文件和备份都不可用时，控制器进入只读保护状态（`hasReadError = true`），拒绝编辑覆盖原文件。
 - `createBackupSnapshot` 用于破坏性导入前备份：写入 `backups/pre-import-*.json.tmp`，回读并再次 decode 校验后重命名为正式快照，再按原因只保留最新 10 份。
+- JSON 导入预览对引用本机封面/音频路径的事件发出警告：路径原样保留、媒体不随 JSON 打包，跨设备可能失效，应改用 `.cdbak`。
+- 事件排序与封面检查缓存：`CountdownController.events` 在状态窗口内复用不可变排序结果，跨过目标时间、数据修改或时钟回拨时重建；封面状态按受管路径缓存，避免每帧重复 stat。
 
 ## 6. JSON 导入导出与事务
 
@@ -228,7 +234,7 @@ countdown-days-full-backup-<YYYYMMDD-HHmmss>.cdbak (ZIP)
 - `manifest.json`：`format: "countdown-days-full-backup"`、`formatVersion`（当前为 `1`，独立于事件 `schemaVersion`）、`appName`、`createdAt`、`eventCount`、`coverCount`、`audioCount`。
 - `countdowns.json`：由 `CountdownStoreCodec.encode` 生成的 `schemaVersion: 2` 事件数据（含事件数组内层 SHA-256），保留现有字段语义；导出时仅把设备专属绝对路径替换为包内相对标识 `assets/covers/<name>`、`assets/audio/<name>`。导入时由现有 `CountdownStoreCodec.parseEnvelope` 兼容 `schemaVersion: 1/2` 并校验事件数据，再经 `CountdownExchange.inspect` 做字段、日期与重复校验。
 - `checksums.json`：`algorithm: "sha256"`，分别记录事件 JSON、每个封面、每个音频原始字节的 SHA-256；导入时逐项验证，文件列表必须与包内资产一一对应且与 manifest 计数一致。该摘要用于完整性校验，不是数字签名，不防有意篡改。
-- 解析限制：ZIP 完整性、条目数 ≤ 5000、归档 ≤ 256 MB、解压总量 ≤ 512 MB、单文件上限（事件 JSON 20 MB、封面 10 MB、音频 50 MB）；拒绝符号链接、重复条目、绝对路径、盘符、反斜杠、`..`/`.`/空段及非预期目录，防止 ZIP 路径穿越。
+- 解析限制：不使用一次性整包解压；逐条读取 ZIP 目录并对每个文件在流式解压时执行单文件上限，超限立即中止，随后校验声明大小一致与 CRC32；条目数 ≤ 5000、归档 ≤ 256 MB、解压总量 ≤ 512 MB、单文件上限（事件 JSON 20 MB、封面 10 MB、音频 50 MB）；拒绝加密条目、不支持的压缩方式、符号链接、重复条目、绝对路径、盘符、反斜杠、`..`/`.`/空段及非预期目录，防止 ZIP 路径穿越与解压炸弹。
 
 ```mermaid
 sequenceDiagram
@@ -276,7 +282,8 @@ sequenceDiagram
 
 - 入口与降级判断在 `lib/app/liquid_glass.dart`：通过 `liquid_glass_widgets` 与自定义 `shaders/liquid_glass.frag` 实现背景模糊、折射、RGB 色散、Fresnel 和动态高光；运行时根据 `ImageFilter.isShaderFilterSupported`、着色器程序加载和滤镜创建结果选择完整 ShaderFilter 或低成本回退。
 - `liquid_glass_sampled.dart` 是本地采样光学运行时；`preparePackageGlass()` 初始化失败时记录 `SampledGlassRuntime.failure`，界面仍可用但不声称具备完整折射。
-- 参数与主题由 `glass_settings.dart` 管理并持久化到 `glass-settings.v1.json`，包括透明度、透镜强度、4 套视觉主题、卡片色调/密度、按钮回弹、动态交互、背景图库/自定义背景、音乐律动条、重型 GPU 开关（Windows 需重启生效）等。
+- 参数与主题由 `glass_settings.dart` 管理并持久化到 `glass-settings.v1.json`，包括透明度、透镜强度、4 套视觉主题、卡片色调/密度、按钮回弹、动态交互、背景图库/自定义背景、音乐律动条、重型 GPU 开关（Windows 需重启生效）等。设置写入采用 `.tmp` 回读后替换并保留 `.bak`，主文件损坏时回退 `.bak`，损坏主文件另存 `.corrupt`；全局背景保存同样使用 `.tmp`/`.bak` 原子替换并限制 10 MB。
+- 列表性能：`CountdownController.events` 按当前状态窗口缓存已排序列表和最早状态边界，跨过目标时间、数据变更或系统时间回拨时失效重算；封面文件检查按受管路径缓存状态，避免每次重建重复执行同步文件 stat/header 读取。
 - `third_party/liquid_glass_widgets` 是锁定的 MIT 开源组件（上游 commit 记录在 `docs/THIRD_PARTY_NOTICES.md`）；`liquid_glass/` 为其本地依赖。
 - 交互效果集中在 `interaction_effects.dart`、`hover_lens.dart`、`jelly_button.dart`，均接入“减少动画”和动态交互开关。
 
