@@ -9,7 +9,7 @@ import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Host-side data-scale benchmark for 2,000 / 5,000 / 10,000 events.
+/// Host-side data-scale benchmark for 100 / 1,000 / 2,000 / 5,000 / 10,000 events.
 ///
 /// Run explicitly with:
 ///   flutter test --no-pub tool/benchmarks/event_scale_benchmark_test.dart
@@ -20,13 +20,13 @@ import 'package:flutter_test/flutter_test.dart';
 /// cold/warm sorting and status derivation on the host; it does not measure
 /// GPU frame time, scrolling smoothness, animations, or pet runtime overhead.
 void main() {
-  test('event scale benchmark 2000 / 5000 / 10000', () async {
+  test('event scale benchmark 100 / 1000 / 2000 / 5000 / 10000', () async {
     final temporaryRoot = await Directory.systemTemp.createTemp(
       'countdown_event_benchmark_',
     );
     try {
       final rows = <Map<String, Object?>>[];
-      for (final count in <int>[2000, 5000, 10000]) {
+      for (final count in <int>[100, 1000, 2000, 5000, 10000]) {
         rows.add(await _measureScale(count, temporaryRoot));
       }
       final stamp = DateTime.now().toUtc().toIso8601String();
@@ -65,10 +65,11 @@ void main() {
           'repoLoad=${row['repositoryLoadMs']}ms '
           'controllerInit=${row['controllerInitializeMs']}ms '
           'sortCold=${row['sortColdMs']}ms sortWarm=${row['sortWarmMs']}ms '
-          'statusDerive=${row['statusDeriveMs']}ms',
+          'statusDerive=${row['statusDeriveMs']}ms '
+          'rssAfterLoadMb=${row['rssAfterLoadMb']}',
         );
       }
-      expect(rows, hasLength(3));
+      expect(rows, hasLength(5));
     } finally {
       if (await temporaryRoot.exists()) {
         await temporaryRoot.delete(recursive: true);
@@ -125,6 +126,7 @@ Future<Map<String, Object?>> _measureScale(
     loadSamples.add(watch.elapsedMicroseconds);
   }
 
+  final rssBeforeController = ProcessInfo.currentRss;
   final controllerInitSamples = <int>[];
   final coldSortSamples = <int>[];
   final warmSortSamples = <int>[];
@@ -156,6 +158,7 @@ Future<Map<String, Object?>> _measureScale(
     controller.dispose();
   }
 
+  final rssAfterLoad = ProcessInfo.currentRss;
   final statusSamples = <int>[];
   final now = DateTime(2026, 12, 28, 10);
   for (var run = 0; run < 3; run += 1) {
@@ -181,6 +184,10 @@ Future<Map<String, Object?>> _measureScale(
     'sortColdMs': _medianMs(coldSortSamples),
     'sortWarmMs': _medianMs(warmSortSamples),
     'statusDeriveMs': _medianMs(statusSamples),
+    'rssBeforeControllerBytes': rssBeforeController,
+    'rssAfterLoadBytes': rssAfterLoad,
+    'rssAfterLoadMb': _mb(rssAfterLoad),
+    'rssDeltaMb': _mb(rssAfterLoad - rssBeforeController),
   };
 }
 
@@ -211,6 +218,9 @@ CountdownEvent _benchmarkEvent(int index) {
   );
 }
 
+double _mb(int bytes) =>
+    double.parse((bytes / (1024 * 1024)).toStringAsFixed(1));
+
 double _medianMs(List<int> samples) {
   final sorted = List<int>.of(samples)..sort();
   final middle = sorted[sorted.length ~/ 2];
@@ -229,19 +239,21 @@ String _buildMarkdown(Map<String, Object?> payload) {
     ..writeln('- 执行方式：${environment['execution']}')
     ..writeln()
     ..writeln('> 仅为主机侧数据层微基准，3 次取中位数；不代表真机帧率、滚动流畅度、动画或宠物运行时开销。')
+    ..writeln('> RSS 为未强制 GC 的主机进程常驻内存粗略快照，仅用于观察量级，不代表移动端内存占用。')
     ..writeln()
     ..writeln(
-      '| 事件数 | JSON 字节 | 编码 ms | 解码 ms | 仓库保存 ms | 仓库加载 ms | 控制器初始化 ms | 冷排序 ms | 热排序 ms | 状态派生 ms |',
+      '| 事件数 | JSON 字节 | 编码 ms | 解码 ms | 仓库保存 ms | 仓库加载 ms | 控制器初始化 ms | 冷排序 ms | 热排序 ms | 状态派生 ms | 加载后 RSS MB | RSS 增量 MB |',
     )
     ..writeln(
-      '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+      '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
     );
   for (final row in rows) {
     buffer.writeln(
       '| ${row['eventCount']} | ${row['jsonBytes']} | ${row['encodeMs']} | '
       '${row['decodeMs']} | ${row['repositorySaveMs']} | '
       '${row['repositoryLoadMs']} | ${row['controllerInitializeMs']} | '
-      '${row['sortColdMs']} | ${row['sortWarmMs']} | ${row['statusDeriveMs']} |',
+      '${row['sortColdMs']} | ${row['sortWarmMs']} | ${row['statusDeriveMs']} | '
+      '${row['rssAfterLoadMb']} | ${row['rssDeltaMb']} |',
     );
   }
   return buffer.toString();

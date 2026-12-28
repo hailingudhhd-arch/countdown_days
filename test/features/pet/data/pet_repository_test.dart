@@ -100,7 +100,51 @@ void main() {
     final reloaded = await newRepository().load();
     expect(reloaded!.name, '恢复后的第三版');
     expect(reloaded.coins, 360);
+    expect(
+      await File('${primaryFile().path}.corrupt').readAsString(),
+      corruptPayload,
+      reason: 'saving recovered data must archive the damaged original',
+    );
+    expect(jsonDecode(await backupFile().readAsString())['name'], '第一版');
   });
+
+  test(
+    'preserves corrupt backup and promotes valid temporary on crash recovery',
+    () async {
+      final repository = newRepository();
+      final saved = PetCompanion.starter(DateTime(2026, 8, 21))
+          .copyWith(name: '落盘宠物', coins: 80);
+      final pending = saved.copyWith(name: '临时宠物', coins: 240);
+      await repository.save(saved);
+      final primary = primaryFile();
+      const corruptPayload = '{broken primary';
+      await primary.writeAsString(corruptPayload, flush: true);
+      await temporaryFile().writeAsString(jsonEncode(pending.toJson()));
+
+      final recovered = await repository.load();
+
+      expect(recovered, isNotNull);
+      expect(recovered!.name, '临时宠物');
+      expect(recovered.coins, 240);
+      expect(
+        await File('${primary.path}.corrupt').readAsString(),
+        corruptPayload,
+      );
+
+      const corruptBackup = '{broken backup';
+      await backupFile().writeAsString(corruptBackup, flush: true);
+      final next = pending.copyWith(name: '下一版本', coins: 300);
+      await repository.save(next);
+
+      expect(
+        await File('${backupFile().path}.corrupt').readAsString(),
+        corruptBackup,
+      );
+      final reloaded = await newRepository().load();
+      expect(reloaded!.name, '下一版本');
+      expect(reloaded.coins, 300);
+    },
+  );
 
   test(
     'failed temporary write keeps the valid pet primary and backup intact',

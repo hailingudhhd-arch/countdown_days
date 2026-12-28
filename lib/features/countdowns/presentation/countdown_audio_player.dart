@@ -117,8 +117,8 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
   }) async {
     _operationInFlight = true;
     final generation = ++_generation;
-    final player = _player ??= playerFactory();
     try {
+      final player = _player ??= playerFactory();
       // A different preview may still own the decoder. Only stop it when the
       // session is actually playing, preserving the first-play semantics of
       // injected test players and avoiding an unnecessary native round trip.

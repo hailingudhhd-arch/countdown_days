@@ -12,6 +12,8 @@ const int maximumHealthCheckBackupBytes = 20 * 1024 * 1024;
 
 enum DataHealthSeverity { warning, error }
 
+enum DataHealthStatus { normal, warning, error }
+
 class DataHealthIssue {
   const DataHealthIssue({
     required this.code,
@@ -55,7 +57,17 @@ class DataHealthReport {
   final int stagingDirectoryCount;
   final List<DataHealthIssue> issues;
 
-  bool get isHealthy => issues.isEmpty;
+  DataHealthStatus get status {
+    if (issues.any((issue) => issue.severity == DataHealthSeverity.error)) {
+      return DataHealthStatus.error;
+    }
+    if (issues.isNotEmpty) {
+      return DataHealthStatus.warning;
+    }
+    return DataHealthStatus.normal;
+  }
+
+  bool get isHealthy => status == DataHealthStatus.normal;
 
   int get errorCount => issues
       .where((issue) => issue.severity == DataHealthSeverity.error)
@@ -215,7 +227,39 @@ class DataHealthCheckService implements DataHealthChecker {
     }
 
     var temporaryFileCount = 0;
-    if (await temporary.exists()) {
+    FileSystemEntityType temporaryType = FileSystemEntityType.notFound;
+    try {
+      temporaryType = await FileSystemEntity.type(
+        temporary.path,
+        followLinks: false,
+      );
+    } on FileSystemException catch (error) {
+      temporaryFileCount += 1;
+      issues.add(
+        DataHealthIssue(
+          code: 'temporary_unreadable',
+          severity: DataHealthSeverity.warning,
+          title: '遗留临时文件无法读取',
+          detail: '读取 $_storeFileName.tmp 状态失败：${_brief(error.message)}',
+          recommendation: '检查文件占用与权限；检查器不会自动删除该文件。',
+        ),
+      );
+    }
+    if (temporaryType != FileSystemEntityType.notFound &&
+        temporaryType != FileSystemEntityType.file) {
+      temporaryFileCount += 1;
+      issues.add(
+        DataHealthIssue(
+          code: 'temporary_unexpected_entry',
+          severity: DataHealthSeverity.warning,
+          title: '临时路径不是普通文件',
+          detail:
+              '$_storeFileName.tmp 是目录或符号链接，不是普通临时文件；'
+              '现有恢复流程会忽略它，不会把它提升为正式数据。',
+          recommendation: '请保留现场并手动确认该路径来源；检查器不会跟随链接、修改或删除它。',
+        ),
+      );
+    } else if (temporaryType == FileSystemEntityType.file) {
       temporaryFileCount += 1;
       final temporaryState = await _inspectStoreFile(temporary);
       if (temporaryState.state == _StoreFileState.valid) {

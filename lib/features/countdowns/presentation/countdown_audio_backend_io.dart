@@ -91,6 +91,13 @@ class AndroidFrameworkCountdownAudioPlayer implements CountdownAudioPlayer {
         code: 'audio_not_found',
       );
     }
+    if (_disposed) {
+      throw const AudioPlaybackException(
+        'Android 播放器已释放',
+        kind: AudioPlaybackFailureKind.backend,
+        code: 'audio_disposed',
+      );
+    }
     try {
       await _channel.invokeMethod<void>('play', <String, Object>{
         'path': file.path,
@@ -193,6 +200,7 @@ class MediaKitCountdownAudioPlayer implements CountdownAudioPlayer {
   final StreamController<AudioPlaybackException> _errorController =
       StreamController<AudioPlaybackException>.broadcast();
   StreamSubscription<String>? _errorSubscription;
+  bool _disposed = false;
 
   @override
   Stream<void> get completed =>
@@ -209,12 +217,26 @@ class MediaKitCountdownAudioPlayer implements CountdownAudioPlayer {
 
   @override
   Future<void> playFile(String path, {double volume = 0.8}) async {
+    if (_disposed) {
+      throw const AudioPlaybackException(
+        '音频播放器已释放',
+        kind: AudioPlaybackFailureKind.backend,
+        code: 'audio_disposed',
+      );
+    }
     final file = File(path).absolute;
     if (!await file.exists() || await file.length() == 0) {
       throw const AudioPlaybackException(
         '声音文件不存在或为空',
         kind: AudioPlaybackFailureKind.missingOrEmptyFile,
         code: 'audio_not_found',
+      );
+    }
+    if (_disposed) {
+      throw const AudioPlaybackException(
+        '音频播放器已释放',
+        kind: AudioPlaybackFailureKind.backend,
+        code: 'audio_disposed',
       );
     }
 
@@ -234,12 +256,26 @@ class MediaKitCountdownAudioPlayer implements CountdownAudioPlayer {
     });
 
     try {
+      if (_disposed) {
+        throw const AudioPlaybackException(
+          '音频播放器已释放',
+          kind: AudioPlaybackFailureKind.backend,
+          code: 'audio_disposed',
+        );
+      }
       await _player.open(Media(Uri.file(file.path).toString()), play: true);
       await _player.play();
       await Future.any<void>(<Future<void>>[
         prepared.future,
         Future<void>.delayed(const Duration(milliseconds: 350)),
       ]);
+      if (_disposed) {
+        throw const AudioPlaybackException(
+          '音频播放器已释放',
+          kind: AudioPlaybackFailureKind.backend,
+          code: 'audio_disposed',
+        );
+      }
     } on AudioPlaybackException {
       rethrow;
     } on Object catch (error) {
@@ -252,6 +288,9 @@ class MediaKitCountdownAudioPlayer implements CountdownAudioPlayer {
 
   @override
   Future<void> stop() async {
+    if (_disposed) {
+      return;
+    }
     try {
       await _player.pause();
     } on Object {
@@ -262,6 +301,10 @@ class MediaKitCountdownAudioPlayer implements CountdownAudioPlayer {
 
   @override
   Future<void> dispose() async {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
     await _errorSubscription?.cancel();
     _errorSubscription = null;
     await _errorController.close();

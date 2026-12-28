@@ -306,7 +306,67 @@ void main() {
       ),
     );
     await player.dispose();
+    await player.dispose();
+    await expectLater(
+      player.playFile(audioFile.path),
+      throwsA(
+        isA<AudioPlaybackException>().having(
+          (error) => error.code,
+          'code',
+          'audio_disposed',
+        ),
+      ),
+    );
   });
+
+  test('player creation failure does not wedge the audio session', () async {
+    var attempts = 0;
+    final player = _StreamingFakePlayer();
+    final session = GlobalCountdownAudioSession(
+      playerFactory: () {
+        attempts += 1;
+        if (attempts == 1) {
+          throw StateError('native player initialization failed');
+        }
+        return player;
+      },
+    );
+
+    await expectLater(
+      session.play(sourceId: 'first', path: '/first.ogg'),
+      throwsA(isA<StateError>()),
+    );
+    expect(session.isPlaying, isFalse);
+    expect(session.currentPath, isNull);
+
+    await session.play(sourceId: 'retry', path: '/retry.ogg');
+    expect(attempts, 2);
+    expect(session.isPlayingFor('retry'), isTrue);
+    expect(player.playedPaths, <String>['/retry.ogg']);
+    session.dispose();
+  });
+
+  test(
+    'rapid pause and resume cycles keep one consistent active track',
+    () async {
+      final player = _StreamingFakePlayer();
+      final session = GlobalCountdownAudioSession(playerFactory: () => player);
+
+      for (var index = 0; index < 12; index += 1) {
+        final path = '/cycle-$index.ogg';
+        await session.toggle(sourceId: 'cycle-$index', path: path);
+        expect(session.isPlayingFor('cycle-$index'), isTrue);
+        await session.stop();
+        expect(session.isPlaying, isFalse);
+        await session.stop();
+      }
+
+      await session.toggle(sourceId: 'final', path: '/final.ogg');
+      expect(session.isPlayingFor('final'), isTrue);
+      expect(session.currentPath, '/final.ogg');
+      session.dispose();
+    },
+  );
 
   test(
     'a slow opening track cannot activate after a newer track was chosen',

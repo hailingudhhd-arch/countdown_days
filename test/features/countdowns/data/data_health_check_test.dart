@@ -328,6 +328,59 @@ void main() {
     },
   );
 
+  test('does not treat a temporary symlink as a valid pending store', () async {
+    final events = <CountdownEvent>[_event(id: 'saved', title: '已保存')];
+    await repository.save(events);
+    final primary = _primaryFile(temporaryRoot);
+    final outside = File(
+      '${temporaryRoot.path}${Platform.pathSeparator}outside-valid.json',
+    );
+    await outside.writeAsString(CountdownStoreCodec.encode(events));
+    final temporary = File('${primary.path}.tmp');
+    await Link(temporary.path).create(outside.path);
+
+    final report = await service.check(events: events);
+
+    expect(
+      report.issues.map((issue) => issue.code),
+      contains('temporary_unexpected_entry'),
+    );
+    expect(
+      report.issues.map((issue) => issue.code),
+      isNot(contains('temporary_valid_pending')),
+    );
+    expect(report.temporaryFileCount, 1);
+    expect(report.status, DataHealthStatus.warning);
+    expect(
+      await FileSystemEntity.type(temporary.path, followLinks: false),
+      FileSystemEntityType.link,
+    );
+    expect(await outside.exists(), isTrue);
+    expect((await repository.load())!.single.id, 'saved');
+  });
+
+  test('derives normal, warning and error diagnostic status', () async {
+    final events = <CountdownEvent>[_event(id: 'status', title: '状态')];
+    await repository.save(events);
+    await repository.save(events);
+    expect(
+      (await service.check(events: events)).status,
+      DataHealthStatus.normal,
+    );
+
+    await File('${_primaryFile(temporaryRoot).path}.tmp').writeAsString('{bad');
+    expect(
+      (await service.check(events: events)).status,
+      DataHealthStatus.warning,
+    );
+
+    await _primaryFile(temporaryRoot).writeAsString('{bad primary');
+    expect(
+      (await service.check(events: events)).status,
+      DataHealthStatus.error,
+    );
+  });
+
   test('reports unavailable directory provider without throwing', () async {
     final failing = DataHealthCheckService(
       directoryProvider: () async => throw StateError('no storage'),

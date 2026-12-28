@@ -20,3 +20,25 @@ Future<void> deleteTemporaryArtifactQuietly(File file) async {
     // (for example a stale entry is locked or became a directory).
   }
 }
+
+/// Preserves a damaged regular file beside itself as `<path><suffix>` before
+/// recovery replaces it. Returns `false` when the path is not a regular file
+/// or the copy fails, so callers can avoid deleting unarchived user data.
+Future<bool> preserveDamagedRegularFile(
+  File source, {
+  String suffix = '.corrupt',
+}) async {
+  try {
+    final type = await FileSystemEntity.type(source.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) {
+      return true;
+    }
+    if (type != FileSystemEntityType.file) {
+      return false;
+    }
+    await source.copy('${source.path}$suffix');
+    return true;
+  } on Object {
+    return false;
+  }
+}

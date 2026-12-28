@@ -536,6 +536,134 @@ void main() {
     expect(await blocker.exists(), isTrue);
   });
 
+  test(
+    'preserves corrupt primary as .corrupt before saving recovered data',
+    () async {
+      final backupEvents = <CountdownEvent>[
+        _event(id: 'backup', title: '可用备份', targetAt: DateTime(2027, 1, 1)),
+      ];
+      final latest = <CountdownEvent>[
+        _event(id: 'latest', title: '最新版本', targetAt: DateTime(2027, 2, 1)),
+      ];
+      final recovered = <CountdownEvent>[
+        _event(id: 'recovered', title: '恢复后保存', targetAt: DateTime(2027, 3, 1)),
+      ];
+      await repository.save(backupEvents);
+      await repository.save(latest);
+      final primary = _primaryFile(temporaryRoot);
+      const corruptPayload = '{broken json';
+      await primary.writeAsString(corruptPayload);
+
+      expect(await repository.load(), backupEvents);
+      await repository.save(recovered);
+
+      expect(
+        CountdownStoreCodec.decode(await primary.readAsString()).events,
+        recovered,
+      );
+      final corruptCopy = File('${primary.path}.corrupt');
+      expect(await corruptCopy.readAsString(), corruptPayload);
+      expect(
+        CountdownStoreCodec.decode(
+          await File('${primary.path}.bak').readAsString(),
+        ).events,
+        backupEvents,
+      );
+    },
+  );
+
+  test('promotes a valid temporary file over a corrupt primary without losing evidence', () async {
+    final previous = <CountdownEvent>[
+      _event(id: 'previous', title: '旧版本', targetAt: DateTime(2027, 1, 1)),
+    ];
+    final interrupted = <CountdownEvent>[
+      _event(id: 'interrupted', title: '中断写入', targetAt: DateTime(2027, 2, 1)),
+    ];
+    await repository.save(previous);
+    await repository.save(previous);
+    final primary = _primaryFile(temporaryRoot);
+    const corruptPayload = '{corrupt primary';
+    await primary.writeAsString(corruptPayload);
+    await File('${primary.path}.tmp')
+        .writeAsString(CountdownStoreCodec.encode(interrupted));
+
+    expect(await repository.load(), interrupted);
+    expect(await File('${primary.path}.tmp').exists(), isFalse);
+    expect(
+      await File('${primary.path}.corrupt').readAsString(),
+      corruptPayload,
+    );
+    expect(
+      CountdownStoreCodec.decode(
+        await File('${primary.path}.bak').readAsString(),
+      ).events,
+      previous,
+    );
+  });
+
+  test('preserves corrupt backup before rotating a new backup', () async {
+    final first = <CountdownEvent>[
+      _event(id: 'first', title: '第一版', targetAt: DateTime(2027, 1, 1)),
+    ];
+    final second = <CountdownEvent>[
+      _event(id: 'second', title: '第二版', targetAt: DateTime(2027, 2, 1)),
+    ];
+    final third = <CountdownEvent>[
+      _event(id: 'third', title: '第三版', targetAt: DateTime(2027, 3, 1)),
+    ];
+    await repository.save(first);
+    await repository.save(second);
+    final primary = _primaryFile(temporaryRoot);
+    final backup = File('${primary.path}.bak');
+    const corruptBackup = '{broken backup';
+    await backup.writeAsString(corruptBackup);
+
+    await repository.save(third);
+
+    expect(await File('${backup.path}.corrupt').readAsString(), corruptBackup);
+    expect(
+      CountdownStoreCodec.decode(await backup.readAsString()).events,
+      second,
+    );
+    expect(await repository.load(), third);
+  });
+
+  test(
+    'cold save preserves a corrupt primary and does not replace good backup',
+    () async {
+      final stored = <CountdownEvent>[
+        _event(id: 'stored', title: '可用版本', targetAt: DateTime(2027, 1, 1)),
+      ];
+      final recovered = <CountdownEvent>[
+        _event(id: 'recovered', title: '新版本', targetAt: DateTime(2027, 2, 1)),
+      ];
+      await repository.save(stored);
+      final primary = _primaryFile(temporaryRoot);
+      await repository.save(<CountdownEvent>[
+        _event(id: 'latest', title: '最新版本', targetAt: DateTime(2027, 3, 1)),
+      ]);
+      const corruptPayload = '{corrupt before cold save';
+      await primary.writeAsString(corruptPayload);
+
+      final coldRepository = JsonFileCountdownRepository(
+        directoryProvider: () async => temporaryRoot,
+      );
+      await coldRepository.save(recovered);
+
+      expect(
+        await File('${primary.path}.corrupt').readAsString(),
+        corruptPayload,
+      );
+      expect(await coldRepository.load(), recovered);
+      expect(
+        CountdownStoreCodec.decode(
+          await File('${primary.path}.bak').readAsString(),
+        ).events.map((event) => event.id),
+        ['stored'],
+      );
+    },
+  );
+
   test('retains only the ten newest snapshots for the same reason', () async {
     for (var index = 0; index < 12; index += 1) {
       await repository.createBackupSnapshot(<CountdownEvent>[

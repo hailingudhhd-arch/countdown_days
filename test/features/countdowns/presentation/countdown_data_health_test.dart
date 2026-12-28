@@ -40,7 +40,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('数据健康检查通过'), findsOneWidget);
+    expect(find.textContaining('状态：正常（警告 0 · 错误 0）'), findsOneWidget);
     expect(find.textContaining('事件 0 条'), findsOneWidget);
+    expect(find.textContaining('修复前预览：以上列出所有异常、影响与处理建议'), findsOneWidget);
     expect(find.textContaining('不会修改、修复或删除任何文件'), findsOneWidget);
 
     final close = find.byKey(const ValueKey('data-health-report-close'));
@@ -100,6 +102,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('数据健康检查发现 2 项提示'), findsOneWidget);
+    expect(find.textContaining('状态：错误（警告 1 · 错误 1）'), findsOneWidget);
     expect(find.textContaining('错误 · 主事件文件无法通过完整性校验'), findsOneWidget);
     expect(find.textContaining('处理建议：不要手动覆盖文件'), findsOneWidget);
     expect(find.textContaining('提示 · 备份目录存在遗留临时文件'), findsOneWidget);

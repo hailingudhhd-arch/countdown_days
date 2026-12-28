@@ -20,7 +20,13 @@ class CountdownDataHealthReportDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final healthy = report.isHealthy;
+    final statusLabel = switch (report.status) {
+      DataHealthStatus.normal => '正常',
+      DataHealthStatus.warning => '警告',
+      DataHealthStatus.error => '错误',
+    };
     final summary = <String>[
+      '状态：$statusLabel（警告 ${report.warningCount} · 错误 ${report.errorCount}）',
       '事件 ${report.eventCount} 条',
       '备份 ${report.backupFileCount} 个（已校验 ${report.checkedBackupFileCount} 个）',
       '受管资源 ${report.managedResourceCount} 个',
@@ -62,6 +68,7 @@ class CountdownDataHealthReportDialog extends StatelessWidget {
                   _DataHealthIssueCard(issue: issue),
               const SizedBox(height: 10),
               Text(
+                '修复前预览：以上列出所有异常、影响与处理建议，任何修复都需要你显式确认。'
                 '本检查仅只读核对，不会修改、修复或删除任何文件。'
                 '需要恢复或清理时，请使用完整的备份恢复流程或确认后的资源清理功能。',
                 style: theme.textTheme.bodySmall?.copyWith(

@@ -131,6 +131,7 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | 2026-12-28 | 本轮音频精简提交 | 323（322 通过 + 1 跳过） | 无新增测试；内置音频目录从 67 首精简为仅“暮春”1 首，更新选择器断言与文档 | `dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 `flutter test` 322 通过 + 1 跳过；覆盖率门槛通过，整体 85.62%；当前仓库工作区无 OGG 实体文件 |
 | 2026-12-28 | 本轮底层稳定性维护提交 | 335（334 通过 + 1 跳过） | 新增 12 项：临时写失败清理 3、背景旧备份清理 1、宠物未初始化写入保护 1、精确到期排序缓存 1、音频会话销毁竞态 1、首页/编辑页/设置/背景 UI 稳定性 6 | 数据安全、核心逻辑、资源释放与 UI 竞态修复；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 `flutter test --coverage` 334 通过 + 1 跳过；覆盖率门槛全部通过（核心 92.10%、存储 84.95%、导入导出 85.00%、整体 85.87%）；2000/5000/10000 条事件主机侧基准已复跑；Windows/Android 原生构建与真机验收未验证 |
 | 2026-12-28 | 本轮异常注入与异步生命周期提交 | 362（361 通过 + 1 跳过） | 新增 27 项：原子清理 3、仓库/受管存储/背景备份恢复 6、宠物控制器并发 3、音频生命周期 6、事件排序边界 3、UI 并发与背景失败恢复 6（表内按测试文件归类，少数为替换旧失败注入用例） | 临时路径不跟随符号链接、清理/恢复失败保留原始异常、背景替换保留旧备份、背景失败不改界面、音频最新曲目待播、慢保存不阻塞下一次编辑；`dart format` 0 改动、`flutter analyze --fatal-infos --fatal-warnings` 无问题、全量测试 361 通过 + 1 跳过；覆盖率门槛通过（核心 92.10%、存储 84.95%、导入导出 85.02%、整体 85.97%）；Windows/Android 原生构建与真机验收未验证 |
+| 2026-12-28 | 本轮深层稳定性与规模基准提交 | 375（374 通过 + 1 跳过） | 新增 13 项：事件仓库损坏归档/恢复 4、宠物仓库损坏归档与临时提升 1、健康检查状态与符号链接诊断 2、音频工厂失败恢复/暂停切换/销毁 3、控制器销毁在途保存 1、长期资源 Widget 3 | 损坏主文件/备份归档为 `.corrupt`/`.bak.corrupt`，复制恢复后摘要重验以文件签名缓存保持保存性能，音频工厂失败不再卡死会话；健康检查新增正常/警告/错误状态与临时路径非普通文件诊断；新增 100/1000/2000/5000/10000 条主机数据层与 Widget 基准（不代表真机帧率/流畅度）；`dart format` 0 改动、`flutter analyze --fatal-infos --fatal-warnings` 无问题、全量测试 374 通过 + 1 跳过；覆盖率门槛通过（核心 92.10%、存储 84.69%、导入导出 84.80%、整体 85.88%）；Windows/Android 真机验收与 iOS/macOS 安装未验证 |
 
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
 
@@ -202,17 +203,19 @@ macOS/Linux：
 
 `check` 会依次校验工具链版本、检查格式（含 `tool/`）、运行静态分析、带覆盖率测试并检查覆盖率门槛。提交前应全部通过。
 
-数据规模基准（2000 / 5000 / 10000 条事件，不随常规全量测试运行）：
+数据规模基准（100 / 1000 / 2000 / 5000 / 10000 条事件，不随常规全量测试运行）：
 
 ```powershell
 .\work\toolchains\flutter\bin\flutter.bat test --no-pub tool/benchmarks/event_scale_benchmark_test.dart
+.\work\toolchains\flutter\bin\flutter.bat test --no-pub tool/benchmarks/widget_scale_benchmark_test.dart
 ```
 
 ```bash
 flutter test --no-pub tool/benchmarks/event_scale_benchmark_test.dart
+flutter test --no-pub tool/benchmarks/widget_scale_benchmark_test.dart
 ```
 
-基准产物写入 `build/benchmarks/event_scale_benchmark.md` 与 `.json`，仅代表当前主机侧数据层耗时，不代表真机帧率、滚动流畅度或动画性能。五平台逐项验收步骤与证据要求见 [五平台验收表](docs/PLATFORM_ACCEPTANCE.md)。
+基准产物写入 `build/benchmarks/event_scale_benchmark.md/.json` 与 `build/benchmarks/widget_scale_benchmark.md/.json`。数据层基准仅代表当前主机侧数据耗时；Widget 基准为无 GPU 的 WidgetTester 软件渲染器墙钟耗时，不代表真机 GPU 帧时间、滚动流畅度或移动端内存；Widget 基准使用未来事件以隔离宠物完成奖励积压。五平台逐项验收步骤与证据要求见 [五平台验收表](docs/PLATFORM_ACCEPTANCE.md)。
 
 ## Windows 安装包
 
@@ -290,6 +293,7 @@ work/           本地 SDK 与临时文件，不提交
 - [2026-12-28 稳定维护报告（数据健康检查、并发回归、基准与验收表）](docs/MAINTENANCE_REPORT_2026-12-28.md)
 - [2026-12-28 稳定维护报告（第二轮：底层稳定性修复与回归测试）](docs/MAINTENANCE_REPORT_2026-12-28_ROUND2.md)
 - [2026-12-28 稳定维护报告（第三轮：异常注入与异步生命周期）](docs/MAINTENANCE_REPORT_2026-12-28_ROUND3.md)
+- [2026-12-28 稳定维护报告（第四轮：深层稳定性、并发与规模基准）](docs/MAINTENANCE_REPORT_2026-12-28_ROUND4.md)
 - [隐私政策](docs/PRIVACY.md)
 - [发布检查清单](docs/RELEASE_CHECKLIST.md)
 - [项目视觉与功能说明书（PDF）](docs/COUNTDOWN_DAYS_SHOWCASE.pdf)

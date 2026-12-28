@@ -47,7 +47,10 @@ class JsonFileCountdownRepository implements CountdownRepository {
   final CountdownDirectoryProvider _directoryProvider;
   final DateTime Function() _clock;
   Future<void> _operationQueue = Future<void>.value();
-  bool _primaryNeedsRecovery = false;
+  bool _primaryValidated = false;
+  bool _backupValidated = false;
+  _FileSignature? _primarySignature;
+  _FileSignature? _backupSignature;
 
   @override
   Future<List<CountdownEvent>?> load() => _enqueue(_load);
@@ -62,19 +65,23 @@ class JsonFileCountdownRepository implements CountdownRepository {
     if (await files.primary.exists()) {
       try {
         final events = await _read(files.primary);
-        _primaryNeedsRecovery = false;
+        _markPrimaryValidated(await _signature(files.primary));
         return events;
       } on FormatException {
+        _clearPrimaryValidation();
         if (await files.backup.exists()) {
-          _primaryNeedsRecovery = true;
-          return _read(files.backup);
+          final events = await _read(files.backup);
+          _markBackupValidated(await _signature(files.backup));
+          return events;
         }
         rethrow;
       }
     }
 
     if (await files.backup.exists()) {
-      return _read(files.backup);
+      final events = await _read(files.backup);
+      _markBackupValidated(await _signature(files.backup));
+      return events;
     }
     return null;
   }
@@ -116,31 +123,70 @@ class JsonFileCountdownRepository implements CountdownRepository {
       await deleteTemporaryArtifactQuietly(files.temporary);
       await files.temporary.writeAsString(payload, flush: true);
       if (await files.primary.exists()) {
-        if (_primaryNeedsRecovery) {
-          await files.primary.delete();
-        } else {
-          if (await files.backup.exists()) {
-            await files.backup.delete();
-          }
-          await files.primary.rename(files.backup.path);
-        }
+        await _rotatePrimaryToBackup(files);
       }
 
       await files.temporary.rename(files.primary.path);
-      _primaryNeedsRecovery = false;
-    } on Object {
-      try {
-        if (!await files.primary.exists() && await files.backup.exists()) {
-          await files.backup.copy(files.primary.path);
-        }
-      } on FileSystemException {
-        // Recovery from the .bak file remains available on the next load.
+      _markPrimaryValidated(await _signature(files.primary));
+      if (await files.backup.exists()) {
+        _markBackupValidated(await _signature(files.backup));
+      } else {
+        _clearBackupValidation();
       }
+    } on Object {
+      _clearPrimaryValidation();
+      _clearBackupValidation();
+      await _restorePrimaryFromBackupIfMissing(files);
       // A failed save must never leave a valid .tmp behind that a later load
       // would promote as if the save had succeeded.
       await deleteTemporaryArtifactQuietly(files.temporary);
       rethrow;
     }
+  }
+
+  Future<void> _rotatePrimaryToBackup(_RepositoryFiles files) async {
+    final primarySignature = await _signature(files.primary);
+    if (!_primaryValidated ||
+        primarySignature == null ||
+        primarySignature != _primarySignature) {
+      if (await _isValidStoreFile(files.primary)) {
+        _markPrimaryValidated(primarySignature);
+      } else {
+        _clearPrimaryValidation();
+      }
+    }
+    if (!_primaryValidated) {
+      if (!await preserveDamagedRegularFile(files.primary)) {
+        throw const FileSystemException(
+          'Damaged countdown store could not be preserved.',
+        );
+      }
+      await files.primary.delete();
+      _clearPrimaryValidation();
+      return;
+    }
+    if (await files.backup.exists()) {
+      final backupSignature = await _signature(files.backup);
+      if (!_backupValidated ||
+          backupSignature == null ||
+          backupSignature != _backupSignature) {
+        if (await _isValidStoreFile(files.backup)) {
+          _markBackupValidated(backupSignature);
+        } else {
+          _clearBackupValidation();
+        }
+      }
+      if (!_backupValidated &&
+          !await preserveDamagedRegularFile(files.backup)) {
+        throw const FileSystemException(
+          'Damaged countdown backup could not be preserved.',
+        );
+      }
+      await files.backup.delete();
+    }
+    await files.primary.rename(files.backup.path);
+    _markBackupValidated(primarySignature);
+    _clearPrimaryValidation();
   }
 
   Future<List<CountdownEvent>?> _recoverTemporary(
@@ -169,25 +215,105 @@ class JsonFileCountdownRepository implements CountdownRepository {
         // The valid temporary file supersedes a corrupt primary file.
       }
 
+      _primaryValidated = primaryIsValid;
+      _primarySignature = primaryIsValid
+          ? await _signature(files.primary)
+          : null;
       if (primaryIsValid) {
-        if (await files.backup.exists()) {
-          await files.backup.delete();
-        }
-        await files.primary.rename(files.backup.path);
+        await _rotatePrimaryToBackup(files);
       } else {
+        if (!await preserveDamagedRegularFile(files.primary)) {
+          // Leave the damaged primary and pending temporary file untouched;
+          // the regular load path can still fall back to a valid .bak.
+          return null;
+        }
         await files.primary.delete();
       }
     }
 
     try {
       await files.temporary.rename(files.primary.path);
-      _primaryNeedsRecovery = false;
+      _markPrimaryValidated(await _signature(files.primary));
       return temporaryEvents;
     } on Object {
-      if (!await files.primary.exists() && await files.backup.exists()) {
-        await files.backup.copy(files.primary.path);
-      }
+      _clearPrimaryValidation();
+      _clearBackupValidation();
+      await _restorePrimaryFromBackupIfMissing(files);
       rethrow;
+    }
+  }
+
+  void _markPrimaryValidated(_FileSignature? signature) {
+    _primaryValidated = signature != null;
+    _primarySignature = signature;
+  }
+
+  void _markBackupValidated(_FileSignature? signature) {
+    _backupValidated = signature != null;
+    _backupSignature = signature;
+  }
+
+  void _clearPrimaryValidation() {
+    _primaryValidated = false;
+    _primarySignature = null;
+  }
+
+  void _clearBackupValidation() {
+    _backupValidated = false;
+    _backupSignature = null;
+  }
+
+  Future<_FileSignature?> _signature(File file) async {
+    try {
+      final stat = await file.stat();
+      if (stat.type != FileSystemEntityType.file) {
+        return null;
+      }
+      return (
+        modifiedMicros: stat.modified.microsecondsSinceEpoch,
+        size: stat.size,
+      );
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  Future<bool> _isValidStoreFile(File file) async {
+    try {
+      await _read(file);
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
+  Future<void> _restorePrimaryFromBackupIfMissing(
+    _RepositoryFiles files,
+  ) async {
+    try {
+      if (await files.primary.exists() || !await files.backup.exists()) {
+        return;
+      }
+      final backupPayload = await files.backup.readAsString();
+      CountdownStoreCodec.decode(backupPayload);
+      await files.backup.copy(files.primary.path);
+      final restoredPayload = await files.primary.readAsString();
+      if (restoredPayload != backupPayload) {
+        throw const FileSystemException('Restored countdown store differs.');
+      }
+      CountdownStoreCodec.decode(restoredPayload);
+      _markPrimaryValidated(await _signature(files.primary));
+      _markBackupValidated(await _signature(files.backup));
+    } on Object {
+      _clearPrimaryValidation();
+      _clearBackupValidation();
+      try {
+        if (await files.primary.exists()) {
+          await deleteTemporaryArtifactQuietly(files.primary);
+        }
+      } on Object {
+        // Keep the original save failure and the verified backup intact.
+      }
     }
   }
 
@@ -342,6 +468,8 @@ class MemoryCountdownRepository implements CountdownRepository {
     return result;
   }
 }
+
+typedef _FileSignature = ({int modifiedMicros, int size});
 
 class _RepositoryFiles {
   const _RepositoryFiles({

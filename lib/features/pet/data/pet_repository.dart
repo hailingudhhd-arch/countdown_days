@@ -29,7 +29,6 @@ class JsonFilePetRepository implements PetRepository {
 
   final Future<Directory> Function() _directoryProvider;
   Future<void> _operationQueue = Future<void>.value();
-  bool _primaryNeedsRecovery = false;
 
   @override
   Future<PetCompanion?> load() => _enqueue(_load);
@@ -57,11 +56,9 @@ class JsonFilePetRepository implements PetRepository {
     if (await files.primary.exists()) {
       try {
         final companion = await _read(files.primary);
-        _primaryNeedsRecovery = false;
         return companion;
       } on FormatException {
         if (await files.backup.exists()) {
-          _primaryNeedsRecovery = true;
           return _read(files.backup);
         }
         rethrow;
@@ -88,27 +85,68 @@ class JsonFilePetRepository implements PetRepository {
       _decode(persisted);
 
       if (await files.primary.exists()) {
-        if (_primaryNeedsRecovery) {
-          await files.primary.delete();
-        } else {
-          if (await files.backup.exists()) {
-            await files.backup.delete();
-          }
-          await files.primary.rename(files.backup.path);
-        }
+        await _rotatePrimaryToBackup(files);
       }
       await files.temporary.rename(files.primary.path);
-      _primaryNeedsRecovery = false;
     } on Object {
-      try {
-        if (!await files.primary.exists() && await files.backup.exists()) {
-          await files.backup.copy(files.primary.path);
-        }
-      } on FileSystemException {
-        // Recovery from the .bak file remains available on the next load.
-      }
+      await _restorePrimaryFromBackupIfMissing(files);
       await deleteTemporaryArtifactQuietly(files.temporary);
       rethrow;
+    }
+  }
+
+  Future<void> _rotatePrimaryToBackup(_PetFiles files) async {
+    if (!await _isValidPetFile(files.primary)) {
+      if (!await preserveDamagedRegularFile(files.primary)) {
+        throw const FileSystemException(
+          'Damaged pet companion could not be preserved.',
+        );
+      }
+      await files.primary.delete();
+      return;
+    }
+    if (await files.backup.exists()) {
+      if (!await _isValidPetFile(files.backup) &&
+          !await preserveDamagedRegularFile(files.backup)) {
+        throw const FileSystemException(
+          'Damaged pet companion backup could not be preserved.',
+        );
+      }
+      await files.backup.delete();
+    }
+    await files.primary.rename(files.backup.path);
+  }
+
+  Future<void> _restorePrimaryFromBackupIfMissing(_PetFiles files) async {
+    try {
+      if (await files.primary.exists() || !await files.backup.exists()) {
+        return;
+      }
+      final backupPayload = await files.backup.readAsString();
+      _decode(backupPayload);
+      await files.backup.copy(files.primary.path);
+      final restoredPayload = await files.primary.readAsString();
+      if (restoredPayload != backupPayload) {
+        throw const FileSystemException('Restored pet companion differs.');
+      }
+      _decode(restoredPayload);
+    } on Object {
+      try {
+        if (await files.primary.exists()) {
+          await deleteTemporaryArtifactQuietly(files.primary);
+        }
+      } on Object {
+        // Keep the original save failure and the verified backup intact.
+      }
+    }
+  }
+
+  Future<bool> _isValidPetFile(File file) async {
+    try {
+      await _read(file);
+      return true;
+    } on Object {
+      return false;
     }
   }
 
@@ -136,27 +174,20 @@ class JsonFilePetRepository implements PetRepository {
         // The valid temporary file supersedes a corrupt primary file.
       }
       if (primaryIsValid) {
-        if (await files.backup.exists()) {
-          await files.backup.delete();
-        }
-        await files.primary.rename(files.backup.path);
+        await _rotatePrimaryToBackup(files);
       } else {
+        if (!await preserveDamagedRegularFile(files.primary)) {
+          return null;
+        }
         await files.primary.delete();
       }
     }
 
     try {
       await files.temporary.rename(files.primary.path);
-      _primaryNeedsRecovery = false;
       return temporaryCompanion;
     } on Object {
-      try {
-        if (!await files.primary.exists() && await files.backup.exists()) {
-          await files.backup.copy(files.primary.path);
-        }
-      } on FileSystemException {
-        // Recovery from the .bak file remains available on the next load.
-      }
+      await _restorePrimaryFromBackupIfMissing(files);
       rethrow;
     }
   }
