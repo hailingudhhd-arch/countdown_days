@@ -5,7 +5,7 @@
 - 版本基线：`pubspec.yaml` 的 `0.1.2+3`（版本名 `0.1.2`，构建号 `3`）
 - 工具链：Flutter `3.47.1`、Dart `3.13.1`，固定值见 `toolchain_versions.json`
 - 应用标识：Android/Linux/Windows 为 `io.github.hailingudhhd.countdown_days`，iOS/macOS Bundle ID 为 `io.github.hailingudhhd.countdownDays`
-- 测试基线：302 项 Flutter 单元/组件测试（301 通过、1 项仅 Windows 用例在 Linux 跳过；2026-12-28 本地运行）
+- 测试基线：323 项 Flutter 单元/组件测试（322 通过、1 项仅 Windows 用例在 Linux 跳过；2026-12-28 本地运行）
 
 ## 1. 系统上下文
 
@@ -60,8 +60,9 @@ lib/
       data/
         countdown_store_codec.dart  唯一 JSON 编解码与 SHA-256 完整性校验入口
         countdown_exchange.dart     导入预览、重复检测、合并/替换计划、导出筛选与命名
-        data/full_backup.dart         完整备份 .cdbak：ZIP 打包、全资源 SHA-256、暂存/提交事务与启动恢复
-countdown_repository.dart   事件 JSON 原子读写、.bak/.tmp 恢复、快照备份
+        full_backup.dart            完整备份 .cdbak：ZIP 打包、全资源 SHA-256、暂存/提交事务与启动恢复
+        data_health_check.dart      只读数据健康检查（事件文件/备份/临时文件/资源引用）
+        countdown_repository.dart   事件 JSON 原子读写、.bak/.tmp 恢复、快照备份
         managed_blob_store.dart     封面/音频文件原子存储与路径校验
         cover_image_store.dart      10 MB 封面上限与扩展名校验
         audio_file_store.dart       50 MB 自定义音频存储
@@ -72,6 +73,7 @@ countdown_repository.dart   事件 JSON 原子读写、.bak/.tmp 恢复、快照
         countdown_calendar.dart     月历视图
         countdown_overview_sheet.dart 倒数概览与未来 12 个月柱状图
         countdown_data_transfer_dialogs.dart JSON 导入预览、导出、保存/选择文件
+        countdown_data_health_dialog.dart 只读数据健康检查报告对话框
         countdown_templates.dart    5 个快速模板
         countdown_audio_player.dart 全局音频预览会话与清理
         countdown_audio_backend_io.dart 桌面/iOS media_kit 与 Android MediaPlayer 适配
@@ -94,6 +96,7 @@ shaders/liquid_glass.frag           自定义液态玻璃片元着色器
 assets/                             壁纸、封面素材、内置音频目录与许可证
 test/                               镜像 lib 的单元与组件测试
 tool/                               工具链校验、覆盖率报告、发布校验
+tool/benchmarks/                    数据规模基准（2000/5000/10000 条事件，非全量测试）
 scripts/                            本地引导、诊断、检查与 Windows 打包脚本
 ```
 
@@ -111,6 +114,7 @@ scripts/                            本地引导、诊断、检查与 Windows �
 - `CountdownController` 默认使用 `JsonFileCountdownRepository`、`FileCoverImageStore`、`FileAudioFileStore`。
 - 设置与宠物默认使用 `JsonFileGlassSettingsStore`、`FileAppBackgroundStore`、`JsonFilePetRepository`。
 - 测试可通过 `App` 构造参数注入内存仓库、固定时钟、内存媒体存储、内存设置/宠物仓库与假音频播放器。
+- 真实运行模式（`repository == null`）默认装配 `DataHealthCheckService`，并将 `DataHealthChecker` 传给首页；测试/内存模式默认不启用，可由 `App(dataHealthChecker: ...)` 显式注入。首页在 `initState` 首帧后异步调用健康检查，不阻塞首屏。
 - Android 真实运行时监听事件变化，防抖 180 ms 后通过 `AndroidCountdownAlarmBridge` 同步到期闹钟；Windows 初始化 `WindowsBackgroundBridge` 接收隐藏到托盘和 DWM 渲染状态事件。
 
 ## 4. 倒数日领域与状态流
@@ -182,6 +186,15 @@ countdown_days/
 - `createBackupSnapshot` 用于破坏性导入前备份：写入 `backups/pre-import-*.json.tmp`，回读并再次 decode 校验后重命名为正式快照，再按原因只保留最新 10 份。
 - JSON 导入预览对引用本机封面/音频路径的事件发出警告：路径原样保留、媒体不随 JSON 打包，跨设备可能失效，应改用 `.cdbak`。
 - 事件排序与封面检查缓存：`CountdownController.events` 在状态窗口内复用不可变排序结果，跨过目标时间、数据修改或时钟回拨时重建；封面状态按受管路径缓存，避免每帧重复 stat。
+
+### 5.3 数据健康检查（只读）
+
+`lib/features/countdowns/data/data_health_check.dart` 定义 `DataHealthChecker`、`DataHealthReport`、`DataHealthIssue` 与只读实现 `DataHealthCheckService`；`countdown_data_health_dialog.dart` 只负责展示报告。
+
+- 检查范围：主事件文件 `countdowns.v1.json`（解析与 SHA-256 校验）、同目录 `.bak`/`.tmp`、`backups/*.json`（单份不超过 20 MB 时逐份调用 `CountdownStoreCodec.decode`；超限给出“未校验”提示）、`backups/full-import-journal.json`、`staging/` 子目录，以及当前事件引用的封面/音频是否存在且非空和受管 `covers/`、`sounds/` 中无引用的资源。
+- 只报告不修复：不写文件、不恢复 `.tmp`/`.bak`、不修改事务日志、不移动或删除任何资源；修复与清理必须走既有仓库恢复、完整备份恢复或用户确认的孤儿清理路径。
+- 避免误导：目录提供方不可用时返回 `health_check_unavailable` 报告；事件文件读取失败（`hasReadError = true`）时跳过资源引用扫描并给出提示，避免将仍被引用的资源误报为孤儿。
+- 入口：真实模式首页首帧后异步检查一次，存在问题时 SnackBar 提示数量并可打开报告；设置“数据迁移与备份”中的“检查数据健康”按钮可手动重试。报告按错误/提示展示统计、问题详情与处理建议，并声明只读。
 
 ## 6. JSON 导入导出与事务
 
@@ -311,6 +324,8 @@ Android 权限仅围绕到期提醒与本地媒体：`POST_NOTIFICATIONS`、`SCH
 ## 10. 测试与交付流水线
 
 - `test/` 按领域、数据、应用、界面拆分，存储与组件测试使用 `Memory*` 实现和临时目录，避免触碰真实用户数据。
+- 数据规模基准位于 `tool/benchmarks/event_scale_benchmark_test.dart`，不放在 `test/` 下，不随常规全量测试执行；运行命令为 `flutter test --no-pub tool/benchmarks/event_scale_benchmark_test.dart`，输出 `build/benchmarks/event_scale_benchmark.md` 与 `.json`。
+- 五平台验收等级、逐项清单与发布门禁见 `docs/PLATFORM_ACCEPTANCE.md`；测试/CI 通过不能替代平台运行验证。
 - 覆盖率由 `tool/coverage_report.dart` 从 `coverage/lcov.info` 统计并强制门槛：核心业务 ≥ 90%、存储 ≥ 83%、导入导出 ≥ 84%、全量 `lib/` ≥ 82%。
 - `.github/workflows/ci.yml` 包含 `quality`、`dependency-audit`、Android/Linux/Windows/macOS/iOS 五个平台构建以及 `summary` 汇总 job；工具链版本固定，外部 action 固定 commit SHA。
 - `.github/workflows/release.yml` 在 `v*.*.*` 标签触发，依次执行 `validate`、复用 CI 的 `ci` 与 `publish`。当前尚未推送正式版本标签，Android/macOS/Windows 分发签名仍需在正式商店发布前配置。
@@ -322,3 +337,4 @@ Android 权限仅围绕到期提醒与本地媒体：`POST_NOTIFICATIONS`、`SCH
 3. 媒体文件必须通过 `ManagedFileStore` / `FileAppBackgroundStore` 保存，删除前必须校验路径位于受管目录。
 4. 导入前必须先完成只读预览与校验，确认后先创建 `pre-import` 快照；失败必须回滚且不得覆盖现有数据。
 5. 新增平台能力时同步更新 `docs/PLATFORM_COMPATIBILITY.md` 的验证状态，不能把“CI 构建通过”写成“真机验证通过”。
+6. 数据健康检查必须保持只读：不得自动修复、移动、删除或覆盖任何事件、备份、临时文件与资源；发现异常只报告并引导用户走既有恢复或确认清理流程。

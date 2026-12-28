@@ -14,6 +14,7 @@ import 'package:countdown_days/features/countdowns/application/countdown_control
 import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
 import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
+import 'package:countdown_days/features/countdowns/data/data_health_check.dart';
 import 'package:countdown_days/features/countdowns/data/full_backup.dart';
 import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_audio_player.dart';
@@ -36,6 +37,7 @@ class App extends StatefulWidget {
     this.backgroundStore,
     this.audioFileStore,
     this.fullBackupService,
+    this.dataHealthChecker,
     this.glassSettingsStore,
     this.launchAtStartupService,
     this.petRepository,
@@ -53,6 +55,7 @@ class App extends StatefulWidget {
   final AppBackgroundStore? backgroundStore;
   final AudioFileStore? audioFileStore;
   final FullBackupService? fullBackupService;
+  final DataHealthChecker? dataHealthChecker;
   final GlassSettingsStore? glassSettingsStore;
   final LaunchAtStartupService? launchAtStartupService;
   final PetRepository? petRepository;
@@ -71,6 +74,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   final GlobalKey<ScaffoldMessengerState> _scaffoldMessengerKey =
       GlobalKey<ScaffoldMessengerState>();
   late final CountdownController _controller;
+  late final DataHealthChecker? _dataHealthChecker;
   late final GlassSettingsStore _glassSettingsStore;
   late final AppBackgroundStore _backgroundStore;
   late final LaunchAtStartupService _launchAtStartupService;
@@ -110,6 +114,14 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     final fixedNow = widget.now;
     final clock = widget.clock ?? (fixedNow == null ? null : () => fixedNow);
+    _dataHealthChecker =
+        widget.dataHealthChecker ??
+        (widget.repository == null
+            ? DataHealthCheckService(
+                directoryProvider: getCountdownApplicationSupportDirectory,
+                clock: clock,
+              )
+            : null);
     _glassSettingsStore =
         widget.glassSettingsStore ??
         (widget.repository == null
@@ -355,6 +367,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       scaffoldMessengerKey: _scaffoldMessengerKey,
       home: CountdownHomeScreen(
         controller: _controller,
+        dataHealthChecker: _dataHealthChecker,
         coverPicker: widget.coverPicker,
         soundPicker: widget.soundPicker,
         audioPlayerFactory: widget.audioPlayerFactory,

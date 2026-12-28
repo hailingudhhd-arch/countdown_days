@@ -1,0 +1,720 @@
+import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
+import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
+import 'package:countdown_days/features/countdowns/data/countdown_store_codec.dart';
+import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
+import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
+import 'package:countdown_days/platform/platform_io.dart';
+
+/// Upper bound for JSON backup snapshots validated during a health check.
+/// Larger snapshots are reported as unchecked instead of being loaded into
+/// memory on startup.
+const int maximumHealthCheckBackupBytes = 20 * 1024 * 1024;
+
+enum DataHealthSeverity { warning, error }
+
+class DataHealthIssue {
+  const DataHealthIssue({
+    required this.code,
+    required this.severity,
+    required this.title,
+    required this.detail,
+    required this.recommendation,
+  });
+
+  final String code;
+  final DataHealthSeverity severity;
+  final String title;
+  final String detail;
+  final String recommendation;
+}
+
+class DataHealthReport {
+  const DataHealthReport({
+    required this.checkedAt,
+    required this.eventCount,
+    required this.backupFileCount,
+    required this.checkedBackupFileCount,
+    required this.managedResourceCount,
+    required this.referencedResourceCount,
+    required this.orphanResourceCount,
+    required this.missingResourceCount,
+    required this.temporaryFileCount,
+    required this.stagingDirectoryCount,
+    required this.issues,
+  });
+
+  final DateTime checkedAt;
+  final int eventCount;
+  final int backupFileCount;
+  final int checkedBackupFileCount;
+  final int managedResourceCount;
+  final int referencedResourceCount;
+  final int orphanResourceCount;
+  final int missingResourceCount;
+  final int temporaryFileCount;
+  final int stagingDirectoryCount;
+  final List<DataHealthIssue> issues;
+
+  bool get isHealthy => issues.isEmpty;
+
+  int get errorCount => issues
+      .where((issue) => issue.severity == DataHealthSeverity.error)
+      .length;
+
+  int get warningCount => issues
+      .where((issue) => issue.severity == DataHealthSeverity.warning)
+      .length;
+}
+
+abstract interface class DataHealthChecker {
+  Future<DataHealthReport> check({
+    required List<CountdownEvent> events,
+    bool hasReadError = false,
+    String? readErrorMessage,
+  });
+}
+
+/// Read-only integrity inspection of event data, backup files, temporary
+/// artifacts and managed media references. It never repairs, moves or deletes
+/// files; recovery remains in the repository and full-backup recovery paths.
+class DataHealthCheckService implements DataHealthChecker {
+  DataHealthCheckService({
+    required this.directoryProvider,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
+
+  static const String _storeFileName = 'countdowns.v1.json';
+  static const String _journalFileName = 'full-import-journal.json';
+  static final RegExp _safeResourceStem = RegExp(r'^[A-Za-z0-9_-]+$');
+
+  final CountdownDirectoryProvider directoryProvider;
+  final DateTime Function() _clock;
+
+  @override
+  Future<DataHealthReport> check({
+    required List<CountdownEvent> events,
+    bool hasReadError = false,
+    String? readErrorMessage,
+  }) async {
+    final checkedAt = _clock();
+    final eventSnapshot = List<CountdownEvent>.of(events);
+    final issues = <DataHealthIssue>[];
+
+    final Directory workspace;
+    try {
+      final root = await directoryProvider();
+      workspace = Directory(
+        '${root.path}${Platform.pathSeparator}countdown_days',
+      );
+    } on Object catch (error) {
+      return DataHealthReport(
+        checkedAt: checkedAt,
+        eventCount: eventSnapshot.length,
+        backupFileCount: 0,
+        checkedBackupFileCount: 0,
+        managedResourceCount: 0,
+        referencedResourceCount: 0,
+        orphanResourceCount: 0,
+        missingResourceCount: 0,
+        temporaryFileCount: 0,
+        stagingDirectoryCount: 0,
+        issues: <DataHealthIssue>[
+          DataHealthIssue(
+            code: 'health_check_unavailable',
+            severity: DataHealthSeverity.error,
+            title: '无法定位应用数据目录',
+            detail: '数据健康检查未能解析本地存储目录：${_brief(error)}',
+            recommendation: '请确认应用具有本地存储访问权限后重新检查；本检查未修改任何文件。',
+          ),
+        ],
+      );
+    }
+
+    final primary = File(
+      '${workspace.path}${Platform.pathSeparator}$_storeFileName',
+    );
+    final backup = File('${primary.path}.bak');
+    final temporary = File('${primary.path}.tmp');
+
+    final primaryState = await _inspectStoreFile(primary);
+    final backupState = await _inspectStoreFile(backup);
+
+    if (primaryState.state == _StoreFileState.corrupt) {
+      issues.add(
+        DataHealthIssue(
+          code: 'primary_corrupt',
+          severity: DataHealthSeverity.error,
+          title: '主事件文件无法通过完整性校验',
+          detail:
+              '$_storeFileName 无法按 schemaVersion 1/2 或 SHA-256 校验解析'
+              '（${primaryState.reason}）。'
+              '${backupState.state == _StoreFileState.valid ? '备份文件 .bak 校验有效，可作为恢复来源。' : '未找到可用的 .bak 备份。'}',
+          recommendation: '不要手动覆盖现有文件；先保留现场并导出可用备份。若应用已从 .bak 恢复读取，下次正常保存会重建主文件；否则请使用有效备份恢复。',
+        ),
+      );
+    } else if (primaryState.state == _StoreFileState.unreadable) {
+      issues.add(
+        DataHealthIssue(
+          code: 'primary_unreadable',
+          severity: DataHealthSeverity.error,
+          title: '主事件文件无法读取',
+          detail: '读取 $_storeFileName 失败：${primaryState.reason}',
+          recommendation: '检查文件权限、磁盘状态或是否被其他程序占用后重新启动应用；不要删除原文件。',
+        ),
+      );
+    } else if (primaryState.state == _StoreFileState.missing) {
+      if (backupState.state == _StoreFileState.valid) {
+        issues.add(
+          DataHealthIssue(
+            code: 'primary_missing_backup_available',
+            severity: DataHealthSeverity.warning,
+            title: '主事件文件缺失，备份文件可用',
+            detail:
+                '未找到 $_storeFileName，但 .bak 可通过校验，应用会优先使用备份内容。'
+                '备份包含 ${backupState.eventCount} 条事件。',
+            recommendation: '正常读取后进行一次保存即可重建主文件；在此之前不要删除 .bak 备份。',
+          ),
+        );
+      } else if (eventSnapshot.isNotEmpty) {
+        issues.add(
+          const DataHealthIssue(
+            code: 'event_file_missing',
+            severity: DataHealthSeverity.error,
+            title: '内存中的事件尚未落盘',
+            detail: '当前已读取到事件，但磁盘上既没有主事件文件，也没有可用备份。',
+            recommendation: '请先导出 JSON 或完整备份保存当前事件，再排查存储目录权限或磁盘空间。',
+          ),
+        );
+      }
+    }
+
+    if (backupState.state == _StoreFileState.corrupt) {
+      issues.add(
+        DataHealthIssue(
+          code: 'backup_corrupt',
+          severity: primaryState.state == _StoreFileState.valid
+              ? DataHealthSeverity.warning
+              : DataHealthSeverity.error,
+          title: '.bak 备份文件无法通过完整性校验',
+          detail:
+              '.bak 无法按 schemaVersion 1/2 或 SHA-256 校验解析（${backupState.reason}）。',
+          recommendation:
+              '不要依赖这份损坏的备份；若主文件当前有效，请尽快导出 JSON/完整备份。下次成功保存会轮换并更新 .bak。',
+        ),
+      );
+    } else if (backupState.state == _StoreFileState.unreadable) {
+      issues.add(
+        DataHealthIssue(
+          code: 'backup_unreadable',
+          severity: DataHealthSeverity.warning,
+          title: '.bak 备份文件无法读取',
+          detail: '读取 .bak 失败：${backupState.reason}',
+          recommendation: '检查文件权限或磁盘状态；先保留该文件，不要直接覆盖。',
+        ),
+      );
+    }
+
+    var temporaryFileCount = 0;
+    if (await temporary.exists()) {
+      temporaryFileCount += 1;
+      final temporaryState = await _inspectStoreFile(temporary);
+      if (temporaryState.state == _StoreFileState.valid) {
+        issues.add(
+          DataHealthIssue(
+            code: 'temporary_valid_pending',
+            severity: DataHealthSeverity.warning,
+            title: '检测到有效的未完成写入临时文件',
+            detail:
+                '$_storeFileName.tmp 内容有效（${temporaryState.eventCount} 条事件），'
+                '说明上次写入可能在替换主文件前中断。',
+            recommendation: '不要手动删除该临时文件；重新启动或重新载入数据，由现有恢复流程完成提升。',
+          ),
+        );
+      } else if (temporaryState.state == _StoreFileState.corrupt) {
+        issues.add(
+          DataHealthIssue(
+            code: 'temporary_invalid_leftover',
+            severity: DataHealthSeverity.warning,
+            title: '存在损坏的遗留临时文件',
+            detail:
+                '$_storeFileName.tmp 无法通过校验（${temporaryState.reason}），不会覆盖主文件或备份。',
+            recommendation: '确认主文件或备份有效后，可由你手动保留排查或清理该临时文件；检查器不会自动删除。',
+          ),
+        );
+      } else if (temporaryState.state == _StoreFileState.unreadable) {
+        issues.add(
+          DataHealthIssue(
+            code: 'temporary_unreadable',
+            severity: DataHealthSeverity.warning,
+            title: '遗留临时文件无法读取',
+            detail: '读取 $_storeFileName.tmp 失败：${temporaryState.reason}',
+            recommendation: '检查文件占用与权限；检查器不会自动删除该文件。',
+          ),
+        );
+      }
+    }
+
+    var backupFileCount = 0;
+    var checkedBackupFileCount = 0;
+    final staleBackupNames = <String>[];
+    var hasImportJournal = false;
+    final backupsDirectory = Directory(
+      '${workspace.path}${Platform.pathSeparator}backups',
+    );
+    if (await backupsDirectory.exists()) {
+      try {
+        await for (final entity in backupsDirectory.list(followLinks: false)) {
+          if (entity is! File) {
+            continue;
+          }
+          final name = _baseName(entity.path);
+          if (name == _journalFileName) {
+            hasImportJournal = true;
+            continue;
+          }
+          if (name.endsWith('.tmp')) {
+            temporaryFileCount += 1;
+            staleBackupNames.add(name);
+            continue;
+          }
+          if (!name.endsWith('.json')) {
+            continue;
+          }
+          backupFileCount += 1;
+          final FileStat stat;
+          try {
+            stat = await entity.stat();
+          } on FileSystemException catch (error) {
+            issues.add(
+              DataHealthIssue(
+                code: 'backup_unreadable',
+                severity: DataHealthSeverity.warning,
+                title: '备份快照无法读取',
+                detail: '$name 无法读取状态：${error.message}',
+                recommendation: '检查文件权限或磁盘状态；先保留该文件，不要直接覆盖。',
+              ),
+            );
+            continue;
+          }
+          if (stat.size > maximumHealthCheckBackupBytes) {
+            issues.add(
+              DataHealthIssue(
+                code: 'backup_unchecked_too_large',
+                severity: DataHealthSeverity.warning,
+                title: '备份快照超过检查大小上限',
+                detail: '$name 超过 20 MB，本次未加载校验。',
+                recommendation: '可手动确认该备份是否仍需要；检查器不会自动删除或修改它。',
+              ),
+            );
+            continue;
+          }
+          final state = await _inspectStoreFile(entity);
+          if (state.state == _StoreFileState.valid) {
+            checkedBackupFileCount += 1;
+          } else {
+            issues.add(
+              DataHealthIssue(
+                code: 'backup_file_corrupt',
+                severity: DataHealthSeverity.warning,
+                title: '备份快照无法通过完整性校验',
+                detail:
+                    '$name 校验失败：${state.reason.isEmpty ? '文件无法解析' : state.reason}',
+                recommendation: '其他备份与主文件不受影响；请保留主文件并确认仍有可用备份，检查器不会自动删除损坏快照。',
+              ),
+            );
+          }
+        }
+      } on FileSystemException catch (error) {
+        issues.add(
+          DataHealthIssue(
+            code: 'backups_scan_failed',
+            severity: DataHealthSeverity.warning,
+            title: '备份目录扫描失败',
+            detail: '无法列出 backups 目录：${error.message}',
+            recommendation: '检查数据目录权限或磁盘状态后重新检查。',
+          ),
+        );
+      }
+    }
+
+    if (hasImportJournal) {
+      issues.add(
+        const DataHealthIssue(
+          code: 'import_journal_pending',
+          severity: DataHealthSeverity.error,
+          title: '存在未完成的完整备份导入恢复日志',
+          detail: '检测到 $_journalFileName，说明上次完整备份导入中断或自动恢复尚未完成。',
+          recommendation: '请勿删除日志、暂存目录或备份文件；重新启动应用触发自动恢复。若持续存在，先保留现场并检查存储权限。',
+        ),
+      );
+    }
+    if (staleBackupNames.isNotEmpty) {
+      issues.add(
+        DataHealthIssue(
+          code: 'backup_temporary_leftover',
+          severity: DataHealthSeverity.warning,
+          title: '备份目录存在遗留临时文件',
+          detail:
+              'backups 目录中有 ${staleBackupNames.length} 个 .tmp 文件'
+              '（${_samples(staleBackupNames)}）。',
+          recommendation: '应用会在后续备份或启动恢复流程中按需清理；检查器只报告，不会自动删除。',
+        ),
+      );
+    }
+
+    var stagingDirectoryCount = 0;
+    final stagingRoot = Directory(
+      '${workspace.path}${Platform.pathSeparator}staging',
+    );
+    if (await stagingRoot.exists()) {
+      try {
+        await for (final entity in stagingRoot.list(followLinks: false)) {
+          if (entity is Directory) {
+            stagingDirectoryCount += 1;
+          }
+        }
+      } on FileSystemException catch (error) {
+        issues.add(
+          DataHealthIssue(
+            code: 'staging_scan_failed',
+            severity: DataHealthSeverity.warning,
+            title: '导入暂存目录扫描失败',
+            detail: '无法列出 staging 目录：${error.message}',
+            recommendation: '检查数据目录权限或磁盘状态后重新检查。',
+          ),
+        );
+      }
+    }
+    if (stagingDirectoryCount > 0) {
+      issues.add(
+        DataHealthIssue(
+          code: 'staging_leftover',
+          severity: DataHealthSeverity.warning,
+          title: '存在遗留的导入暂存目录',
+          detail: 'staging 目录中有 $stagingDirectoryCount 个未清理的暂存子目录。',
+          recommendation: '重新启动应用会尝试自动清理；若持续累积，请检查目录权限。检查器不会自动删除。',
+        ),
+      );
+    }
+
+    var managedResourceCount = 0;
+    var referencedResourceCount = 0;
+    var orphanResourceCount = 0;
+    var missingResourceCount = 0;
+
+    if (hasReadError) {
+      issues.add(
+        DataHealthIssue(
+          code: 'resource_check_skipped',
+          severity: DataHealthSeverity.warning,
+          title: '资源引用检查已跳过',
+          detail:
+              '事件数据当前未能成功读取，无法可靠判断封面/音频引用与孤儿资源，'
+              '为避免把仍被引用的文件误判为无用资源，本次不执行资源扫描。'
+              '${readErrorMessage == null || readErrorMessage.trim().isEmpty ? '' : '当前读取错误：$readErrorMessage'}',
+          recommendation: '先解决事件读取问题并重新载入数据，再重新运行数据健康检查。',
+        ),
+      );
+    } else {
+      final coverReferences = <String, _MediaReference>{};
+      final soundReferences = <String, _MediaReference>{};
+      for (final event in eventSnapshot) {
+        _addReference(event.coverImagePath, event.title, coverReferences);
+        _addReference(event.soundPath, event.title, soundReferences);
+      }
+      referencedResourceCount = coverReferences.length + soundReferences.length;
+
+      missingResourceCount += await _checkMissingReferences(
+        coverReferences,
+        kindLabel: '封面',
+        issueCode: 'missing_cover_references',
+        issues: issues,
+      );
+      missingResourceCount += await _checkMissingReferences(
+        soundReferences,
+        kindLabel: '音频',
+        issueCode: 'missing_audio_references',
+        issues: issues,
+      );
+
+      final coverScan = await _scanManagedDirectory(
+        Directory('${workspace.path}${Platform.pathSeparator}covers'),
+        allowedExtensions: allowedCoverImageExtensions,
+        referenced: coverReferences,
+      );
+      final soundScan = await _scanManagedDirectory(
+        Directory('${workspace.path}${Platform.pathSeparator}sounds'),
+        allowedExtensions: allowedAudioFileExtensions,
+        referenced: soundReferences,
+      );
+      managedResourceCount = coverScan.managedCount + soundScan.managedCount;
+      orphanResourceCount =
+          coverScan.orphanNames.length + soundScan.orphanNames.length;
+      for (final error in <String?>[coverScan.error, soundScan.error]) {
+        if (error != null) {
+          issues.add(
+            DataHealthIssue(
+              code: 'resource_scan_failed',
+              severity: DataHealthSeverity.warning,
+              title: '资源目录扫描失败',
+              detail: error,
+              recommendation: '检查数据目录权限或磁盘状态后重新检查。',
+            ),
+          );
+        }
+      }
+      if (orphanResourceCount > 0) {
+        final samples = <String>[
+          ...coverScan.orphanNames,
+          ...soundScan.orphanNames,
+        ];
+        issues.add(
+          DataHealthIssue(
+            code: 'orphan_resources',
+            severity: DataHealthSeverity.warning,
+            title: '发现未被事件引用的受管资源',
+            detail:
+                '共发现 $orphanResourceCount 个无引用文件'
+                '（封面 ${coverScan.orphanNames.length} 个、音频 ${soundScan.orphanNames.length} 个：'
+                '${_samples(samples)}）。',
+            recommendation: '在设置中运行“扫描无用资源”并在确认后再清理，或先导出完整备份；本检查不会删除任何文件。',
+          ),
+        );
+      }
+    }
+
+    return DataHealthReport(
+      checkedAt: checkedAt,
+      eventCount: eventSnapshot.length,
+      backupFileCount: backupFileCount,
+      checkedBackupFileCount: checkedBackupFileCount,
+      managedResourceCount: managedResourceCount,
+      referencedResourceCount: referencedResourceCount,
+      orphanResourceCount: orphanResourceCount,
+      missingResourceCount: missingResourceCount,
+      temporaryFileCount: temporaryFileCount,
+      stagingDirectoryCount: stagingDirectoryCount,
+      issues: List<DataHealthIssue>.unmodifiable(issues),
+    );
+  }
+
+  Future<_StoreFileInspection> _inspectStoreFile(File file) async {
+    try {
+      if (!await file.exists()) {
+        return const _StoreFileInspection(_StoreFileState.missing);
+      }
+      final decoded = CountdownStoreCodec.decode(await file.readAsString());
+      return _StoreFileInspection(
+        _StoreFileState.valid,
+        eventCount: decoded.events.length,
+      );
+    } on FormatException catch (error) {
+      return _StoreFileInspection(
+        _StoreFileState.corrupt,
+        reason: _brief(error.message),
+      );
+    } on FileSystemException catch (error) {
+      return _StoreFileInspection(
+        _StoreFileState.unreadable,
+        reason: _brief(error.message),
+      );
+    } on Object catch (error) {
+      return _StoreFileInspection(
+        _StoreFileState.corrupt,
+        reason: _brief(error),
+      );
+    }
+  }
+
+  static void _addReference(
+    String? rawPath,
+    String eventTitle,
+    Map<String, _MediaReference> target,
+  ) {
+    final path = rawPath?.trim();
+    if (path == null || path.isEmpty) {
+      return;
+    }
+    target.putIfAbsent(
+      _pathKey(path),
+      () => _MediaReference(path: path, eventTitle: eventTitle),
+    );
+  }
+
+  static Future<int> _checkMissingReferences(
+    Map<String, _MediaReference> references, {
+    required String kindLabel,
+    required String issueCode,
+    required List<DataHealthIssue> issues,
+  }) async {
+    var missing = 0;
+    final samples = <String>[];
+    for (final reference in references.values) {
+      var available = false;
+      try {
+        final file = File(reference.path);
+        if (await file.exists()) {
+          final stat = await file.stat();
+          available = stat.type == FileSystemEntityType.file && stat.size > 0;
+        }
+      } on FileSystemException {
+        available = false;
+      }
+      if (!available) {
+        missing += 1;
+        samples.add(
+          _preview(
+            reference.eventTitle.isEmpty ? '未命名事件' : reference.eventTitle,
+          ),
+        );
+      }
+    }
+    if (missing > 0) {
+      issues.add(
+        DataHealthIssue(
+          code: issueCode,
+          severity: DataHealthSeverity.warning,
+          title: '有事件的$kindLabel资源缺失或为空',
+          detail:
+              '$missing 个被引用的$kindLabel文件不存在或为空（涉及事件：${_samples(samples)}）。',
+          recommendation: '从包含这些资源的完整备份恢复，或在编辑事件时重新选择$kindLabel；检查器不会自动移除事件引用。',
+        ),
+      );
+    }
+    return missing;
+  }
+
+  static Future<_ManagedScanResult> _scanManagedDirectory(
+    Directory directory, {
+    required Set<String> allowedExtensions,
+    required Map<String, _MediaReference> referenced,
+  }) async {
+    final orphanNames = <String>[];
+    var managedCount = 0;
+    if (!await directory.exists()) {
+      return const _ManagedScanResult();
+    }
+    try {
+      await for (final entity in directory.list(followLinks: false)) {
+        if (entity is! File) {
+          continue;
+        }
+        final name = _baseName(entity.path);
+        if (!_isManagedResourceFileName(name, allowedExtensions)) {
+          continue;
+        }
+        final FileStat stat;
+        try {
+          stat = await entity.stat();
+        } on FileSystemException {
+          continue;
+        }
+        if (stat.type != FileSystemEntityType.file) {
+          continue;
+        }
+        managedCount += 1;
+        if (!referenced.containsKey(_pathKey(entity.path))) {
+          orphanNames.add(name);
+        }
+      }
+      orphanNames.sort();
+      return _ManagedScanResult(
+        managedCount: managedCount,
+        orphanNames: orphanNames,
+      );
+    } on FileSystemException catch (error) {
+      return _ManagedScanResult(
+        managedCount: managedCount,
+        orphanNames: orphanNames,
+        error: '无法扫描资源目录 ${_baseName(directory.path)}：${error.message}',
+      );
+    }
+  }
+
+  static bool _isManagedResourceFileName(
+    String fileName,
+    Set<String> allowedExtensions,
+  ) {
+    final separator = fileName.lastIndexOf('.');
+    if (separator <= 0 || separator == fileName.length - 1) {
+      return false;
+    }
+    final stem = fileName.substring(0, separator);
+    if (!_safeResourceStem.hasMatch(stem)) {
+      return false;
+    }
+    final extension = fileName.substring(separator + 1).toLowerCase();
+    return allowedExtensions.contains(extension);
+  }
+
+  static String _baseName(String path) =>
+      path.split(Platform.pathSeparator).last;
+
+  static String _pathKey(String path) {
+    final normalized = Uri.file(
+      File(path).absolute.path,
+      windows: Platform.isWindows,
+    ).normalizePath().toFilePath(windows: Platform.isWindows);
+    return Platform.isWindows ? normalized.toLowerCase() : normalized;
+  }
+
+  static String _samples(List<String> values) {
+    final unique = <String>[];
+    for (final value in values) {
+      if (!unique.contains(value)) {
+        unique.add(value);
+      }
+    }
+    final shown = unique.take(5).join('、');
+    return unique.length > 5 ? '$shown 等' : shown;
+  }
+
+  static String _preview(String value) {
+    final singleLine = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (singleLine.length <= 24) {
+      return singleLine;
+    }
+    return '${singleLine.substring(0, 24)}…';
+  }
+
+  static String _brief(Object error) {
+    final text = error.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (text.length <= 160) {
+      return text;
+    }
+    return '${text.substring(0, 160)}…';
+  }
+}
+
+enum _StoreFileState { missing, valid, corrupt, unreadable }
+
+class _StoreFileInspection {
+  const _StoreFileInspection(
+    this.state, {
+    this.eventCount = 0,
+    this.reason = '',
+  });
+
+  final _StoreFileState state;
+  final int eventCount;
+  final String reason;
+}
+
+class _MediaReference {
+  const _MediaReference({required this.path, required this.eventTitle});
+
+  final String path;
+  final String eventTitle;
+}
+
+class _ManagedScanResult {
+  const _ManagedScanResult({
+    this.managedCount = 0,
+    this.orphanNames = const <String>[],
+    this.error,
+  });
+
+  final int managedCount;
+  final List<String> orphanNames;
+  final String? error;
+}

@@ -12,9 +12,11 @@ import 'package:countdown_days/app/liquid_glass_design.dart';
 import 'package:countdown_days/app/memory_safe_image.dart';
 import 'package:countdown_days/app/platform_file_image.dart';
 import 'package:countdown_days/features/countdowns/application/countdown_controller.dart';
+import 'package:countdown_days/features/countdowns/data/data_health_check.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_audio_player.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_calendar.dart';
+import 'package:countdown_days/features/countdowns/presentation/countdown_data_health_dialog.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_data_transfer_dialogs.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_editor_screen.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_overview_sheet.dart';
@@ -31,6 +33,7 @@ import 'package:flutter/services.dart';
 class CountdownHomeScreen extends StatefulWidget {
   const CountdownHomeScreen({
     required this.controller,
+    this.dataHealthChecker,
     required this.glassTransparency,
     required this.onGlassTransparencyChanged,
     required this.onGlassTransparencyChangeStart,
@@ -71,6 +74,7 @@ class CountdownHomeScreen extends StatefulWidget {
   });
 
   final CountdownController controller;
+  final DataHealthChecker? dataHealthChecker;
   final double glassTransparency;
   final ValueChanged<double> onGlassTransparencyChanged;
   final VoidCallback onGlassTransparencyChangeStart;
@@ -152,6 +156,73 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     widget.petController.addListener(_onPetControllerChanged);
     widget.audioSession.addListener(_onAudioSessionChanged);
     _scheduleRefresh();
+    _scheduleStartupHealthCheck();
+  }
+
+  void _scheduleStartupHealthCheck() {
+    final checker = widget.dataHealthChecker;
+    if (checker == null) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      unawaited(_runStartupHealthCheck(checker));
+    });
+  }
+
+  Future<void> _runStartupHealthCheck(DataHealthChecker checker) async {
+    DataHealthReport report;
+    try {
+      await widget.controller.initialize();
+      if (!mounted) {
+        return;
+      }
+      report = await checker.check(
+        events: widget.controller.events,
+        hasReadError: widget.controller.hasReadError,
+        readErrorMessage: widget.controller.errorMessage,
+      );
+    } on Object {
+      if (!mounted) {
+        return;
+      }
+      _showHealthCheckUnavailableSnackBar();
+      return;
+    }
+    if (!mounted || report.isHealthy) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('数据健康检查发现 ${report.issues.length} 项提示，未自动修改任何文件'),
+          duration: const Duration(seconds: 8),
+          action: SnackBarAction(
+            label: '查看',
+            onPressed: () {
+              if (mounted) {
+                unawaited(showCountdownDataHealthReport(context, report));
+              }
+            },
+          ),
+        ),
+      );
+  }
+
+  void _showHealthCheckUnavailableSnackBar() {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('数据健康检查未能完成，可在设置中重试'),
+          duration: Duration(seconds: 6),
+        ),
+      );
   }
 
   @override
@@ -603,6 +674,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
               child: _GlassSettingsSheet(
                 key: const ValueKey('glass-settings-sheet'),
                 controller: widget.controller,
+                dataHealthChecker: widget.dataHealthChecker,
                 initialTransparency: widget.glassTransparency,
                 onChanged: widget.onGlassTransparencyChanged,
                 onChangeStart: widget.onGlassTransparencyChangeStart,
@@ -3700,6 +3772,7 @@ class _ErrorNotice extends StatelessWidget {
 class _GlassSettingsSheet extends StatefulWidget {
   const _GlassSettingsSheet({
     required this.controller,
+    this.dataHealthChecker,
     required this.initialTransparency,
     required this.onChanged,
     required this.onChangeStart,
@@ -3735,6 +3808,7 @@ class _GlassSettingsSheet extends StatefulWidget {
   });
 
   final CountdownController controller;
+  final DataHealthChecker? dataHealthChecker;
   final double initialTransparency;
   final ValueChanged<double> onChanged;
   final VoidCallback onChangeStart;
@@ -3895,6 +3969,41 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
     setState(() => _isDataTransferBusy = true);
     try {
       await showCountdownOrphanResourceCleanupFlow(context, widget.controller);
+    } finally {
+      if (mounted) {
+        setState(() => _isDataTransferBusy = false);
+      }
+    }
+  }
+
+  Future<void> _runDataHealthCheck() async {
+    if (_isDataTransferBusy) {
+      return;
+    }
+    final checker = widget.dataHealthChecker;
+    if (checker == null) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('当前运行模式未启用本地数据健康检查')));
+      return;
+    }
+    setState(() => _isDataTransferBusy = true);
+    try {
+      final report = await checker.check(
+        events: widget.controller.events,
+        hasReadError: widget.controller.hasReadError,
+        readErrorMessage: widget.controller.errorMessage,
+      );
+      if (!mounted) {
+        return;
+      }
+      await showCountdownDataHealthReport(context, report);
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('数据健康检查失败：$error')));
+      }
     } finally {
       if (mounted) {
         setState(() => _isDataTransferBusy = false);
@@ -4516,6 +4625,7 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
                 '预览确认后才写入，并在导入前自动备份。兼容旧版 schemaVersion 1 文件。\n'
                 '完整备份（.cdbak）会额外打包封面和音频，并分别计算 SHA-256；导入采用暂存与事务日志，'
                 '失败自动回滚，不破坏原有数据。\n'
+                '数据健康检查为只读：核对事件文件、备份、临时/暂存文件和资源引用，不会自动修复或删除任何文件。\n'
                 '“扫描无用资源”只做预览，确认后才删除没有被任何事件引用的封面或音频。',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
@@ -4547,6 +4657,20 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
                       ),
                     ),
                   ),
+                  if (widget.dataHealthChecker != null)
+                    JellyButton(
+                      child: LiquidGlassCapsule(
+                        tintColor: theme.colorScheme.tertiary,
+                        child: TextButton.icon(
+                          key: const ValueKey('data-health-check-button'),
+                          onPressed: _isDataTransferBusy
+                              ? null
+                              : _runDataHealthCheck,
+                          icon: const Icon(Icons.health_and_safety_outlined),
+                          label: const Text('检查数据健康'),
+                        ),
+                      ),
+                    ),
                   if (widget.controller.supportsFullBackup) ...[
                     JellyButton(
                       child: LiquidGlassCapsule(

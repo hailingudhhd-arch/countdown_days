@@ -4,6 +4,8 @@
 
 基线时间：2026-12-26；应用版本：`0.1.2+3`；工具链：Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4`。
 
+逐项验收步骤、L0–L4 验证等级与发布前报告模板见 [五平台验收表](PLATFORM_ACCEPTANCE.md)。
+
 ## 1. 统一身份与版本来源
 
 | 项目 | Android | Linux | Windows | iOS | macOS |

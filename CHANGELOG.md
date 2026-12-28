@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### 稳定维护（数据健康检查、并发与恢复回归、五平台验收表与数据规模基准）
+
+- 只读数据健康检查：新增 `DataHealthCheckService`（`lib/features/countdowns/data/data_health_check.dart`），检查主事件文件、`.bak`/`.tmp`、`backups/*.json`（不超过 20 MB 时逐份用 `CountdownStoreCodec.decode` 校验；超过 20 MB 报告未校验提示）、`backups/full-import-journal.json`、暂存目录、事件引用的封面/音频文件存在且非空，以及受管 `covers/` 与 `sounds/` 目录中的孤儿资源；目录提供方异常时返回 `health_check_unavailable` 报告。只报告、不修复/移动/删除任何文件；主数据读取失败时跳过资源引用扫描，避免把仍被引用资源误报为孤儿。
+- 界面入口：真实运行模式在首页首帧后异步执行一次健康检查，发现异常时用 SnackBar 提示数量并提供“查看”，不阻塞首页；设置“数据迁移与备份”新增“检查数据健康”按钮，可手动重试并显示失败提示；报告对话框按“错误 / 提示”列出统计、详情与处理建议，并注明检查为只读。未改变任何既有恢复或清理路径。
+- 并发与恢复回归：新增仓库并发/恢复测试（并发保存串行化与最终内容、保存与读取穿插、失败写入不破坏可恢复状态、启动恢复后再保存）与控制器并发新增测试；覆盖测试不替代真机或压力测试。
+- 数据规模基准：新增 `tool/benchmarks/event_scale_benchmark_test.dart`，对 2000/5000/10000 条事件测量编码、解码、仓库保存/加载、控制器初始化、冷/热排序与状态派生耗时，输出 `build/benchmarks/event_scale_benchmark.md` 与 `.json`；仅为主机侧数据层微基准，不代表真机帧率、滚动流畅度或动画开销。参考中位数（2026-12-28 最新一次运行）：10000 条事件编码 159.34 ms、解码 199.80 ms、仓库保存 199.77 ms、仓库加载 204.13 ms、控制器初始化 224.70 ms。
+- 维护报告：新增 `docs/MAINTENANCE_REPORT_2026-12-28.md`，记录本轮检查范围、基线、改动、测试、基准、五平台状态与遗留项；README 增加入口。
+- 五平台验收表：新增 `docs/PLATFORM_ACCEPTANCE.md`，定义 L0–L4 验证等级，列出 Windows/Android/iOS/macOS/Linux 的验收项、操作步骤、证据要求、发布前报告模板与门禁；当前仅 L0 自动化与 CI 构建（L1）通过，模拟器/真机运行（L2/L3）与正式签名/发布（L4）均明确标记为“未验证”。
+- 验证：`dart format --output=none --set-exit-if-changed lib test tool` 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；`flutter test --no-pub` 323 项（322 通过、1 项仅 Windows 用例在 Linux 跳过）；覆盖率门槛全部通过（核心 92.07%、存储 84.44%、导入导出 84.86%、全部 `lib/` 85.63%）。未修改 `schemaVersion`、核心事件模型、`.cdbak` 格式与依赖；未进行模拟器或真机验证。
 ### 稳定维护（Android 预览音频焦点与文档同步）
 
 - Android 预览音频焦点：`AndroidPreviewAudioController` 在播放前申请 `AUDIOFOCUS_GAIN_TRANSIENT` 焦点，焦点被拒绝时返回 `audio_focus_denied`；收到 `AUDIOFOCUS_LOSS` / `AUDIOFOCUS_LOSS_TRANSIENT` 时停止播放并通知 Dart 侧复位播放状态，`AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK` 时降低音量，重新获得 `AUDIOFOCUS_GAIN` 时恢复原音量；停止、出错、完成、销毁时释放音频焦点。不改变 Dart 播放错误分类与既有本地音频数据。
