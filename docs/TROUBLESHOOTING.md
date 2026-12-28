@@ -154,7 +154,7 @@ CI 或本地执行 `flutter build ios` 在签名阶段失败，或提示没有�
 
 - 查找 `build/macos/Build/Products/Release/倒数日.app`（或下载 ZIP 中的 `倒数日.app`）。
 - 仅在本地开发验证时可通过系统“隐私与安全性”允许打开；正式分发必须在 Apple Developer 账号下完成签名与公证。
-- macOS 沙盒当前配置 `com.apple.security.files.user-selected.read-only`；JSON 导出保存对话框在 macOS 真机上的写盘行为尚未验证，如导出失败请先将事件导出到可写位置或使用 Web/其他平台，待 macOS 实机验证后修复。
+- macOS 沙盒当前配置 `com.apple.security.files.user-selected.read-write`；JSON/完整备份导出保存对话框在 macOS 真机上的写盘行为尚未验证，如导出失败请先将事件导出到可写位置或使用其他平台，待 macOS 实机验证后再确认修复状态。
 
 ## 8. 本地事件文件损坏或只读保护
 

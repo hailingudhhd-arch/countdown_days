@@ -43,7 +43,7 @@
 
 这些效果统一受系统“减少动画”和设置里「按钮回弹与动态交互」开关控制，关闭后全部退回静态。调研仓库、星标快照、许可证与取舍见 [GitHub 高星交互设计调研记录](docs/github-interaction-effects-audit.md)。
 
-事件可以设置 JPG/JPEG 或 PNG 自定义封面，编辑页支持即时预览、更换和移除，单张图片上限为 10 MB。Windows、Linux、macOS、Android 和 iOS 均通过系统文件选择器选图；选择后应用会把图片复制到自己的私有数据目录，不依赖原始图片继续存在。macOS 沙盒的 Debug/Profile 与 Release 配置均已加入用户所选文件只读权限 `com.apple.security.files.user-selected.read-only`。
+事件可以设置 JPG/JPEG 或 PNG 自定义封面，编辑页支持即时预览、更换和移除，单张图片上限为 10 MB。Windows、Linux、macOS、Android 和 iOS 均通过系统文件选择器选图；选择后应用会把图片复制到自己的私有数据目录，不依赖原始图片继续存在。macOS 沙盒的 Debug/Profile 与 Release 配置均已加入用户所选文件读写权限 `com.apple.security.files.user-selected.read-write`，用于导入选择与导出保存。
 
 2026-12-26 音乐律动条已重建：由原来的居中镜像波形改为底部对齐的独立均衡器柱，每根柱独立跃动并叠加节拍脉冲，底部细轨道显示真实播放进度；首页全局播放条增加「正在播放」标识。律动只在声音实际播放时运行，暂停、离开应用或关闭音乐律动显示后自动停止定时刷新。
 

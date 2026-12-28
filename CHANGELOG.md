@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### 稳定维护（Android 预览音频焦点与文档同步）
+
+- Android 预览音频焦点：`AndroidPreviewAudioController` 在播放前申请 `AUDIOFOCUS_GAIN_TRANSIENT` 焦点，焦点被拒绝时返回 `audio_focus_denied`；收到 `AUDIOFOCUS_LOSS` / `AUDIOFOCUS_LOSS_TRANSIENT` 时停止播放并通知 Dart 侧复位播放状态，`AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK` 时降低音量，重新获得 `AUDIOFOCUS_GAIN` 时恢复原音量；停止、出错、完成、销毁时释放音频焦点。不改变 Dart 播放错误分类与既有本地音频数据。
+- 文档同步：修正 README、PRIVACY、TROUBLESHOOTING、PLATFORM_COMPATIBILITY 中 macOS 沙盒权限仍写为 `files.user-selected.read-only` 的过时描述，统一为与 `macos/Runner/*.entitlements` 和 CHANGELOG 一致的 `files.user-selected.read-write`。
+- 验证边界：本次未新增 Dart 行为测试（改动仅 Android 原生 Kotlin）；本地运行格式、静态分析与全量测试，Android APK 由 GitHub Actions CI 构建验证。音频焦点切换与打断行为尚未在 Android 真机/模拟器上手工验证，不标记为真机已验证。
+
 ### 全项目审计整改（第二批：`.cdbak` 解析安全、设置/背景原子持久化与热路径缓存）
 
 - `.cdbak` 解析安全：不再调用会一次性整包解压的 `ZipDecoder`，改为读取 `ZipDirectory` 后逐条流式解压到有界输出流，在缓冲区写入前执行单文件上限（事件 JSON 20 MB、封面 10 MB、音频 50 MB），随后校验声明大小一致与 CRC32；拒绝加密条目、不支持的压缩方式、符号链接、重复条目与路径穿越。新增 CRC 不匹配与虚假声明大小的 ZIP 炸弹测试。

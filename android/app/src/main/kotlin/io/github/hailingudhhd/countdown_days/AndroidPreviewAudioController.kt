@@ -2,7 +2,10 @@ package io.github.hailingudhhd.countdown_days
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
@@ -18,6 +21,18 @@ internal class AndroidPreviewAudioController(
     private val applicationContext = context.applicationContext
     private val channel = MethodChannel(messenger, CHANNEL)
     private val handler = Handler(Looper.getMainLooper())
+    private val audioManager =
+        applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val audioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        handler.post { handleAudioFocusChange(focusChange) }
+    }
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var hasAudioFocus = false
+    private var playbackVolume = 0.8f
     private var player: MediaPlayer? = null
     private var disposed = false
 
@@ -80,13 +95,17 @@ internal class AndroidPreviewAudioController(
         }
 
         releasePlayer()
-        val mediaPlayer = MediaPlayer().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build(),
+        if (!requestAudioFocus()) {
+            result.error(
+                "audio_focus_denied",
+                "Another app is currently using audio focus",
+                null,
             )
+            return
+        }
+        playbackVolume = volume
+        val mediaPlayer = MediaPlayer().apply {
+            setAudioAttributes(audioAttributes)
             setVolume(volume, volume)
             setOnPreparedListener { prepared ->
                 try {
@@ -161,22 +180,102 @@ internal class AndroidPreviewAudioController(
         }
     }
 
+    private fun handleAudioFocusChange(focusChange: Int) {
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                val current = player ?: return
+                player = null
+                try {
+                    channel.invokeMethod("onCompleted", null)
+                } catch (_: Throwable) {
+                    // The engine may already be detached; the player still resets.
+                }
+                releasePlayer(current)
+            }
+
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                try {
+                    val ducked = playbackVolume * DUCK_VOLUME
+                    player?.setVolume(ducked, ducked)
+                } catch (_: Throwable) {
+                    // A concurrent stop/release owns the player state.
+                }
+            }
+
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                try {
+                    player?.setVolume(playbackVolume, playbackVolume)
+                } catch (_: Throwable) {
+                    // A concurrent stop/release owns the player state.
+                }
+            }
+        }
+    }
+
+    private fun requestAudioFocus(): Boolean {
+        abandonAudioFocus()
+        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(audioAttributes)
+                .setAcceptsDelayedFocusGain(false)
+                .setWillPauseWhenDucked(false)
+                .setOnAudioFocusChangeListener(audioFocusListener, handler)
+                .build()
+            audioFocusRequest = request
+            audioManager.requestAudioFocus(request)
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(
+                audioFocusListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+            )
+        }
+        hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (!hasAudioFocus) {
+            audioFocusRequest = null
+        }
+        return hasAudioFocus
+    }
+
+    private fun abandonAudioFocus() {
+        if (!hasAudioFocus) {
+            return
+        }
+        hasAudioFocus = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            audioFocusRequest = null
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(audioFocusListener)
+        }
+    }
+
     private fun releasePlayer() {
-        handler.removeCallbacks(positionTicker)
         val current = player
         player = null
-        if (current != null) {
-            current.setOnPreparedListener(null)
-            current.setOnCompletionListener(null)
-            current.setOnErrorListener(null)
-            try {
-                current.stop()
-            } catch (_: Throwable) {
-                // Stopping an unprepared/already completed MediaPlayer throws.
-            }
-            current.reset()
-            current.release()
+        releasePlayer(current)
+    }
+
+    private fun releasePlayer(current: MediaPlayer?) {
+        handler.removeCallbacks(positionTicker)
+        if (current == null) {
+            abandonAudioFocus()
+            return
         }
+        current.setOnPreparedListener(null)
+        current.setOnCompletionListener(null)
+        current.setOnErrorListener(null)
+        try {
+            current.stop()
+        } catch (_: Throwable) {
+            // Stopping an unprepared/already completed MediaPlayer throws.
+        }
+        current.reset()
+        current.release()
+        abandonAudioFocus()
     }
 
     fun dispose() {
@@ -191,5 +290,6 @@ internal class AndroidPreviewAudioController(
     private companion object {
         const val CHANNEL = "countdown_days/android_audio"
         const val POSITION_INTERVAL_MILLIS = 200L
+        const val DUCK_VOLUME = 0.2f
     }
 }

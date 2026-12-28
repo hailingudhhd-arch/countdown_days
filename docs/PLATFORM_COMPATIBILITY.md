@@ -92,8 +92,8 @@
   ```
 
 - 产物：`countdown-days-<版本>-macos-x64.zip`，应用包实际名为 `倒数日.app`（Xcode 工程中产品引用与 RunnerTests 宿主均已同步为 `倒数日.app`）。
-- 沙盒权限：`DebugProfile.entitlements` 含 `app-sandbox`、`files.user-selected.read-only`、`cs.allow-jit`、`network.server`（Flutter 调试需要）；`Release.entitlements` 含 `app-sandbox`、`files.user-selected.read-only`。应用代码不发起网络请求。
-- 限制：未签名、未公证，未在 Mac 真机运行；`macosx` 沙盒只有只读文件权限，JSON 导出保存对话框写盘行为尚未在 macOS 真机验证，属于发布前需确认的风险项；arm64/通用二进制未验证。
+- 沙盒权限：`DebugProfile.entitlements` 含 `app-sandbox`、`files.user-selected.read-write`、`cs.allow-jit`、`network.server`（Flutter 调试需要）；`Release.entitlements` 含 `app-sandbox`、`files.user-selected.read-write`。应用代码不发起网络请求。
+- 限制：未签名、未公证，未在 Mac 真机运行；JSON/完整备份导出保存对话框的写盘行为尚未在 macOS 真机验证，属于发布前需确认的风险项；arm64/通用二进制未验证。
 
 ### iOS
 

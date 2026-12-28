@@ -43,7 +43,7 @@
 ### iOS / macOS
 
 - 文件选择通过 `file_selector` 的系统文档选择器完成；封面/背景/声音/JSON 导入只读取用户明确选择的文件，不扫描整个磁盘，不访问相册/麦克风/相机。
-- macOS 启用 App Sandbox：`Debug/Profile` 含用户所选文件只读权限、JIT 与 Flutter 调试所需 `network.server`；`Release` 只包含 `app-sandbox` 与 `com.apple.security.files.user-selected.read-only`。应用代码本身不发起网络请求。
+- macOS 启用 App Sandbox：`Debug/Profile` 含用户所选文件读写权限 `com.apple.security.files.user-selected.read-write`、JIT 与 Flutter 调试所需 `network.server`；`Release` 只包含 `app-sandbox` 与 `com.apple.security.files.user-selected.read-write`。应用代码本身不发起网络请求。
 - iOS/macOS 当前未接入系统通知或后台音频能力。
 
 ### Windows / Linux
