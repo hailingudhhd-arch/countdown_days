@@ -288,7 +288,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
     final soundPath = event?.soundPath;
     _existingCoverStatus = coverPath == null
         ? CoverFileStatus.ok
-        : checkCoverFileStatus(coverPath);
+        : checkCoverFileStatusCached(coverPath);
     _existingSoundMissing =
         soundPath != null && !isReadableMediaFile(soundPath);
   }

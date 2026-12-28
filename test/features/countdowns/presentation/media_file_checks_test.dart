@@ -114,4 +114,23 @@ void main() {
     expect(isReadableMediaFile(empty.path), isFalse);
     expect(isReadableMediaFile(audio.path), isTrue);
   });
+
+  test('cached cover checks avoid re-statting the same path on rebuilds', () {
+    final directory = Directory.systemTemp.createTempSync(
+      'countdown_media_cache_checks_',
+    );
+    addTearDown(() {
+      clearCoverFileStatusCache();
+      directory.deleteSync(recursive: true);
+    });
+    final valid = File('${directory.path}${Platform.pathSeparator}valid.jpg')
+      ..writeAsBytesSync(<int>[0xFF, 0xD8, 0xFF, 0xE0, 0x00]);
+    clearCoverFileStatusCache();
+
+    expect(checkCoverFileStatusCached(valid.path), CoverFileStatus.ok);
+    valid.deleteSync();
+    expect(checkCoverFileStatusCached(valid.path), CoverFileStatus.ok);
+    clearCoverFileStatusCache();
+    expect(checkCoverFileStatusCached(valid.path), CoverFileStatus.missing);
+  });
 }

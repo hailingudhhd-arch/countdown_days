@@ -32,6 +32,20 @@ CoverFileStatus checkCoverFileStatus(String path) {
   }
 }
 
+/// Per-path status cache so list cards and the editor do not repeat file
+/// existence/header checks on every rebuild. Managed media paths are immutable
+/// (each import gets a new storage ID), so the path is a stable cache key.
+final Map<String, CoverFileStatus> _coverStatusCache =
+    <String, CoverFileStatus>{};
+
+CoverFileStatus checkCoverFileStatusCached(String path) {
+  return _coverStatusCache.putIfAbsent(path, () => checkCoverFileStatus(path));
+}
+
+void clearCoverFileStatusCache() {
+  _coverStatusCache.clear();
+}
+
 bool _hasKnownImageHeader(List<int> bytes) {
   bool startsWith(List<int> signature) {
     if (bytes.length < signature.length) {

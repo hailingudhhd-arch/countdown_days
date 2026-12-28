@@ -3204,7 +3204,7 @@ class _CustomCoverGlassImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = checkCoverFileStatus(path);
+    final status = checkCoverFileStatusCached(path);
     final image = status != CoverFileStatus.ok
         ? _MissingCoverPlaceholder(
             color: fallbackColor,

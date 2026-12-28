@@ -102,6 +102,16 @@ void main() {
       expect(event.occurrenceOn(DateTime(2026, 4, 30)), isNotNull);
       expect(event.occurrenceOn(DateTime(2026, 4, 31)), isNull);
     });
+
+    test('treats 2100 as a common year and 2000 as a leap year', () {
+      final commonCentury = _allDayEvent(DateTime(2100, 3, 1));
+      final leapCentury = _allDayEvent(DateTime(2000, 3, 1));
+      final leapDay = _allDayEvent(DateTime(2000, 2, 29));
+
+      expect(commonCentury.statusAt(DateTime(2100, 2, 28, 23)).value, 1);
+      expect(leapCentury.statusAt(DateTime(2000, 2, 28, 23)).value, 2);
+      expect(leapDay.occurrenceOn(DateTime(2000, 2, 29)), isNotNull);
+    });
   });
 
   group('year rollover and week boundaries', () {
@@ -154,6 +164,47 @@ void main() {
       expect(event.occurrenceOn(DateTime(2024, 4, 29)), isNotNull);
       expect(event.occurrenceOn(DateTime(2024, 4, 30)), isNull);
     });
+
+    test('keeps a 31st monthly all-day event clamped across year rollover', () {
+      final event = _allDayEvent(
+        DateTime(2026, 10, 31),
+        repeatRule: RepeatRule.monthly,
+      );
+
+      expect(
+        event.effectiveTargetAt(DateTime(2026, 11, 1)),
+        DateTime(2026, 11, 30),
+      );
+      expect(
+        event.effectiveTargetAt(DateTime(2026, 12, 1)),
+        DateTime(2026, 12, 31),
+      );
+      expect(
+        event.effectiveTargetAt(DateTime(2027, 1, 1)),
+        DateTime(2027, 1, 31),
+      );
+      expect(
+        event.effectiveTargetAt(DateTime(2027, 2, 1)),
+        DateTime(2027, 2, 28),
+      );
+    });
+
+    test(
+      'recomputes status when the system clock moves backward or forward',
+      () {
+        final event = _allDayEvent(DateTime(2026, 12, 31));
+
+        final afterTarget = event.statusAt(DateTime(2027, 1, 2, 8));
+        final rolledBack = event.statusAt(DateTime(2026, 12, 31, 8));
+        final earlier = event.statusAt(DateTime(2026, 12, 30, 23, 59));
+
+        expect(afterTarget.isPast, isTrue);
+        expect(rolledBack.isToday, isTrue);
+        expect(rolledBack.isPast, isFalse);
+        expect(earlier.isPast, isFalse);
+        expect(earlier.value, 1);
+      },
+    );
   });
 
   group('time zones and day-length boundaries', () {

@@ -43,6 +43,9 @@ class CountdownController extends ChangeNotifier {
   final FullBackupService? fullBackupService;
   final CountdownClock _clock;
   final List<CountdownEvent> _events = <CountdownEvent>[];
+  List<CountdownEvent>? _sortedEventsCache;
+  DateTime? _sortedEventsEvaluatedAt;
+  DateTime? _sortedEventsValidUntil;
 
   Future<void> _mutationQueue = Future<void>.value();
   Future<void>? _initializationFuture;
@@ -62,27 +65,86 @@ class CountdownController extends ChangeNotifier {
 
   List<CountdownEvent> get events {
     final currentTime = now;
-    final sorted = List<CountdownEvent>.of(_events);
-    sorted.sort((left, right) {
-      if (left.isPinned != right.isPinned) {
-        return left.isPinned ? -1 : 1;
-      }
+    final cached = _sortedEventsCache;
+    final evaluatedAt = _sortedEventsEvaluatedAt;
+    final validUntil = _sortedEventsValidUntil;
+    final clockMovedBack =
+        evaluatedAt != null && currentTime.isBefore(evaluatedAt);
+    final stillValid = validUntil == null || currentTime.isBefore(validUntil);
+    if (cached != null && !clockMovedBack && stillValid) {
+      return cached;
+    }
+    if (_events.isEmpty) {
+      final empty = const <CountdownEvent>[];
+      _sortedEventsCache = empty;
+      _sortedEventsEvaluatedAt = currentTime;
+      _sortedEventsValidUntil = null;
+      return empty;
+    }
 
-      final leftStatus = left.statusAt(currentTime);
-      final rightStatus = right.statusAt(currentTime);
-      if (leftStatus.isPast != rightStatus.isPast) {
-        return leftStatus.isPast ? 1 : -1;
+    // Decorate once with status snapshots instead of recomputing a status on
+    // every comparison in the sort. The cache expires at the earliest status
+    // boundary, so a crossing target still reorders cards without waiting for
+    // the next mutation.
+    final decorated = <({CountdownEvent event, CountdownStatus status})>[
+      for (final event in _events)
+        (event: event, status: event.statusAt(currentTime)),
+    ];
+    decorated.sort((left, right) {
+      if (left.event.isPinned != right.event.isPinned) {
+        return left.event.isPinned ? -1 : 1;
       }
-      if (leftStatus.isPast) {
-        return rightStatus.target.compareTo(leftStatus.target);
+      if (left.status.isPast != right.status.isPast) {
+        return left.status.isPast ? 1 : -1;
       }
-
-      final targetComparison = leftStatus.target.compareTo(rightStatus.target);
+      if (left.status.isPast) {
+        return right.status.target.compareTo(left.status.target);
+      }
+      final targetComparison = left.status.target.compareTo(
+        right.status.target,
+      );
       return targetComparison != 0
           ? targetComparison
-          : left.createdAt.compareTo(right.createdAt);
+          : left.event.createdAt.compareTo(right.event.createdAt);
     });
-    return List<CountdownEvent>.unmodifiable(sorted);
+
+    DateTime? nextBoundary;
+    for (final item in decorated) {
+      final status = item.status;
+      if (status.isPast) {
+        continue;
+      }
+      final boundary = item.event.allDay
+          ? _startOfNextDay(status.target, currentTime)
+          : status.target;
+      if (boundary.isAfter(currentTime) &&
+          (nextBoundary == null || boundary.isBefore(nextBoundary))) {
+        nextBoundary = boundary;
+      }
+    }
+
+    final sorted = List<CountdownEvent>.unmodifiable(
+      decorated.map((item) => item.event),
+    );
+    _sortedEventsCache = sorted;
+    _sortedEventsEvaluatedAt = currentTime;
+    _sortedEventsValidUntil = nextBoundary;
+    return sorted;
+  }
+
+  void _invalidateSortedEventsCache() {
+    _sortedEventsCache = null;
+    _sortedEventsEvaluatedAt = null;
+    _sortedEventsValidUntil = null;
+  }
+
+  static DateTime _startOfNextDay(DateTime target, DateTime reference) {
+    final year = target.year;
+    final month = target.month;
+    final day = target.day + 1;
+    return reference.isUtc
+        ? DateTime.utc(year, month, day)
+        : DateTime(year, month, day);
   }
 
   Future<void> initialize() {
@@ -114,14 +176,17 @@ class CountdownController extends ChangeNotifier {
         _events.add(_newYearSample(now));
         await repository.save(_events);
       }
+      _invalidateSortedEventsCache();
       _hasReadError = false;
       _errorMessage = null;
     } on FullBackupException catch (error) {
       _events.clear();
+      _invalidateSortedEventsCache();
       _hasReadError = true;
       _errorMessage = '完整备份自动恢复失败，为保护数据已暂停编辑：${error.message}';
     } on Object {
       _events.clear();
+      _invalidateSortedEventsCache();
       _hasReadError = true;
       _errorMessage = '无法读取本地倒数日。为保护原文件，当前已暂停编辑。';
     } finally {
@@ -402,6 +467,7 @@ class CountdownController extends ChangeNotifier {
         _events
           ..clear()
           ..addAll(plan.result);
+        _invalidateSortedEventsCache();
         _errorMessage = null;
         _notifySafely();
         await repository.save(_events);
@@ -409,6 +475,7 @@ class CountdownController extends ChangeNotifier {
         _events
           ..clear()
           ..addAll(previous);
+        _invalidateSortedEventsCache();
         var diskRolledBack = false;
         try {
           await repository.save(previous);
@@ -482,6 +549,7 @@ class CountdownController extends ChangeNotifier {
         _events
           ..clear()
           ..addAll(outcome.events);
+        _invalidateSortedEventsCache();
         _errorMessage = null;
         _notifySafely();
         return outcome;
@@ -582,6 +650,7 @@ class CountdownController extends ChangeNotifier {
       final previous = List<CountdownEvent>.of(_events);
       try {
         await change(_events);
+        _invalidateSortedEventsCache();
         _errorMessage = null;
         _notifySafely();
         await repository.save(_events);
@@ -589,6 +658,7 @@ class CountdownController extends ChangeNotifier {
         _events
           ..clear()
           ..addAll(previous);
+        _invalidateSortedEventsCache();
         if (rollback != null) {
           try {
             await rollback();
