@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### 稳定维护（第八轮：性能回归修复、宽高联合布局、折叠能力层与跨端契约 / HarmonyOS 可行性）
+
+- 首页重建隔离与缓存：`CountdownHomeScreen` 外层 `build` 不再 `AnimatedBuilder(controller)`；标题事件数、主内容、常驻详情分别订阅；移除 `_eventCount`，`_selectedEventId`/`_heroLensIndex` 改用 `ValueNotifier` 局部更新；`_filteredEvents`、`_sortEvents`、`_filterCounts` 按事件 identity 与筛选/搜索/排序条件缓存；常驻详情空态复用 `_filterCounts` 并保持“主列 + 详情”父结构稳定。新增 `controller time refresh leaves navigation, pet dock and create action intact` 回归测试（分钟 tick 触发 `refreshTime()` 时导航栏、宠物小组件、新建按钮不重建）。
+- 50k 列表切回性能修复：新增 `_RestoringScrollController` 在 resize remount 时恢复滚动 offset；首页列表 key 改为 `ValueKey('countdown-event-scroll')`，不再由 PageStorage 恢复深偏移；事件数 `>= 2000` 的大列表离开列表去日历后，下次挂载回顶部，避免可变高度 `RenderSliverList` 从索引 0 逐张构建到目标偏移。最终 50k 隔离基准 `backToListMs=213.565ms`（round6 历史基线 191.523ms，允许上限 278.980ms，通过）；其余门槛结果与同机 round6 对照见第八轮报告。
+- 宽高联合断点与键盘约束：`responsive_layout.dart` 增加 `viewInsets`、`foldPanelLimit`、`availableHeight`、`availableContentHeight`、`keyboardVisible`、`isHeightConstrained`、`usesEditorSidePanel`；多栏首页 560/460、分栏日历 480/360、事件网格 620/480、编辑器侧栏 492/420、展开导航 520 可用高、头部 72、底栏 80、键盘阈值 80（窗口高/可用内容高）。`844×390`、`667×375` 低高度横屏手机保留 `NavigationRail` 但仅单内容列、无常驻详情、日历单滚动容器、编辑器独立页；平板键盘弹出 `viewInsets.bottom=900` 时撤回常驻详情并改用独立编辑页。新增键盘 Insets Widget 测试。
+- 三折叠布局能力层：新增 `lib/app/foldable_capability.dart`（`FoldPosture`、`FoldPanelFormFactor`、`FoldFeatureGeometry`、`FoldPanelRegion`、`FoldableSnapshot`、`resolveFoldableSnapshot`、`FoldableCapability`、`FoldableWindowObserver`、`FoldableCapabilityScope/Host`、`FoldableLayoutPlan`）；由 `DisplayFeature` 几何切分面板，不写死设备型号/分辨率；`App` 注入 Host，普通设备自动退化，半折叠横向铰链返回单列。新增 6 项单测与 3 个折叠 Widget 场景。
+- 跨平台数据契约：新增 `shared_contracts/`（`platform-contract.json`、3 份 JSON Schema、5 个合法 / 4 个非法参考向量、`verify_contracts.py`、README）；Flutter 新增 `test/contracts/shared_data_contract_test.dart` 6 项对照常量、v2 摘要、v1 升级、坏摘要/坏 repeatRule 拒绝、时区与备份 Manifest。未修改事件 `schemaVersion=2`、`.cdbak` 或宠物字段。
+- HarmonyOS 独立原生可行性工程：新增 `harmony_app/` Stage 模型工程（bundle `com.aetherimofic.countdowndays`，API 12/HarmonyOS，设备 phone/tablet/2in1），含 ArkTS 契约/规范 JSON/SHA-256、事件日期/重复计算、JSON 交换、沙箱存储、AVPlayer、提醒服务与最小 ArkUI 首页；新增 `verify_contract_logic.mjs`、`verify_project_layout.py` 与 README/FEASIBILITY。**无 HarmonyOS SDK/真机，未编译未运行**；`.cdbak` 完整备份、折叠窗口、音频焦点与通知真机行为未实现/未验证；不阻塞 Flutter 五平台发布。
+- 独立 CI 模板与设计文档：新增独立 CI 工作流模板 `tool/ci/data-contract-workflow.yml`（待 `workflow` scope 激活到 `.github/workflows/data-contract.yml`）运行共享契约、Harmony 契约向量与 Stage 静态检查；新增 `docs/DESIGN_TOKENS.md`、`docs/MAINTENANCE_REPORT_2026-12-29_ROUND8.md`；更新 `docs/RESPONSIVE_UI_ARCHITECTURE.md`、`docs/ARCHITECTURE.md`、`docs/PLATFORM_ACCEPTANCE.md` 与 `README.md`。
+- 验证：`dart format` 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；全量 Flutter 测试 472 项（471 通过、1 项 Windows-only 在 Linux 跳过）；覆盖率门槛通过（核心 92.53%、存储 85.15%、导入导出 85.42%、全部 `lib/` 86.18%；`responsive_layout.dart` 93.30%、`foldable_capability.dart` 80.72%）；三份契约离线校验全部 PASS；50k 隔离基准与历史基线门槛 20 项超阈，同机 round6 对照见报告；Windows/Android/Linux/macOS/iOS/HarmonyOS 真机/模拟器验收均未执行。
+
 ### 稳定维护（第七轮：手机 / 平板双形态响应式 UI 改造）
 
 - 统一响应式布局服务：新增 `lib/app/responsive_layout.dart`，提供 `AppBreakpoints`、`ResponsiveLayout`、`AdaptiveDestination`、`AdaptiveScaffold`；断点按实际窗口可用宽度统一为 `<600dp` 手机单栏、`600–839dp` 紧凑平板双栏、`840–1199dp` 平板多栏、`>=1200dp` 桌面布局，附加 `>=1360dp` 列表双列网格与 `>=1400dp` 展开导航文字；不读取设备型号或 `Platform` 判断设备形态。页面不再各自编写宽度判断。

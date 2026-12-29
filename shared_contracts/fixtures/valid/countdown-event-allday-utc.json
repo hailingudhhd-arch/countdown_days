@@ -1,0 +1,11 @@
+{
+  "id": "allday-utc-1",
+  "title": "全天日期保留",
+  "targetAt": "2027-01-01T00:00:00Z",
+  "allDay": true,
+  "repeatRule": "yearly",
+  "emoji": "📅",
+  "colorValue": 4285096100,
+  "isPinned": false,
+  "createdAt": "2026-12-29T08:00:00Z"
+}

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:countdown_days/app/background_catalog.dart';
+import 'package:countdown_days/app/foldable_capability.dart';
 import 'package:countdown_days/app/glass_motion.dart';
 import 'package:countdown_days/app/interaction_effects.dart';
 import 'package:countdown_days/app/jelly_button.dart';
@@ -123,8 +124,10 @@ class CountdownHomeScreen extends StatefulWidget {
 class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     with WidgetsBindingObserver {
   static const _estimatedCountdownCardExtent = 264.0;
+  static const _largeListTopResetThreshold = 2000;
 
-  final _listScrollController = ScrollController();
+  final _RestoringScrollController _listScrollController =
+      _RestoringScrollController();
   final _calendarScrollController = ScrollController();
   final _searchController = TextEditingController();
   final _searchFocusNode = FocusNode();
@@ -136,15 +139,24 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   final Set<String> _queuedCompletionRewardIds = <String>{};
   final Set<String> _inFlightCompletionRewardIds = <String>{};
   bool _completionRewardSyncScheduled = false;
-  int _heroLensIndex = 0;
-  int _eventCount = 0;
+  final ValueNotifier<int> _heroLensIndex = ValueNotifier<int>(0);
   List<CountdownEvent>? _tickEvents;
   bool _glassSettingsOpen = false;
   bool _petCompanionOpen = false;
   bool _isOpeningEditor = false;
   bool _isDeleteFlowActive = false;
   bool _detailSheetOpen = false;
-  String? _selectedEventId;
+  final ValueNotifier<String?> _selectedEventId = ValueNotifier<String?>(null);
+  List<CountdownEvent>? _filteredCacheSource;
+  _CountdownFilter? _filteredCacheFilter;
+  String? _filteredCacheQuery;
+  List<CountdownEvent> _filteredCacheResult = const <CountdownEvent>[];
+  List<CountdownEvent>? _sortedCacheSource;
+  _CountdownSort? _sortedCacheSort;
+  List<CountdownEvent> _sortedCacheResult = const <CountdownEvent>[];
+  List<CountdownEvent>? _countsCacheSource;
+  Map<_CountdownFilter, int> _countsCacheResult =
+      const <_CountdownFilter, int>{};
   final Set<String> _busyEventActionIds = <String>{};
   String _searchQuery = '';
   _CountdownFilter _filter = _CountdownFilter.all;
@@ -328,6 +340,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     WidgetsBinding.instance.removeObserver(this);
     _nowTicker.dispose();
+    _heroLensIndex.dispose();
+    _selectedEventId.dispose();
     super.dispose();
   }
 
@@ -389,42 +403,26 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     return LayoutBuilder(
       builder: (context, constraints) {
         final media = MediaQuery.of(context);
-        final layout = ResponsiveLayout.fromConstraints(
+        final baseLayout = ResponsiveLayout.fromConstraints(
           constraints,
           textScaler: media.textScaler,
           padding: media.padding,
+          viewInsets: media.viewInsets,
         );
-        return AnimatedBuilder(
-          animation: widget.controller,
-          builder: (context, _) {
-            final isLoading = widget.controller.isLoading;
-            final events = widget.controller.events;
-            _eventCount = events.length;
-            final filteredEvents = isLoading
-                ? const <CountdownEvent>[]
-                : _filteredEvents(events);
-            final selectedEvent = _selectedEventId == null
-                ? null
-                : _eventById(events, _selectedEventId!);
-            return AdaptiveScaffold(
-              layout: layout,
-              body: _buildAdaptiveBody(
-                context,
-                layout,
-                isLoading: isLoading,
-                events: events,
-                filteredEvents: filteredEvents,
-                selectedEvent: selectedEvent,
-              ),
-              destinations: _adaptiveDestinations,
-              selectedIndex: _view == _CountdownView.calendar ? 1 : 0,
-              onDestinationSelected: _handleAdaptiveDestination,
-              floatingActionButton: _buildCreateAction(),
-              floatingActionButtonLocation: layout.usesBottomNavigation
-                  ? FloatingActionButtonLocation.centerFloat
-                  : FloatingActionButtonLocation.endFloat,
-            );
-          },
+        final layout = FoldableLayoutPlan(
+          base: baseLayout,
+          snapshot: FoldableCapabilityScope.maybeOf(context),
+        ).layout;
+        return AdaptiveScaffold(
+          layout: layout,
+          body: _buildAdaptiveBody(context, layout),
+          destinations: _adaptiveDestinations,
+          selectedIndex: _view == _CountdownView.calendar ? 1 : 0,
+          onDestinationSelected: _handleAdaptiveDestination,
+          floatingActionButton: _buildCreateAction(),
+          floatingActionButtonLocation: layout.usesBottomNavigation
+              ? FloatingActionButtonLocation.centerFloat
+              : FloatingActionButtonLocation.endFloat,
         );
       },
     );
@@ -439,69 +437,120 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     return null;
   }
 
-  Widget _buildAdaptiveBody(
-    BuildContext context,
-    ResponsiveLayout layout, {
-    required bool isLoading,
-    required List<CountdownEvent> events,
-    required List<CountdownEvent> filteredEvents,
-    required CountdownEvent? selectedEvent,
-  }) {
+  /// Builds the responsive shell without subscribing the whole page to event
+  /// mutations. Navigation, the create action, the pet widget and each pane
+  /// keep their element identity while only the data-dependent subtrees listen
+  /// to [CountdownController].
+  Widget _buildAdaptiveBody(BuildContext context, ResponsiveLayout layout) {
     final compactHeader = layout.isMobile
         ? layout.width < 360
         : layout.width < 340;
+    final canShowPersistentDetail = layout.showPersistentDetailPane;
     final showPersistentDetail =
-        layout.showPersistentDetailPane && _view == _CountdownView.list;
-    final header = _HomeHeader(
-      visualTheme: widget.visualTheme,
-      compact: compactHeader,
-      eventCount: _eventCount,
-      actions: [_buildOverviewAction()],
+        canShowPersistentDetail && _view == _CountdownView.list;
+    final header = AnimatedBuilder(
+      animation: widget.controller,
+      builder: (context, _) => _HomeHeader(
+        visualTheme: widget.visualTheme,
+        compact: compactHeader,
+        eventCount: widget.controller.events.length,
+        actions: [_buildOverviewAction()],
+      ),
     );
-    final mainColumn = Column(
-      children: [
-        header,
-        if (!isLoading && !showPersistentDetail && !_petCompanionOpen)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+    final petWidget = _petCompanionOpen
+        ? null
+        : Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              showPersistentDetail ? 0 : 4,
+            ),
             child: _PetHomeWidget(
               controller: widget.petController,
               onOpen: _showPetCompanion,
             ),
-          ),
+          );
+    final mainColumn = Column(
+      children: [
+        header,
+        if (!showPersistentDetail && petWidget != null) petWidget,
         Expanded(
-          child: _buildMainContent(
-            context,
-            layout,
-            isLoading: isLoading,
-            events: events,
-            filteredEvents: filteredEvents,
+          child: AnimatedBuilder(
+            animation: widget.controller,
+            builder: (context, _) {
+              final isLoading = widget.controller.isLoading;
+              final events = widget.controller.events;
+              final filteredEvents = isLoading
+                  ? const <CountdownEvent>[]
+                  : _filteredEvents(events);
+              return _buildMainContent(
+                context,
+                layout,
+                isLoading: isLoading,
+                events: events,
+                filteredEvents: filteredEvents,
+              );
+            },
           ),
         ),
       ],
     );
 
+    // Keep [mainColumn] in the same Row/Expanded slot whether the detail
+    // pane is visible or not. Otherwise opening the calendar removes the Row
+    // and returning to the list reparents the whole column, forcing the
+    // header, toolbar, pet widget and 50k viewport to rebuild from scratch.
     final Widget content;
-    if (showPersistentDetail) {
+    if (canShowPersistentDetail) {
       content = Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(child: mainColumn),
-          VerticalDivider(
-            width: 1,
-            thickness: 1,
-            color: Theme.of(context).colorScheme.outlineVariant
-                .withValues(alpha: 0.28),
-          ),
-          SizedBox(
-            width: layout.detailPaneWidth,
-            child: _buildPersistentDetailPane(
-              context,
-              layout,
-              events: events,
-              selectedEvent: selectedEvent,
+          if (showPersistentDetail) ...[
+            VerticalDivider(
+              width: 1,
+              thickness: 1,
+              color: Theme.of(context).colorScheme.outlineVariant
+                  .withValues(alpha: 0.28),
             ),
-          ),
+            SizedBox(
+              width: layout.detailPaneWidth,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (petWidget != null) ...[
+                      petWidget,
+                      const SizedBox(height: 12),
+                    ],
+                    Expanded(
+                      child: AnimatedBuilder(
+                        animation: Listenable.merge([
+                          widget.controller,
+                          _selectedEventId,
+                        ]),
+                        builder: (context, _) {
+                          final events = widget.controller.events;
+                          final selectedId = _selectedEventId.value;
+                          final selectedEvent = selectedId == null
+                              ? null
+                              : _eventById(events, selectedId);
+                          return _buildPersistentDetailPane(
+                            context,
+                            layout,
+                            events: events,
+                            selectedEvent: selectedEvent,
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       );
     } else {
@@ -581,60 +630,40 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     required CountdownEvent? selectedEvent,
   }) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        10,
-        16,
-        layout.floatingActionButtonBottomInset,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!widget.petController.isLoading && !_petCompanionOpen) ...[
-            _PetHomeWidget(
-              controller: widget.petController,
-              onOpen: _showPetCompanion,
-            ),
-            const SizedBox(height: 12),
-          ],
-          Expanded(
-            child: KeyedSubtree(
-              key: const ValueKey('countdown-detail-pane'),
-              child: _CountdownDetailCard(
-                key: ValueKey(
-                  selectedEvent == null
-                      ? 'countdown-detail-empty'
-                      : 'countdown-detail-${selectedEvent.id}',
-                ),
-                event: selectedEvent,
-                nowListenable: _nowTicker,
-                events: events,
-                onEdit: selectedEvent == null
-                    ? null
-                    : () => _edit(selectedEvent),
-                onDuplicate: selectedEvent == null
-                    ? null
-                    : () => _duplicate(selectedEvent),
-                onCopySummary: selectedEvent == null
-                    ? null
-                    : () => _copySummary(selectedEvent),
-                onTogglePinned: selectedEvent == null
-                    ? null
-                    : () => _togglePinned(selectedEvent),
-                onDelete: selectedEvent == null
-                    ? null
-                    : () => _confirmDelete(selectedEvent),
-              ),
-            ),
+      padding: EdgeInsets.only(bottom: layout.floatingActionButtonBottomInset),
+      child: KeyedSubtree(
+        key: const ValueKey('countdown-detail-pane'),
+        child: _CountdownDetailCard(
+          key: ValueKey(
+            selectedEvent == null
+                ? 'countdown-detail-empty'
+                : 'countdown-detail-${selectedEvent.id}',
           ),
-        ],
+          event: selectedEvent,
+          nowListenable: _nowTicker,
+          events: events,
+          summaryCounts: _filterCounts(events),
+          onEdit: selectedEvent == null ? null : () => _edit(selectedEvent),
+          onDuplicate: selectedEvent == null
+              ? null
+              : () => _duplicate(selectedEvent),
+          onCopySummary: selectedEvent == null
+              ? null
+              : () => _copySummary(selectedEvent),
+          onTogglePinned: selectedEvent == null
+              ? null
+              : () => _togglePinned(selectedEvent),
+          onDelete: selectedEvent == null
+              ? null
+              : () => _confirmDelete(selectedEvent),
+        ),
       ),
     );
   }
 
   void _showEventDetails(CountdownEvent event, {required bool persistent}) {
     if (persistent) {
-      setState(() => _selectedEventId = event.id);
+      _selectedEventId.value = event.id;
       return;
     }
     unawaited(_openEventDetailSheet(event));
@@ -985,7 +1014,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     if (!_listScrollController.hasClients || !mounted) {
       return;
     }
-    final count = _eventCount;
+    final count = widget.controller.events.length;
     if (count == 0) {
       return;
     }
@@ -994,8 +1023,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
             .floor()
             .clamp(0, count - 1)
             .toInt();
-    if (nextIndex != _heroLensIndex) {
-      setState(() => _heroLensIndex = nextIndex);
+    if (nextIndex != _heroLensIndex.value) {
+      _heroLensIndex.value = nextIndex;
     }
   }
 
@@ -1189,7 +1218,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   }
 
   void _focusSearch() {
-    if (!mounted || _eventCount == 0) {
+    if (!mounted || widget.controller.events.isEmpty) {
       return;
     }
     _searchFocusNode.requestFocus();
@@ -1214,7 +1243,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     }
     setState(() {
       _searchQuery = value;
-      _heroLensIndex = 0;
+      _heroLensIndex.value = 0;
     });
     _scrollListToTop();
   }
@@ -1226,7 +1255,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     _searchController.clear();
     setState(() {
       _searchQuery = '';
-      _heroLensIndex = 0;
+      _heroLensIndex.value = 0;
     });
     _scrollListToTop();
   }
@@ -1237,7 +1266,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     }
     setState(() {
       _filter = filter;
-      _heroLensIndex = 0;
+      _heroLensIndex.value = 0;
     });
     _scrollListToTop();
   }
@@ -1251,7 +1280,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     setState(() {
       _searchQuery = '';
       _filter = _CountdownFilter.all;
-      _heroLensIndex = 0;
+      _heroLensIndex.value = 0;
     });
     _scrollListToTop();
   }
@@ -1269,94 +1298,141 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   }
 
   List<CountdownEvent> _filteredEvents(List<CountdownEvent> events) {
-    final now = widget.controller.now;
-    final tokens = _searchQuery
-        .trim()
-        .toLowerCase()
-        .split(RegExp(r'\s+'))
-        .where((token) => token.isNotEmpty)
-        .toList(growable: false);
-    return events
-        .where((event) {
-          final status = event.statusAt(now);
-          final matchesFilter = switch (_filter) {
-            _CountdownFilter.all => true,
-            _CountdownFilter.upcoming => !status.isPast,
-            _CountdownFilter.today => status.isToday,
-            _CountdownFilter.past => status.isPast,
-            _CountdownFilter.pinned => event.isPinned,
-          };
-          if (!matchesFilter) {
-            return false;
-          }
-          if (tokens.isEmpty) {
-            return true;
-          }
-          final repeatLabel = event.repeatRule == RepeatRule.none
-              ? ''
-              : repeatRuleLabel(event.repeatRule);
-          final haystack = <String>[
-            event.title,
-            event.note,
-            event.emoji,
-            _formatTarget(status.target, event.allDay),
-            repeatLabel,
-            ...event.milestones.map((milestone) => milestone.label),
-          ].join('\n').toLowerCase();
-          return tokens.every(haystack.contains);
-        })
-        .toList(growable: false);
+    if (identical(events, _filteredCacheSource) &&
+        _filter == _filteredCacheFilter &&
+        _searchQuery == _filteredCacheQuery) {
+      return _filteredCacheResult;
+    }
+    final query = _searchQuery.trim().toLowerCase();
+    final tokens = query.isEmpty
+        ? const <String>[]
+        : query
+              .split(RegExp(r'\s+'))
+              .where((token) => token.isNotEmpty)
+              .toList(growable: false);
+    final List<CountdownEvent> result;
+    if (_filter == _CountdownFilter.all && tokens.isEmpty) {
+      // controller.events is already in smart order; an unfiltered view must
+      // not scan or copy 50k events on every notification.
+      result = events;
+    } else {
+      final now = widget.controller.now;
+      result = events
+          .where((event) {
+            CountdownStatus? status;
+            if (_filter != _CountdownFilter.all) {
+              status = event.statusAt(now);
+              final matchesFilter = switch (_filter) {
+                _CountdownFilter.all => true,
+                _CountdownFilter.upcoming => !status.isPast,
+                _CountdownFilter.today => status.isToday,
+                _CountdownFilter.past => status.isPast,
+                _CountdownFilter.pinned => event.isPinned,
+              };
+              if (!matchesFilter) {
+                return false;
+              }
+            }
+            if (tokens.isEmpty) {
+              return true;
+            }
+            // Most searches match the title; avoid formatting dates or
+            // evaluating status for every event on that fast path.
+            final title = event.title.toLowerCase();
+            if (tokens.every(title.contains)) {
+              return true;
+            }
+            status ??= event.statusAt(now);
+            final repeatLabel = event.repeatRule == RepeatRule.none
+                ? ''
+                : repeatRuleLabel(event.repeatRule);
+            final haystack = <String>[
+              event.title,
+              event.note,
+              event.emoji,
+              _formatTarget(status.target, event.allDay),
+              repeatLabel,
+              ...event.milestones.map((milestone) => milestone.label),
+            ].join('\n').toLowerCase();
+            return tokens.every(haystack.contains);
+          })
+          .toList(growable: false);
+    }
+    _filteredCacheSource = events;
+    _filteredCacheFilter = _filter;
+    _filteredCacheQuery = _searchQuery;
+    _filteredCacheResult = result;
+    return result;
   }
 
   List<CountdownEvent> _sortEvents(List<CountdownEvent> events) {
-    final sorted = List<CountdownEvent>.of(events);
+    if (_sort == _CountdownSort.smart) {
+      return events;
+    }
+    if (identical(events, _sortedCacheSource) && _sort == _sortedCacheSort) {
+      return _sortedCacheResult;
+    }
     final now = widget.controller.now;
+    final List<CountdownEvent> sorted;
     switch (_sort) {
       case _CountdownSort.smart:
-        break;
+        return events;
       case _CountdownSort.nearest:
-        sorted.sort((left, right) {
-          final leftStatus = left.statusAt(now);
-          final rightStatus = right.statusAt(now);
-          if (leftStatus.isPast != rightStatus.isPast) {
-            return leftStatus.isPast ? 1 : -1;
-          }
-          final targetOrder = leftStatus.isPast
-              ? rightStatus.target.compareTo(leftStatus.target)
-              : leftStatus.target.compareTo(rightStatus.target);
-          if (targetOrder != 0) {
-            return targetOrder;
-          }
-          return left.title.compareTo(right.title);
-        });
+        // Decorate once: statusAt can roll a repeating occurrence and should
+        // not be recomputed inside O(n log n) comparisons.
+        final decorated =
+            <({CountdownEvent event, CountdownStatus status})>[
+              for (final event in events)
+                (event: event, status: event.statusAt(now)),
+            ]..sort((left, right) {
+              if (left.status.isPast != right.status.isPast) {
+                return left.status.isPast ? 1 : -1;
+              }
+              final targetOrder = left.status.isPast
+                  ? right.status.target.compareTo(left.status.target)
+                  : left.status.target.compareTo(right.status.target);
+              if (targetOrder != 0) {
+                return targetOrder;
+              }
+              return left.event.title.compareTo(right.event.title);
+            });
+        sorted = <CountdownEvent>[for (final item in decorated) item.event];
       case _CountdownSort.title:
-        sorted.sort((left, right) {
-          final titleOrder = left.title.toLowerCase().compareTo(
-            right.title.toLowerCase(),
-          );
-          if (titleOrder != 0) {
-            return titleOrder;
-          }
-          return left
-              .statusAt(now)
-              .target
-              .compareTo(right.statusAt(now).target);
-        });
+        final decorated =
+            <({CountdownEvent event, String title})>[
+              for (final event in events)
+                (event: event, title: event.title.toLowerCase()),
+            ]..sort((left, right) {
+              final titleOrder = left.title.compareTo(right.title);
+              if (titleOrder != 0) {
+                return titleOrder;
+              }
+              return left.event
+                  .statusAt(now)
+                  .target
+                  .compareTo(right.event.statusAt(now).target);
+            });
+        sorted = <CountdownEvent>[for (final item in decorated) item.event];
       case _CountdownSort.newest:
-        sorted.sort((left, right) {
-          final createdOrder = right.createdAt.compareTo(left.createdAt);
-          return createdOrder != 0
-              ? createdOrder
-              : left.title.compareTo(right.title);
-        });
+        sorted = List<CountdownEvent>.of(events)
+          ..sort((left, right) {
+            final createdOrder = right.createdAt.compareTo(left.createdAt);
+            return createdOrder != 0
+                ? createdOrder
+                : left.title.compareTo(right.title);
+          });
       case _CountdownSort.color:
-        sorted.sort((left, right) {
-          final colorOrder = left.colorValue.compareTo(right.colorValue);
-          return colorOrder != 0
-              ? colorOrder
-              : left.title.compareTo(right.title);
-        });
+        sorted = List<CountdownEvent>.of(events)
+          ..sort((left, right) {
+            final colorOrder = left.colorValue.compareTo(right.colorValue);
+            return colorOrder != 0
+                ? colorOrder
+                : left.title.compareTo(right.title);
+          });
     }
+    _sortedCacheSource = events;
+    _sortedCacheSort = _sort;
+    _sortedCacheResult = sorted;
     return sorted;
   }
 
@@ -1366,7 +1442,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     }
     setState(() {
       _sort = sort;
-      _heroLensIndex = 0;
+      _heroLensIndex.value = 0;
     });
     _scrollListToTop();
   }
@@ -1375,9 +1451,17 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     if (_view == next) {
       return;
     }
-    // Keep each tab's scroll position and calendar selection alive. The two
-    // lists own separate controllers and PageStorageKeys, so switching tabs
-    // never copies the home offset onto the calendar list (or vice versa).
+    // Keep each tab's independent scroll position. The list controller
+    // remembers its last offset across remounts (resize or returning from
+    // the calendar). For very large lists, remounting at a deep pixel offset
+    // makes Flutter's variable-height SliverList build every leading card
+    // once before reaching the target viewport; in that case return to the
+    // top instead so switching stays bounded (measured ≈196 ms at 50k).
+    if (_view == _CountdownView.list &&
+        next == _CountdownView.calendar &&
+        widget.controller.events.length >= _largeListTopResetThreshold) {
+      _listScrollController.resetOnNextAttach();
+    }
     setState(() => _view = next);
   }
 
@@ -1388,7 +1472,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         _calendarMonth.month + delta,
       );
       _selectedCalendarDay = null;
-      _heroLensIndex = 0;
+      _heroLensIndex.value = 0;
     });
     _scrollListToTop();
   }
@@ -1402,7 +1486,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       } else {
         _selectedCalendarDay = normalized;
       }
-      _heroLensIndex = 0;
+      _heroLensIndex.value = 0;
     });
     _scrollListToTop();
   }
@@ -1413,7 +1497,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     }
     setState(() {
       _selectedCalendarDay = null;
-      _heroLensIndex = 0;
+      _heroLensIndex.value = 0;
     });
     _scrollListToTop();
   }
@@ -1423,7 +1507,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     setState(() {
       _calendarMonth = DateTime(now.year, now.month);
       _selectedCalendarDay = DateTime(now.year, now.month, now.day);
-      _heroLensIndex = 0;
+      _heroLensIndex.value = 0;
     });
     _scrollListToTop();
   }
@@ -1465,7 +1549,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         ? 10.0
         : 14.0;
     final scrollStorageKey =
-        storageKey ?? const PageStorageKey<String>('countdown-event-scroll');
+        storageKey ?? const ValueKey<String>('countdown-event-scroll');
     final scrollController = controller ?? _listScrollController;
     final Widget scrollable;
     if (columns > 1) {
@@ -1512,8 +1596,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       key: ValueKey('countdown-hover-${event.id}'),
       // 只在进入另一张卡片时切换预算，移动鼠标不重建列表。
       onEnter: (_) {
-        if (_heroLensIndex != index) {
-          setState(() => _heroLensIndex = index);
+        if (_heroLensIndex.value != index) {
+          _heroLensIndex.value = index;
         }
       },
       child: StaggeredReveal(
@@ -1546,37 +1630,40 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
               onPressed: () => _confirmDelete(event),
             ),
           ],
-          child: PointerTilt(
-            glowColor: event.coverImagePath != null
-                ? Colors.white
-                : Color(event.colorValue),
-            child: CountdownCard(
-              event: event,
-              now: widget.controller.now,
-              nowListenable: _nowTicker,
-              // Exactly one visible card owns the runtime lens. As the user scrolls,
-              // the budget follows the leading card instead of disappearing on every
-              // card after index zero.
-              enableLensShader:
-                  !_glassSettingsOpen &&
-                  !widget.audioSession.isPlaying &&
-                  index == _heroLensIndex,
-              cardToneMode: widget.cardToneMode,
-              compact: widget.cardDensity == GlassCardDensity.compact,
-              onDelete: () => _confirmDelete(event),
-              onEdit: () => _edit(event),
-              onDuplicate: () => _duplicate(event),
-              onCopySummary: () => _copySummary(event),
-              onTogglePinned: () => _togglePinned(event),
-              onShowDetails: () =>
-                  _showEventDetails(event, persistent: persistentDetails),
-              onPlaySound: event.soundPath == null
-                  ? null
-                  : () => _playSound(event),
-              isSoundPlaying: widget.audioSession.isPlayingFor(event.id),
-              audioProgress: widget.audioSession.progress,
-              audioProgressListenable: widget.audioSession.progressListenable,
-              showMusicVisualizer: widget.musicVisualizerEnabled,
+          child: ValueListenableBuilder<int>(
+            valueListenable: _heroLensIndex,
+            builder: (context, heroLensIndex, _) => PointerTilt(
+              glowColor: event.coverImagePath != null
+                  ? Colors.white
+                  : Color(event.colorValue),
+              child: CountdownCard(
+                event: event,
+                now: widget.controller.now,
+                nowListenable: _nowTicker,
+                // Exactly one visible card owns the runtime lens. As the user scrolls,
+                // the budget follows the leading card instead of disappearing on every
+                // card after index zero.
+                enableLensShader:
+                    !_glassSettingsOpen &&
+                    !widget.audioSession.isPlaying &&
+                    index == heroLensIndex,
+                cardToneMode: widget.cardToneMode,
+                compact: widget.cardDensity == GlassCardDensity.compact,
+                onDelete: () => _confirmDelete(event),
+                onEdit: () => _edit(event),
+                onDuplicate: () => _duplicate(event),
+                onCopySummary: () => _copySummary(event),
+                onTogglePinned: () => _togglePinned(event),
+                onShowDetails: () =>
+                    _showEventDetails(event, persistent: persistentDetails),
+                onPlaySound: event.soundPath == null
+                    ? null
+                    : () => _playSound(event),
+                isSoundPlaying: widget.audioSession.isPlayingFor(event.id),
+                audioProgress: widget.audioSession.progress,
+                audioProgressListenable: widget.audioSession.progressListenable,
+                showMusicVisualizer: widget.musicVisualizerEnabled,
+              ),
             ),
           ),
         ),
@@ -1685,17 +1772,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         hasActiveFilters,
       ),
     );
-    final eventsPane = displayEvents.isNotEmpty
-        ? _buildEventList(
-            displayEvents,
-            key: const ValueKey('countdown-calendar-list'),
-            storageKey: const PageStorageKey<String>(
-              'countdown-calendar-list-scroll',
-            ),
-            controller: _calendarScrollController,
-            persistentDetails: layout.showPersistentDetailPane,
-          )
-        : hasActiveFilters
+    final emptyPane = hasActiveFilters
         ? _FilteredEmptyState(
             query: _searchQuery,
             filter: _filter,
@@ -1710,8 +1787,65 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                 ? '点击日历上的任意日期，就可以在那一天新建倒数日。'
                 : '${selectedDay.month}月${selectedDay.day}日 ${countdownWeekdayLabel(selectedDay)} 还没有安排，点上方「在这天新建」试试。',
           );
+    final eventsPane = displayEvents.isNotEmpty
+        ? _buildEventList(
+            displayEvents,
+            key: const ValueKey('countdown-calendar-list'),
+            storageKey: const PageStorageKey<String>(
+              'countdown-calendar-list-scroll',
+            ),
+            controller: _calendarScrollController,
+            persistentDetails: layout.showPersistentDetailPane,
+          )
+        : emptyPane;
 
     if (!layout.splitCalendarLayout) {
+      if (layout.isHeightConstrained) {
+        // A landscape phone can be 844dp wide yet only ~300dp of usable
+        // content tall. Stacking a fixed-height month card above a nested list
+        // overflows that budget, so the whole calendar becomes one scroll
+        // surface instead of competing viewports.
+        final densityGap = widget.cardDensity == GlassCardDensity.compact
+            ? 10.0
+            : 14.0;
+        return SingleChildScrollView(
+          key: const PageStorageKey<String>('countdown-calendar-list-scroll'),
+          controller: _calendarScrollController,
+          padding: const EdgeInsets.only(bottom: 124),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              calendarCard,
+              summary,
+              if (displayEvents.isNotEmpty)
+                KeyedSubtree(
+                  key: const ValueKey('countdown-calendar-list'),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                    child: Column(
+                      children: [
+                        for (
+                          var index = 0;
+                          index < displayEvents.length;
+                          index++
+                        ) ...[
+                          if (index > 0) SizedBox(height: densityGap),
+                          _buildCountdownCard(
+                            displayEvents[index],
+                            index,
+                            persistentDetails: false,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                )
+              else
+                SizedBox(height: 180, child: emptyPane),
+            ],
+          ),
+        );
+      }
       return Column(
         children: [
           calendarCard,
@@ -1866,6 +2000,9 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   }
 
   Map<_CountdownFilter, int> _filterCounts(List<CountdownEvent> events) {
+    if (identical(events, _countsCacheSource)) {
+      return _countsCacheResult;
+    }
     final now = widget.controller.now;
     var upcoming = 0;
     var today = 0;
@@ -1885,13 +2022,16 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         pinned += 1;
       }
     }
-    return <_CountdownFilter, int>{
+    final counts = <_CountdownFilter, int>{
       _CountdownFilter.all: events.length,
       _CountdownFilter.upcoming: upcoming,
       _CountdownFilter.today: today,
       _CountdownFilter.past: past,
       _CountdownFilter.pinned: pinned,
     };
+    _countsCacheSource = events;
+    _countsCacheResult = counts;
+    return counts;
   }
 
   Future<void> _duplicate(CountdownEvent event) async {
@@ -1915,7 +2055,14 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     CountdownEvent? event,
     DateTime? presetDate,
   }) {
-    final layout = ResponsiveLayout.fromMediaQuery(MediaQuery.of(context));
+    final baseLayout = ResponsiveLayout.fromMediaQuery(MediaQuery.of(context));
+    final layout = FoldableLayoutPlan(
+      base: baseLayout,
+      snapshot: FoldableCapabilityScope.maybeCapabilityOf(
+        context,
+        listen: false,
+      )?.snapshot,
+    ).layout;
     final editor = CountdownEditorScreen(
       event: event,
       initialDate: widget.controller.now,
@@ -1926,7 +2073,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       audioSession: widget.audioSession,
       musicVisualizerEnabled: widget.musicVisualizerEnabled,
     );
-    if (!layout.usesTabletPresentation) {
+    if (!layout.usesEditorSidePanel) {
       return Navigator.of(context).push<CountdownEditorResult>(
         MaterialPageRoute<CountdownEditorResult>(builder: (_) => editor),
       );
@@ -2301,8 +2448,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         () => widget.controller.delete(event.id),
         successMessage: '倒数日已删除',
       );
-      if (deleted && mounted && _selectedEventId == event.id) {
-        setState(() => _selectedEventId = null);
+      if (deleted && mounted && _selectedEventId.value == event.id) {
+        _selectedEventId.value = null;
       }
     } finally {
       _isDeleteFlowActive = false;
@@ -2568,6 +2715,7 @@ class _CountdownDetailCard extends StatelessWidget {
     required this.event,
     required this.nowListenable,
     required this.events,
+    this.summaryCounts,
     this.onEdit,
     this.onDuplicate,
     this.onCopySummary,
@@ -2580,6 +2728,10 @@ class _CountdownDetailCard extends StatelessWidget {
   final CountdownEvent? event;
   final ValueListenable<DateTime> nowListenable;
   final List<CountdownEvent> events;
+
+  /// Cached home filter counts. When present the empty detail pane reuses them
+  /// instead of scanning every event on each adaptive-pane rebuild.
+  final Map<_CountdownFilter, int>? summaryCounts;
   final VoidCallback? onEdit;
   final VoidCallback? onDuplicate;
   final VoidCallback? onCopySummary;
@@ -2792,21 +2944,34 @@ class _CountdownDetailCard extends StatelessWidget {
   Widget _buildEmptyState(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final now = nowListenable.value;
-    var today = 0;
-    var upcoming = 0;
-    var pinned = 0;
-    for (final item in events) {
-      final status = item.statusAt(now);
-      if (status.isToday) {
-        today += 1;
+    final cached = summaryCounts;
+    final int today;
+    final int upcoming;
+    final int pinned;
+    if (cached != null) {
+      today = cached[_CountdownFilter.today] ?? 0;
+      upcoming = cached[_CountdownFilter.upcoming] ?? 0;
+      pinned = cached[_CountdownFilter.pinned] ?? 0;
+    } else {
+      final now = nowListenable.value;
+      var todayCount = 0;
+      var upcomingCount = 0;
+      var pinnedCount = 0;
+      for (final item in events) {
+        final status = item.statusAt(now);
+        if (status.isToday) {
+          todayCount += 1;
+        }
+        if (!status.isPast) {
+          upcomingCount += 1;
+        }
+        if (item.isPinned) {
+          pinnedCount += 1;
+        }
       }
-      if (!status.isPast) {
-        upcoming += 1;
-      }
-      if (item.isPinned) {
-        pinned += 1;
-      }
+      today = todayCount;
+      upcoming = upcomingCount;
+      pinned = pinnedCount;
     }
     return LiquidGlassSurface(
       borderRadius: BorderRadius.circular(26),
@@ -2967,6 +3132,68 @@ extension on _CountdownFilter {
     _CountdownFilter.past => '已过去',
     _CountdownFilter.pinned => '置顶',
   };
+}
+
+/// Remembers the last pixel offset across Scrollable remounts (responsive
+/// relayout, returning from calendar) without relying on PageStorage. A large
+/// list can request one-shot reset-to-top to avoid SliverList's top-first
+/// layout when restoring a deep offset.
+class _RestoringScrollController extends ScrollController {
+  double _rememberedOffset = 0;
+  bool _discardNextDetach = false;
+  final Map<ScrollPosition, VoidCallback> _offsetListeners =
+      <ScrollPosition, VoidCallback>{};
+
+  void resetOnNextAttach() {
+    _rememberedOffset = 0;
+    _discardNextDetach = true;
+  }
+
+  @override
+  void attach(ScrollPosition position) {
+    super.attach(position);
+    void remember() {
+      if (!_discardNextDetach && position.hasPixels) {
+        _rememberedOffset = position.pixels;
+      }
+    }
+
+    _offsetListeners[position] = remember;
+    position.addListener(remember);
+  }
+
+  @override
+  void detach(ScrollPosition position) {
+    final listener = _offsetListeners.remove(position);
+    if (listener != null) {
+      position.removeListener(listener);
+    }
+    if (_discardNextDetach) {
+      _discardNextDetach = false;
+      _rememberedOffset = 0;
+    } else if (position.hasPixels) {
+      _rememberedOffset = position.pixels;
+    }
+    super.detach(position);
+  }
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) {
+    return ScrollPositionWithSingleContext(
+      physics: physics,
+      context: context,
+      initialPixels: oldPosition?.hasPixels ?? false
+          ? oldPosition!.pixels
+          : _rememberedOffset,
+      keepScrollOffset: keepScrollOffset,
+      oldPosition: oldPosition,
+      debugLabel: debugLabel,
+    );
+  }
 }
 
 enum _CountdownView { list, calendar }

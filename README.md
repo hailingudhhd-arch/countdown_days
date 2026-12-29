@@ -4,6 +4,8 @@
 
 这是一个面向 **Windows、Linux、macOS、Android、iOS** 的 Flutter 单代码库起点。仓库锁定 Flutter `3.47.1`（Dart `3.13.1`），SDK 安装在工作区的 `work/toolchains/flutter`，不会写入系统级 Flutter 目录。
 
+仓库当前包含三块边界清晰、互不阻塞的工程资产：现有 Flutter 五端应用（`lib/`、`android/`、`ios/`、`windows/`、`linux/`、`macos/`）、语言无关的跨端数据契约（`shared_contracts/`）与独立的 HarmonyOS Stage 原生可行性工程（`harmony_app/`）。HarmonyOS 工程不进入 Flutter 依赖图，且目前**未经 HarmonyOS SDK 编译或真机验证**，不能算作已完成鸿蒙适配；其源码级可行性见 [harmony_app/README.md](harmony_app/README.md) 与 [FEASIBILITY.md](harmony_app/docs/FEASIBILITY.md)。
+
 工程名为 `countdown_days`，应用显示名为“倒数日”。应用标识统一为 `io.github.hailingudhhd.countdown_days`（Android、Linux、Windows 单实例互斥量）与 `io.github.hailingudhhd.countdownDays`（iOS/macOS Bundle ID，沿用 Flutter 对 Apple 平台的 camelCase 规则），单元测试 Bundle ID 为 `io.github.hailingudhhd.countdownDays.RunnerTests`。各平台应用版本统一由 `pubspec.yaml` 的 `version`（当前 `0.1.2+3`）生成，Windows 安装脚本默认版本为 `0.1.2`。
 
 ## 当前产品起点
@@ -79,6 +81,16 @@ Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整�
 
 当前 Android 已接入本地到期通知与闹钟；桌面/锁屏小组件、其他平台系统通知和云同步尚未接入。这些功能会建立在现有 Repository 和事件模型上逐步加入。
 
+2026-12-29 第八轮复核（针对第七轮 `19d19e9`）：
+
+- **性能回归修复**：首页外层不再随 `CountdownController` 每次通知整体重建，标题计数、列表/日历与常驻详情分别订阅；筛选、排序、筛选计数增加 identity 键缓存，详情空态复用筛选计数；列表滚动控制器支持 resize remount 恢复 offset，并对 `>= 2000` 条大列表离开列表后回顶，避免 50k 可变高度列表深偏移重建。新增「控制器刷新不重建导航/宠物/FAB」Widget 回归测试。
+- **宽高联合断点**：`responsive_layout.dart` 增加可用高度、键盘 `viewInsets`、折叠面板上限；最低窗口/内容高约束为多栏首页 560/460、分栏日历 480/360、事件网格 620/480、编辑器侧栏 492/420。`844×390`、`667×375` 低高度横屏手机保留侧边导航但只显示单内容列、日历上下堆叠且编辑器改用独立页；键盘弹出时同样撤回多栏。新增键盘 Insets Widget 测试。
+- **三折叠能力层**：新增 `lib/app/foldable_capability.dart`，由 `DisplayFeature` 几何推导面板区、姿态与窗口事件抽象，不写死设备分辨率；普通设备无折叠能力时自动退化，半折叠横向铰链退回单列。当前是 Flutter 能力抽象与布局限幅，**不等同于三折叠真机验收**。
+- **跨平台数据契约**：新增 `shared_contracts/`，固化事件 JSON Schema、存储 v1/v2 校验、SHA-256 规范 JSON、时区/重复规则、`.cdbak` 清单与上限、折叠姿态枚举及 5 个合法 / 4 个非法参考向量；Flutter 用 `test/contracts/shared_data_contract_test.dart` 与契约/fixture 对拍。说明见 [shared_contracts/README.md](shared_contracts/README.md)。
+- **HarmonyOS 原生可行性工程**：新增独立 Stage ArkTS/ArkUI 工程 `harmony_app/`（phone/tablet/2in1，API 12 / HarmonyOS），包含契约/规范 JSON/SHA-256、事件日期计算、JSON 导入导出、沙箱存储、AVPlayer、提醒服务与最小 ArkUI 首页源码。离线校验脚本通过，但**本机无 HarmonyOS SDK 与真机，未编译、未运行**；`.cdbak` 完整备份、折叠窗口、音频焦点与提醒真机行为尚未实现/验证。
+- **验证**：`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 Flutter 测试 472 项（471 通过、1 项 Windows-only 跳过）、覆盖率门槛通过（核心 92.53%、存储 85.15%、导入导出 85.42%、全部 `lib/` 86.18%；`responsive_layout.dart` 93.30%、`foldable_capability.dart` 80.72%）。50k 隔离基准在当前共享慢主机上的 20 项门槛失败与同机 round6 对照结果见 [第八轮维护报告](docs/MAINTENANCE_REPORT_2026-12-29_ROUND8.md)；真机/模拟器视觉与帧时间验收仍未执行。
+- 相关文档：[响应式 UI 架构](docs/RESPONSIVE_UI_ARCHITECTURE.md)、[设计 Token](docs/DESIGN_TOKENS.md)、[架构文档](docs/ARCHITECTURE.md)、[五平台验收表](docs/PLATFORM_ACCEPTANCE.md)。
+
 ## 构建主机矩阵
 
 | 目标 | 本地构建主机 | 关键工具 |
@@ -89,7 +101,7 @@ Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整�
 | macOS | macOS | Xcode、CocoaPods |
 | iOS | macOS | Xcode、CocoaPods；真机/发布还需 Apple 签名配置 |
 
-Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生 C++ 工具链。仓库中的 GitHub Actions 使用固定工具链版本（Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4` 与固定运行器），执行质量检查（覆盖率摘要写入 Job Summary 并上传 `coverage-report` artifact）、OSV-Scanner 依赖审计和五平台 Release 编译（iOS 为模拟器 Debug 验证），并归档 Android APK、Windows ZIP 与安装包、Linux `tar.gz`、macOS ZIP 与 iOS 模拟器包（各产物保留 30 天，iOS 模拟器包 14 天）；最后的 `summary` job 汇总质量、审计与五平台构建结果并上传 `ci-summary` artifact。推送 `vMAJOR.MINOR.PATCH` 标签会触发校验、自动生成发布说明并发布 GitHub Release。
+Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生 C++ 工具链。仓库中的 GitHub Actions 使用固定工具链版本（Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4` 与固定运行器），执行质量检查（覆盖率摘要写入 Job Summary 并上传 `coverage-report` artifact）、OSV-Scanner 依赖审计和五平台 Release 编译（iOS 为模拟器 Debug 验证），并归档 Android APK、Windows ZIP 与安装包、Linux `tar.gz`、macOS ZIP 与 iOS 模拟器包（各产物保留 30 天，iOS 模拟器包 14 天）；最后的 `summary` job 汇总质量、审计与五平台构建结果并上传 `ci-summary` artifact。独立工作流模板保存于 `tool/ci/data-contract-workflow.yml`，用于校验共享契约参考向量与 HarmonyOS 静态可行性；因当前 GitHub 推送凭据缺少 `workflow` scope，尚未推送到 `.github/workflows/data-contract.yml`。推送 `vMAJOR.MINOR.PATCH` 标签会触发校验、自动生成发布说明并发布 GitHub Release。
 
 ## 平台支持状态
 
@@ -102,6 +114,7 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | iOS | 是（CI 模拟器 Debug 编译） | 未验证 | 未验证（仅构建，未启动模拟器） | 未验证 | CI 执行 `flutter build ios --simulator --debug --no-codesign` |
 | Linux | 未单独复核 | 是（CI `tar.gz`） | 不适用（桌面平台） | 未验证 | 未在 Linux 主机运行 |
 | macOS | 未单独复核 | 是（CI ZIP，未签名/未公证） | 不适用（桌面平台） | 未验证 | 未在 Mac 真机运行 |
+| HarmonyOS（独立原生实验工程） | 未编译（无 HarmonyOS SDK） | 未编译 | 未验证 | 未验证 | `harmony_app/` 仅完成 Stage 工程源码与离线静态校验；不阻塞 Flutter 五平台发布，详见 `harmony_app/docs/FEASIBILITY.md` |
 
 > 仓库早期 0.1.2 的 CI 曾配置五平台 Debug 构建，但相关提交没有保留可追溯的 Actions 运行记录，因此这里不把“配置存在”写成“Debug 编译通过”。
 
@@ -133,6 +146,7 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | 2026-12-28 | 本轮异常注入与异步生命周期提交 | 362（361 通过 + 1 跳过） | 新增 27 项：原子清理 3、仓库/受管存储/背景备份恢复 6、宠物控制器并发 3、音频生命周期 6、事件排序边界 3、UI 并发与背景失败恢复 6（表内按测试文件归类，少数为替换旧失败注入用例） | 临时路径不跟随符号链接、清理/恢复失败保留原始异常、背景替换保留旧备份、背景失败不改界面、音频最新曲目待播、慢保存不阻塞下一次编辑；`dart format` 0 改动、`flutter analyze --fatal-infos --fatal-warnings` 无问题、全量测试 361 通过 + 1 跳过；覆盖率门槛通过（核心 92.10%、存储 84.95%、导入导出 85.02%、整体 85.97%）；Windows/Android 原生构建与真机验收未验证 |
 | 2026-12-28 | 本轮深层稳定性与规模基准提交 | 375（374 通过 + 1 跳过） | 新增 13 项：事件仓库损坏归档/恢复 4、宠物仓库损坏归档与临时提升 1、健康检查状态与符号链接诊断 2、音频工厂失败恢复/暂停切换/销毁 3、控制器销毁在途保存 1、长期资源 Widget 3 | 损坏主文件/备份归档为 `.corrupt`/`.bak.corrupt`，复制恢复后摘要重验以文件签名缓存保持保存性能，音频工厂失败不再卡死会话；健康检查新增正常/警告/错误状态与临时路径非普通文件诊断；新增 100/1000/2000/5000/10000 条主机数据层与 Widget 基准（不代表真机帧率/流畅度）；`dart format` 0 改动、`flutter analyze --fatal-infos --fatal-warnings` 无问题、全量测试 374 通过 + 1 跳过；覆盖率门槛通过（核心 92.10%、存储 84.69%、导入导出 84.80%、整体 85.88%）；Windows/Android 真机验收与 iOS/macOS 安装未验证 |
 | 2026-12-28 | 本轮批量业务、恢复边界与长期稳定性提交 | 397（396 通过 + 1 跳过） | 新增 22 项：宠物控制器批量奖励事务 6、首页批量奖励 Widget 2、原子清理编号归档 3、事件仓库恢复与同大小篡改 7、健康检查归档/诊断 2、音频 50 次切换与失败恢复 2；长期首页进入退出测试扩为 50 次 | 宠物完成奖励改为单次批量保存与合并提示，移除 500 条完成记录截断并保证失败不部分提交、可重试；损坏归档使用 `.corrupt.N` 不覆盖旧证据，仓库缓存增加当前字节 SHA-256 复核以识别恢复 mtime 的同大小篡改；隔离进程基准拆冷/热并补交互指标，新增 20000/50000 压力档；健康检查识别 `.corrupt` 归档并提供脱敏诊断复制；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 `flutter test` 396 通过 + 1 跳过；覆盖率门槛通过（核心 92.41%、存储 85.57%、导入导出 85.37%、整体 86.03%）；Windows/Android/Linux 真机与 iOS/macOS 签名安装未验证 |
+| 2026-12-29 | 本轮第八轮提交（待推送后见 Actions） | 472（471 通过 + 1 跳过） | 新增 22 项：宽高/键盘/折叠布局 5、尺寸矩阵与重建隔离 5+、折叠能力 6、共享数据契约 6 | 首页重建隔离与缓存、宽高联合断点、低高度横屏、三折叠能力层、shared_contracts、HarmonyOS 独立原生可行性工程；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、覆盖率门槛通过（核心 92.53%、存储 85.15%、导入导出 85.42%、全部 86.18%）；50k 隔离基准完成但历史基线门槛 20 项失败（同机 round6 对照见第八轮报告）；HarmonyOS 未编译；真机/模拟器验收未执行 |
 
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
 

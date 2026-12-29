@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:countdown_days/app/app_background_store.dart';
 import 'package:countdown_days/app/app_theme.dart';
 import 'package:countdown_days/app/background_catalog.dart';
+import 'package:countdown_days/app/foldable_capability.dart';
 import 'package:countdown_days/app/glass_settings.dart';
 import 'package:countdown_days/app/jelly_button.dart';
 import 'package:countdown_days/app/launch_at_startup_service.dart';
@@ -470,7 +471,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         // Flutter owns only the client area below that native title bar.
         return GlassMotionScope(
           buttonBounceEnabled: _buttonBounceEnabled,
-          child: content,
+          child: FoldableCapabilityHost(child: content),
         );
       },
     );

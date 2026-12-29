@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "integrity": {
+    "algorithm": "sha256",
+    "digest": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "events": [
+    {
+      "id": "sample-all-day",
+      "title": "新年倒计时",
+      "targetAt": "2027-01-01T00:00:00.000",
+      "allDay": true,
+      "repeatRule": "yearly",
+      "emoji": "🎉",
+      "colorValue": 4285096100,
+      "isPinned": true,
+      "createdAt": "2026-12-01T09:30:00.000",
+      "note": "跨年计划和年度回顾",
+      "milestones": [
+        {
+          "label": "排练",
+          "targetAt": "2026-12-31T00:00:00.000"
+        }
+      ]
+    },
+    {
+      "id": "sample-timed",
+      "title": "产品发布",
+      "targetAt": "2027-03-15T14:30:00.000",
+      "allDay": false,
+      "repeatRule": "none",
+      "emoji": "🚀",
+      "colorValue": 4280366035,
+      "isPinned": false,
+      "createdAt": "2026-12-29T08:00:00.000"
+    }
+  ]
+}

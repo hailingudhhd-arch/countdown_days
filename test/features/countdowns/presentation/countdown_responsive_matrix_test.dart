@@ -1,3 +1,5 @@
+import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
+
 import 'package:countdown_days/app/app.dart';
 import 'package:countdown_days/app/liquid_glass.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
@@ -44,6 +46,8 @@ Future<void> _useViewport(
   addTearDown(() async {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
+    tester.view.resetDisplayFeatures();
+    tester.view.resetViewInsets();
     tester.platformDispatcher.clearTextScaleFactorTestValue();
   });
 }
@@ -68,10 +72,11 @@ Future<MemoryCountdownRepository> _pumpApp(
 }
 
 Finder _scrollFinder(String storageKey) {
-  return find.descendant(
-    of: find.byKey(PageStorageKey<String>(storageKey)),
-    matching: find.byType(Scrollable),
-  );
+  final pageStorageOwner = find.byKey(PageStorageKey<String>(storageKey));
+  final owner = pageStorageOwner.evaluate().isNotEmpty
+      ? pageStorageOwner
+      : find.byKey(ValueKey<String>(storageKey));
+  return find.descendant(of: owner, matching: find.byType(Scrollable));
 }
 
 double _scrollOffset(WidgetTester tester, String storageKey) {
@@ -204,7 +209,7 @@ void main() {
   });
 
   testWidgets(
-    'phone landscape switches to rail presentation based on real width',
+    'short phone landscape keeps rail navigation but collapses dense panes',
     (tester) async {
       await _useViewport(tester, const Size(844, 390));
       await _pumpApp(tester);
@@ -216,34 +221,40 @@ void main() {
         find.byKey(const ValueKey('tablet-navigation-rail')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('countdown-detail-pane')),
-        findsOneWidget,
-      );
+      // Width alone would request three columns; the 390dp height budget
+      // collapses the workspace to one scrollable content column.
+      expect(find.byKey(const ValueKey('countdown-detail-pane')), findsNothing);
+      expect(find.byKey(const ValueKey('countdown-list')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('toggle-countdown-view')));
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('calendar-split-layout')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('calendar-events-pane')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('calendar-split-layout')), findsNothing);
+      expect(find.byKey(const ValueKey('countdown-calendar')), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // A smaller landscape phone (667dp wide) lands in the compact-tablet
-      // class: rail + content, no persistent detail column, still overflow-free.
+      await tester.tap(find.byKey(const ValueKey('adaptive-nav-home')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('create-countdown')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('countdown-editor-side-panel')),
+        findsNothing,
+      );
+      expect(find.text('新建倒数日'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      // A smaller landscape phone (667×375) also keeps rail navigation with
+      // no persistent detail, split calendar, or dense pane overflow.
       tester.view.physicalSize = const Size(667, 375);
       await tester.pumpAndSettle();
       expect(find.byType(NavigationRail), findsOneWidget);
       expect(find.byType(NavigationBar), findsNothing);
       expect(find.byKey(const ValueKey('countdown-detail-pane')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('calendar-split-layout')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('countdown-list')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('toggle-countdown-view')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('calendar-split-layout')), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -578,6 +589,199 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(NavigationBar), findsOneWidget);
       expect(find.byType(NavigationRail), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'keyboard insets collapse dense tablet panes and use the standalone editor',
+    (tester) async {
+      await _useViewport(tester, const Size(1024, 1366));
+      await _pumpApp(tester);
+      expect(
+        find.byKey(const ValueKey('countdown-detail-pane')),
+        findsOneWidget,
+      );
+
+      // Simulate a tall software keyboard; only available height shrinks.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('countdown-detail-pane')), findsNothing);
+      expect(find.byKey(const ValueKey('countdown-list')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('create-countdown')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('countdown-editor-side-panel')),
+        findsNothing,
+      );
+      expect(find.text('新建倒数日'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('countdown-detail-pane')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'controller time refresh leaves navigation, pet dock and create action intact',
+    (tester) async {
+      await _useViewport(tester, const Size(1024, 1366));
+      var now = _now;
+      final repository = MemoryCountdownRepository(initialEvents: _events());
+      await tester.pumpWidget(
+        App(
+          key: UniqueKey(),
+          clock: () => now,
+          repository: repository,
+          petRepository: MemoryPetRepository(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('tablet-navigation-rail')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('home-pet-widget')), findsOneWidget);
+      expect(find.byKey(const ValueKey('create-countdown')), findsOneWidget);
+
+      final protectedKeys = <Key>{
+        const ValueKey('tablet-navigation-rail'),
+        const ValueKey('home-pet-widget'),
+        const ValueKey('create-countdown'),
+      };
+      final rebuiltProtected = <Key>[];
+      var rebuiltTotal = 0;
+      final previousHook = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        rebuiltTotal += 1;
+        final key = element.widget.key;
+        if (key != null && protectedKeys.contains(key)) {
+          rebuiltProtected.add(key);
+        }
+      };
+      try {
+        now = now.add(const Duration(minutes: 1));
+        await tester.pump(const Duration(minutes: 1));
+        await tester.pump();
+      } finally {
+        debugOnRebuildDirtyWidget = previousHook;
+      }
+
+      expect(rebuiltTotal, greaterThan(0));
+      expect(rebuiltProtected, isEmpty);
+      expect(
+        find.byKey(const ValueKey('tablet-navigation-rail')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('home-pet-widget')), findsOneWidget);
+      expect(find.byKey(const ValueKey('create-countdown')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('foldable cover display caps panes to its two physical panels', (
+    tester,
+  ) async {
+    await _useViewport(tester, const Size(1024, 1366));
+    tester.view.displayFeatures = <DisplayFeature>[
+      const DisplayFeature(
+        bounds: Rect.fromLTWH(510, 0, 4, 1366),
+        type: DisplayFeatureType.hinge,
+        state: DisplayFeatureState.postureFlat,
+      ),
+    ];
+    await _pumpApp(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byKey(const ValueKey('countdown-detail-pane')), findsNothing);
+    expect(find.byKey(const ValueKey('countdown-list')), findsOneWidget);
+    final listRect = tester.getRect(
+      find.byKey(const ValueKey('countdown-list')),
+    );
+    expect(listRect.width, lessThan(1024));
+
+    await tester.tap(find.byKey(const ValueKey('toggle-countdown-view')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('calendar-split-layout')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'three-panel fold geometry allows three home panes and a desktop grid',
+    (tester) async {
+      await _useViewport(tester, const Size(1600, 900));
+      tester.view.displayFeatures = <DisplayFeature>[
+        const DisplayFeature(
+          bounds: Rect.fromLTWH(530, 0, 4, 900),
+          type: DisplayFeatureType.fold,
+          state: DisplayFeatureState.postureFlat,
+        ),
+        const DisplayFeature(
+          bounds: Rect.fromLTWH(1060, 0, 4, 900),
+          type: DisplayFeatureType.fold,
+          state: DisplayFeatureState.postureFlat,
+        ),
+      ];
+      await _pumpApp(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey('countdown-detail-pane')),
+        findsOneWidget,
+      );
+      expect(find.byType(GridView), findsOneWidget);
+      expect(find.byType(CountdownCard), findsNWidgets(5));
+      await tester.tap(find.byKey(const ValueKey('countdown-details-today')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('countdown-detail-title-today')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'half-opened horizontal hinge falls back to one dense content pane',
+    (tester) async {
+      await _useViewport(tester, const Size(1024, 1366));
+      tester.view.displayFeatures = <DisplayFeature>[
+        const DisplayFeature(
+          bounds: Rect.fromLTWH(0, 680, 1024, 6),
+          type: DisplayFeatureType.hinge,
+          state: DisplayFeatureState.postureHalfOpened,
+        ),
+      ];
+      await _pumpApp(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('countdown-detail-pane')), findsNothing);
+      expect(find.byKey(const ValueKey('countdown-list')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('toggle-countdown-view')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('calendar-split-layout')), findsNothing);
+      expect(find.byKey(const ValueKey('countdown-calendar')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const ValueKey('adaptive-nav-home')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('create-countdown')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('countdown-editor-side-panel')),
+        findsNothing,
+      );
+      expect(find.text('新建倒数日'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

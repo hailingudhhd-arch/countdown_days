@@ -1,4 +1,5 @@
 import 'package:countdown_days/app/responsive_layout.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -80,6 +81,91 @@ void main() {
       expect(phoneInLandscape.usesNavigationRail, isTrue);
       expect(desktopNarrowWindow.layoutClass, AppLayoutClass.mobile);
       expect(desktopNarrowWindow.usesBottomNavigation, isTrue);
+    });
+
+    test(
+      'low-height landscape phones keep rail navigation but collapse panes',
+      () {
+        for (final layout in <ResponsiveLayout>[
+          ResponsiveLayout.fromWidth(844, height: 390),
+          ResponsiveLayout.fromWidth(667, height: 375),
+        ]) {
+          expect(layout.usesNavigationRail, isTrue);
+          expect(layout.homeColumnCount, 1);
+          expect(layout.showPersistentDetailPane, isFalse);
+          expect(layout.calendarColumnCount, 1);
+          expect(layout.splitCalendarLayout, isFalse);
+          expect(layout.usesEditorSidePanel, isFalse);
+          expect(layout.isHeightConstrained, isTrue);
+          expect(layout.availableContentHeight, lessThan(350));
+        }
+      },
+    );
+
+    test('tablet and desktop heights retain their multi-pane structure', () {
+      final compactTablet = ResponsiveLayout.fromWidth(800, height: 1280);
+      final tablet = ResponsiveLayout.fromWidth(1024, height: 1366);
+      final landscapeTablet = ResponsiveLayout.fromWidth(1180, height: 820);
+      final desktop = ResponsiveLayout.fromWidth(1440, height: 900);
+
+      expect(compactTablet.homeColumnCount, 2);
+      expect(compactTablet.splitCalendarLayout, isTrue);
+      expect(compactTablet.usesEditorSidePanel, isTrue);
+      expect(tablet.homeColumnCount, 3);
+      expect(tablet.showPersistentDetailPane, isTrue);
+      expect(tablet.splitCalendarLayout, isTrue);
+      expect(tablet.usesEditorSidePanel, isTrue);
+      expect(landscapeTablet.homeColumnCount, 3);
+      expect(landscapeTablet.showPersistentDetailPane, isTrue);
+      expect(landscapeTablet.splitCalendarLayout, isTrue);
+      expect(desktop.homeColumnCount, 3);
+      expect(desktop.eventGridColumns, 2);
+    });
+
+    test('enforces minimum window and usable content height thresholds', () {
+      final atThreshold = ResponsiveLayout.fromWidth(
+        1024,
+        height: AppBreakpoints.minimumWindowHeightForMultiPaneHome,
+      );
+      final justBelow = ResponsiveLayout.fromWidth(
+        1024,
+        height: AppBreakpoints.minimumWindowHeightForMultiPaneHome - 1,
+      );
+      expect(atThreshold.homeColumnCount, 3);
+      expect(justBelow.homeColumnCount, 1);
+      expect(justBelow.showPersistentDetailPane, isFalse);
+    });
+
+    test('keyboard insets reduce usable height and relax dense layouts', () {
+      final unconstrainedTablet = ResponsiveLayout.fromWidth(1024, height: 700);
+      final keyboardOpen = ResponsiveLayout.fromWidth(
+        1024,
+        height: 700,
+        viewInsets: const EdgeInsets.only(bottom: 280),
+      );
+      final tallDesktopWithKeyboard = ResponsiveLayout.fromWidth(
+        1440,
+        height: 900,
+        viewInsets: const EdgeInsets.only(bottom: 300),
+      );
+
+      expect(unconstrainedTablet.useEventGrid, isFalse);
+      expect(unconstrainedTablet.homeColumnCount, 3);
+      expect(keyboardOpen.keyboardVisible, isTrue);
+      expect(keyboardOpen.availableHeight, 420);
+      expect(keyboardOpen.availableContentHeight, 348);
+      expect(keyboardOpen.homeColumnCount, 1);
+      expect(keyboardOpen.showPersistentDetailPane, isFalse);
+      expect(keyboardOpen.usesEditorSidePanel, isFalse);
+      expect(keyboardOpen.splitCalendarLayout, isFalse);
+      expect(tallDesktopWithKeyboard.keyboardVisible, isTrue);
+      expect(tallDesktopWithKeyboard.homeColumnCount, 3);
+      expect(tallDesktopWithKeyboard.availableContentHeight, 528);
+    });
+
+    test('event grid also requires enough height', () {
+      expect(ResponsiveLayout.fromWidth(1440, height: 400).eventGridColumns, 1);
+      expect(ResponsiveLayout.fromWidth(1440, height: 900).eventGridColumns, 2);
     });
 
     test('caps the tablet editor panel while keeping a usable minimum', () {

@@ -1,0 +1,36 @@
+# Pending activation: copy this file to .github/workflows/data-contract.yml with a GitHub
+# token/app that has the `workflow` scope, then commit and push. Current OAuth token only
+# has repo/gist/read:org, and GitHub rejects workflow file creation without `workflow`.
+name: Data Contract and HarmonyOS Static CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-contract-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Shared contract fixtures and static HarmonyOS feasibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Python schema validator
+        run: |
+          python3 -m venv .contract-venv
+          .contract-venv/bin/python -m pip install --disable-pip-version-check jsonschema
+      - name: Verify shared JSON Schemas and fixtures
+        run: .contract-venv/bin/python shared_contracts/scripts/verify_contracts.py
+      - name: Verify HarmonyOS contract vectors (Node)
+        run: node harmony_app/scripts/verify_contract_logic.mjs
+      - name: Verify HarmonyOS Stage project static constraints
+        run: python3 harmony_app/scripts/verify_project_layout.py

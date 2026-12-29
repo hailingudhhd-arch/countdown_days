@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "Countdown Days HarmonyOS entry module",
+  "main": "",
+  "author": "aetherimofic",
+  "license": "Proprietary",
+  "dependencies": {}
+}

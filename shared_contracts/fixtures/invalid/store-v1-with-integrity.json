@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "integrity": {
+    "algorithm": "sha256",
+    "digest": "33e7888a961fce0322e6376f750fb98b9300ac001febda8819b8d06c34d69e24"
+  },
+  "events": [
+    {
+      "id": "sample-all-day",
+      "title": "新年倒计时",
+      "targetAt": "2027-01-01T00:00:00.000",
+      "allDay": true,
+      "repeatRule": "yearly",
+      "emoji": "🎉",
+      "colorValue": 4285096100,
+      "isPinned": true,
+      "createdAt": "2026-12-01T09:30:00.000",
+      "note": "跨年计划和年度回顾",
+      "milestones": [
+        {
+          "label": "排练",
+          "targetAt": "2026-12-31T00:00:00.000"
+        }
+      ]
+    }
+  ]
+}

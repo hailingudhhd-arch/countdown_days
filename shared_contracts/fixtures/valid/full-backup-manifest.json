@@ -1,0 +1,67 @@
+{
+  "format": "countdown-days-full-backup",
+  "formatVersion": 2,
+  "appName": "倒数日",
+  "appVersion": "1.0.0+1",
+  "createdAt": "2026-12-29T02:00:00.000Z",
+  "eventCount": 2,
+  "coverCount": 1,
+  "audioCount": 1,
+  "dataFiles": [
+    {
+      "path": "countdowns.json",
+      "role": "events",
+      "required": true,
+      "byteSize": 676,
+      "sha256": "618f5b78544e2f4ad61230948d41a0e6a28d5dcff39cfffb6bb98383e3a8f5ad"
+    },
+    {
+      "path": "pet-companion.v1.json",
+      "role": "pet",
+      "required": true,
+      "byteSize": 25,
+      "sha256": "a4a9281bf07b526dbbd2d2c756a436cf6dd3a141055a2d7ff98d9a4082ef8dd7"
+    },
+    {
+      "path": "glass-settings.v1.json",
+      "role": "settings",
+      "required": true,
+      "byteSize": 22,
+      "sha256": "275b586bee758571c51a6146b5ed2c5a954712cf043c06c74eb545f2f7a4fed9"
+    }
+  ],
+  "resourceFiles": [
+    {
+      "path": "assets/covers/sample-all-day.jpg",
+      "role": "cover",
+      "required": false,
+      "byteSize": 13,
+      "sha256": "60c65a30689df94fb07714beda0e0314ecb03a67906e24be94b1c87de322d7bf"
+    },
+    {
+      "path": "assets/audio/sample-timed.mp3",
+      "role": "audio",
+      "required": false,
+      "byteSize": 13,
+      "sha256": "c8c89a7283fe10583f08619ed19d685da4a31d2d378e15d2487e62453f022305"
+    }
+  ],
+  "references": [
+    {
+      "from": "sample-all-day",
+      "to": "assets/covers/sample-all-day.jpg",
+      "type": "event_cover"
+    },
+    {
+      "from": "sample-timed",
+      "to": "assets/audio/sample-timed.mp3",
+      "type": "event_sound"
+    }
+  ],
+  "moduleRevisions": {
+    "events": "618f5b78544e2f4ad61230948d41a0e6a28d5dcff39cfffb6bb98383e3a8f5ad",
+    "pet": "a4a9281bf07b526dbbd2d2c756a436cf6dd3a141055a2d7ff98d9a4082ef8dd7",
+    "settings": "275b586bee758571c51a6146b5ed2c5a954712cf043c06c74eb545f2f7a4fed9"
+  },
+  "snapshotAttempt": 1
+}

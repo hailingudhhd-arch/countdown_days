@@ -1,0 +1,11 @@
+{
+  "id": "offset-1",
+  "title": "带时区发布",
+  "targetAt": "2027-01-01T00:00:00+08:00",
+  "allDay": false,
+  "repeatRule": "none",
+  "emoji": "🌏",
+  "colorValue": 4280366035,
+  "isPinned": false,
+  "createdAt": "2026-12-29T08:00:00+08:00"
+}

@@ -5,7 +5,7 @@
 - 版本基线：`pubspec.yaml` 的 `0.1.2+3`（版本名 `0.1.2`，构建号 `3`）
 - 工具链：Flutter `3.47.1`、Dart `3.13.1`，固定值见 `toolchain_versions.json`
 - 应用标识：Android/Linux/Windows 为 `io.github.hailingudhhd.countdown_days`，iOS/macOS Bundle ID 为 `io.github.hailingudhhd.countdownDays`
-- 测试基线：323 项 Flutter 单元/组件测试（322 通过、1 项仅 Windows 用例在 Linux 跳过；2026-12-28 本地运行）
+- 测试基线：472 项 Flutter 单元/组件测试（471 通过、1 项仅 Windows 用例在 Linux 跳过；2026-12-29 第八轮本地运行，覆盖率门槛通过）
 
 ## 1. 系统上下文
 
@@ -48,7 +48,8 @@ lib/
     glass_motion.dart               动效曲线与时长
     hover_lens.dart                 鼠标透镜
     interaction_effects.dart        磁吸、按压粒子、3D 倾斜等交互效果
-    responsive_layout.dart          统一宽度断点（600/840/1200/1360dp）、自适应骨架与导航
+    responsive_layout.dart          宽度断点 + 高度/键盘可用空间约束、自适应骨架与导航
+    foldable_capability.dart        折叠姿态/面板几何抽象、窗口观察与布局限幅
     jelly_button.dart               果冻按钮
     launch_at_startup_service*.dart Windows 开机自启动（仅 Windows 实现）
     windows_background_bridge.dart  Windows 原生通道：隐藏到托盘与 DWM 诊断
@@ -95,7 +96,9 @@ third_party/                        本地路径依赖
   media_kit_libs_android_audio/     去除构建期下载的 Android 音频依赖覆盖
 shaders/liquid_glass.frag           自定义液态玻璃片元着色器
 assets/                             壁纸、封面素材、内置音频目录与许可证
-test/                               镜像 lib 的单元与组件测试
+test/                               镜像 lib 的单元与组件测试；contracts/ 与 app/ 含跨端契约和折叠布局测试
+shared_contracts/                   跨平台 JSON Schema、平台协议常量、合法/非法参考向量与校验脚本
+harmony_app/                        独立 HarmonyOS Stage 原生可行性工程（未编译/未真机；不进入 Flutter 构建依赖）
 tool/                               工具链校验、覆盖率报告、发布校验
 tool/benchmarks/                    隔离进程数据规模基准（100–10000 常规范，可加 20000/50000 压力档，非全量测试）
 scripts/                            本地引导、诊断、检查与 Windows 打包脚本
@@ -336,6 +339,15 @@ Android 权限仅围绕到期提醒与本地媒体：`POST_NOTIFICATIONS`、`SCH
 - `.github/workflows/ci.yml` 包含 `quality`、`dependency-audit`、Android/Linux/Windows/macOS/iOS 五个平台构建以及 `summary` 汇总 job；工具链版本固定，外部 action 固定 commit SHA。
 - `.github/workflows/release.yml` 在 `v*.*.*` 标签触发，依次执行 `validate`、复用 CI 的 `ci` 与 `publish`。当前尚未推送正式版本标签，Android/macOS/Windows 分发签名仍需在正式商店发布前配置。
 
+## 10.1 跨端数据契约与响应式/折叠架构（第八轮）
+
+- **恢复与共享契约**：`shared_contracts/contracts/platform-contract.json` 固化事件字段、v1/v2 存储语义、SHA-256 规范 JSON、时区与重复规则、`.cdbak` 格式/上限与折叠姿态枚举；`shared_contracts/schemas/` 提供三份 JSON Schema，`fixtures/valid` 5 个、`fixtures/invalid` 4 个参考向量。`test/contracts/shared_data_contract_test.dart` 将 Dart 实现与契约常量/fixture 对照；`python3 shared_contracts/scripts/verify_contracts.py` 验证 Schema 与摘要。契约文档见 `shared_contracts/README.md`。
+- **宽高联合响应式**：`ResponsiveLayout` 在宽度断点之上计算安全区与键盘后的 `availableHeight` / `availableContentHeight`；低高度窗口取消三栏首页、分栏日历、常驻详情和编辑器侧栏，`844×390`、`667×375` 横屏手机只保留单内容列。阈值与令牌见 `docs/RESPONSIVE_UI_ARCHITECTURE.md`、`docs/DESIGN_TOKENS.md`。
+- **重建隔离与列表性能**：首页外层不订阅控制器，标题计数、主内容、常驻详情各自订阅；筛选/排序/筛选计数缓存；常驻详情空态复用筛选计数；列表滚动控制器在 resize remount 时恢复 offset，`>= 2000` 条大列表离开首页列表后回顶部以避免可变高度 SliverList 深偏移重建。尺寸与重建隔离测试位于 `test/features/countdowns/presentation/countdown_responsive_matrix_test.dart`。
+- **折叠能力层**：`foldable_capability.dart` 定义 `FoldPosture`、`FoldPanelFormFactor`、`FoldFeatureGeometry`、`FoldPanelRegion`、`FoldableSnapshot`、`FoldableCapability`、`FoldableWindowObserver`、`FoldableCapabilityScope/Host` 与 `FoldableLayoutPlan`。`resolveFoldableSnapshot` 只依赖 `DisplayFeature` 几何切分面板，不写死设备分辨率；`App` 通过 `FoldableCapabilityHost` 注入，普通设备无折叠能力时自动退化；半折叠横向铰链首页退回单列。三折叠/双屏真机验收尚未执行。
+- **HarmonyOS 原生可行性工程**：`harmony_app/` 为独立 Stage 模型 ArkTS/ArkUI 工程（`phone/tablet/2in1`，`compatibleSdkVersion 5.0.0(12)`，`runtimeOS=HarmonyOS`），实现契约模型/规范 JSON/SHA-256、事件计算、JSON 导入导出、沙箱存储、AVPlayer 与提醒服务源码；不含 Android 兼容层/APK/AOSP 依赖，不修改 Flutter 五端工程。`harmony_app/scripts/verify_contract_logic.mjs`、`verify_project_layout.py` 为无 SDK 离线校验。**当前没有 HarmonyOS SDK/真机，未编译、未运行，不能宣称已适配**；详见 `harmony_app/README.md`、`harmony_app/docs/FEASIBILITY.md`。
+- **独立 CI 模板**：`tool/ci/data-contract-workflow.yml` 独立运行共享契约 Schema/参考向量、Harmony 契约向量与 Stage 静态检查，不启动 Flutter 五平台构建；因当前 GitHub 推送凭据缺少 `workflow` scope，模板尚未推送到 `.github/workflows/data-contract.yml`。现有 `ci.yml` 五平台质量/构建流程不因 Harmony 实验工程改变。
+
 ## 11. 架构约束
 
 1. 不绕过 `CountdownStoreCodec` 直接读写事件 JSON；修改格式必须提升 `schemaVersion` 并提供 v1/v2 兼容测试。
@@ -344,3 +356,5 @@ Android 权限仅围绕到期提醒与本地媒体：`POST_NOTIFICATIONS`、`SCH
 4. 导入前必须先完成只读预览与校验，确认后先创建 `pre-import` 快照；失败必须回滚且不得覆盖现有数据。
 5. 新增平台能力时同步更新 `docs/PLATFORM_COMPATIBILITY.md` 的验证状态，不能把“CI 构建通过”写成“真机验证通过”。
 6. 数据健康检查必须保持只读：不得自动修复、移动、删除或覆盖任何事件、备份、临时文件与资源；发现异常只报告并引导用户走既有恢复或确认清理流程。
+7. 响应式决策必须使用 `AppBreakpoints` / `ResponsiveLayout` 的宽高、键盘与折叠限幅，不得在页面内只凭宽度或平台判断设备形态；折叠几何不得写死具体设备型号或分辨率。
+8. 跨端数据字段、摘要、备份与时间语义只能从 `shared_contracts/contracts/platform-contract.json` 对齐；HarmonyOS 原生工程不得反向修改 Flutter 五端存储或依赖，且在未完成 SDK 编译与真机验收前不得写成“已支持 HarmonyOS”。

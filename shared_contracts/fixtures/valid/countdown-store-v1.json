@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "events": [
+    {
+      "id": "legacy-1",
+      "title": "旧版记录",
+      "targetAt": "2026-06-01T00:00:00.000",
+      "allDay": true,
+      "repeatRule": "none",
+      "emoji": "📅",
+      "colorValue": 4285096100,
+      "isPinned": false,
+      "createdAt": "2026-05-01T08:00:00.000"
+    }
+  ]
+}

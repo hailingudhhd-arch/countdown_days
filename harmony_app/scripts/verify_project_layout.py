@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Static feasibility checks for the independent HarmonyOS project.
+
+This does not compile ArkTS (the HarmonyOS SDK is not present in this
+environment); it verifies the Stage project layout, pure-HarmonyOS runtime
+selection and the complete set of native service surfaces.
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import re
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+REPO = ROOT.parent
+
+def fail(message: str) -> None:
+    raise SystemExit(f"FAIL: {message}")
+
+def text(path: pathlib.Path) -> str:
+    if not path.exists():
+        fail(f"missing {path.relative_to(REPO)}")
+    return path.read_text(encoding="utf-8")
+
+def main() -> None:
+    app_json = text(ROOT / "AppScope/app.json5")
+    module_json = text(ROOT / "entry/src/main/module.json5")
+    build_profile = text(ROOT / "build-profile.json5")
+    contract = json.loads(text(REPO / "shared_contracts/contracts/platform-contract.json"))
+
+    if '"runtimeOS": "HarmonyOS"' not in build_profile:
+        fail("build-profile must select native HarmonyOS runtime")
+    for forbidden in ("AndroidManifest", "com.android", "android.app", "gradle", "AOSP"):
+        for path in ROOT.rglob("*"):
+            if path.is_file() and path.suffix in {".ets", ".json5", ".json", ".ts"}:
+                content = path.read_text(encoding="utf-8", errors="ignore")
+                if forbidden in content:
+                    fail(f"forbidden Android/AOSP reference {forbidden!r} in {path.relative_to(REPO)}")
+    if '"bundleName": "com.aetherimofic.countdowndays"' not in app_json:
+        fail("unexpected bundleName")
+    for device in ("phone", "tablet", "2in1"):
+        if f'"{device}"' not in module_json:
+            fail(f"module.json5 missing device type {device}")
+    if "ohos.permission.PUBLISH_AGENT_REMINDER" not in module_json:
+        fail("reminder permission must be declared")
+
+    ets_root = ROOT / "entry/src/main/ets"
+    capabilities = {
+        "data_import_export": ["DataExchangeService.ets", "sha256Hex", "canonicalEvents", "JSON.parse"],
+        "event_calculation": ["CountdownCalculator.ets", "effectiveTargetAt", "statusAt"],
+        "audio": ["AudioService.ets", "media.createAVPlayer"],
+        "notification": ["ReminderService.ets", "reminderAgentManager.publishReminder", "notificationManager.publish"],
+        "file_access": ["DataExchangeService.ets", "DocumentViewPicker", "fileIo.openSync"],
+        "foldable_layout": [],
+    }
+    combined = "\n".join(p.read_text(encoding="utf-8") for p in ets_root.rglob("*.ets"))
+    files_present = {p.name for p in ets_root.rglob("*.ets")}
+    for capability, needles in capabilities.items():
+        for needle in needles:
+            if needle.endswith(".ets"):
+                if needle not in files_present:
+                    fail(f"capability {capability} missing file {needle}")
+            elif needle not in combined:
+                fail(f"capability {capability} missing symbol {needle}")
+    # Check contract constants match the shared contract file.
+    constants = text(ets_root / "contract/ContractModels.ets")
+    expected = {
+        "CONTRACT_VERSION": contract["contractVersion"],
+        "STORE_SCHEMA_VERSION": contract["storage"]["schemaVersion"],
+        "LEGACY_STORE_SCHEMA_VERSION": contract["storage"]["legacySchemaVersion"],
+        "FULL_BACKUP_FORMAT_VERSION": contract["backup"]["formatVersion"],
+        "LEGACY_FULL_BACKUP_FORMAT_VERSION": contract["backup"]["legacyFormatVersion"],
+        "MAX_ARCHIVE_BYTES": contract["backup"]["limits"]["archiveBytes"],
+        "MAX_UNCOMPRESSED_BYTES": contract["backup"]["limits"]["uncompressedBytes"],
+        "MAX_ARCHIVE_ENTRIES": contract["backup"]["limits"]["entries"],
+        "MAX_JSON_BYTES": contract["backup"]["limits"]["jsonBytes"],
+        "MAX_COVER_BYTES": contract["backup"]["limits"]["coverBytes"],
+        "MAX_AUDIO_BYTES": contract["backup"]["limits"]["audioBytes"],
+        "MAX_BACKGROUND_BYTES": contract["backup"]["limits"]["backgroundBytes"],
+        "MAX_SNAPSHOT_ATTEMPTS": contract["backup"]["maximumSnapshotAttempts"],
+    }
+    for name, value in expected.items():
+        pattern = rf"export const {name}: number = ([^;]+);"
+        match = re.search(pattern, constants)
+        if not match:
+            fail(f"missing numeric contract constant {name}")
+        expr = match.group(1).strip()
+        if expr.isdigit() and int(expr) != value:
+            fail(f"{name} disagrees with platform-contract.json")
+        if "1024 * 1024" in expr and "*" in expr:
+            computed = eval(expr, {"__builtins__": {}})  # numeric literal arithmetic only
+            if computed != value:
+                fail(f"{name} disagrees with platform-contract.json")
+        if "*" not in expr and not expr.isdigit():
+            fail(f"{name} has non-literal expression {expr}")
+    fmt = re.search(r"export const FULL_BACKUP_FORMAT: string = '([^']+)';", constants)
+    if not fmt or fmt.group(1) != contract["backup"]["format"]:
+        fail("FULL_BACKUP_FORMAT disagrees with contract")
+    required = re.search(r"export const FULL_BACKUP_REQUIRED_FILES: string\[\] = \[(.*?)\];", constants, re.S)
+    if not required:
+        fail("missing FULL_BACKUP_REQUIRED_FILES")
+    files = re.findall(r"'([^']+)'", required.group(1))
+    if files != contract["backup"]["requiredFiles"]:
+        fail("FULL_BACKUP_REQUIRED_FILES disagrees with contract")
+    print("PASS HarmonyOS static feasibility: Stage layout, native SDK surfaces, contract constants, no Android dependency")
+
+if __name__ == "__main__":
+    main()

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 /// Width breakpoints shared by every responsive surface in the app.
@@ -19,6 +21,25 @@ class AppBreakpoints {
 
   /// Above this width the event list can use a compact two-column grid.
   static const double eventGridMinWidth = 1360;
+
+  // Height and usable-space guards. Width alone is not allowed to force a
+  // dense layout onto a short window (for example a landscape phone).
+  static const double minimumWindowHeightForMultiPaneHome = 560;
+  static const double minimumContentHeightForMultiPaneHome = 460;
+  static const double minimumWindowHeightForSplitCalendar = 480;
+  static const double minimumContentHeightForSplitCalendar = 360;
+  static const double minimumWindowHeightForEventGrid = 620;
+  static const double minimumContentHeightForEventGrid = 480;
+  static const double minimumWindowHeightForEditorSidePanel = 492;
+  static const double minimumContentHeightForEditorSidePanel = 420;
+  static const double minimumAvailableHeightForExtendedRail = 520;
+
+  /// Vertical chrome estimates used only to evaluate usable content space.
+  static const double homeHeaderHeight = 72;
+  static const double mobileNavigationBarHeight = 80;
+
+  /// A software keyboard occupying at least this much height is considered open.
+  static const double keyboardVisibilityThreshold = 80;
 }
 
 enum AppLayoutClass { mobile, compactTablet, tablet, desktop }
@@ -43,12 +64,15 @@ class ResponsiveLayout {
     required this.layoutClass,
     this.textScale = 1,
     this.padding = EdgeInsets.zero,
-  });
+    this.viewInsets = EdgeInsets.zero,
+    this.foldPanelLimit,
+  }) : assert(foldPanelLimit == null || foldPanelLimit >= 1);
 
   factory ResponsiveLayout.fromConstraints(
     BoxConstraints constraints, {
     TextScaler textScaler = TextScaler.noScaling,
     EdgeInsets padding = EdgeInsets.zero,
+    EdgeInsets viewInsets = EdgeInsets.zero,
   }) {
     return ResponsiveLayout.fromWidth(
       constraints.hasBoundedWidth
@@ -59,6 +83,7 @@ class ResponsiveLayout {
       height: constraints.hasBoundedHeight ? constraints.maxHeight : 0,
       textScale: textScaler.scale(14) / 14,
       padding: padding,
+      viewInsets: viewInsets,
     );
   }
 
@@ -67,6 +92,7 @@ class ResponsiveLayout {
     double height = 0,
     double textScale = 1,
     EdgeInsets padding = EdgeInsets.zero,
+    EdgeInsets viewInsets = EdgeInsets.zero,
   }) {
     final safeWidth = width.isFinite && width > 0 ? width : 0.0;
     final layoutClass = switch (safeWidth) {
@@ -81,6 +107,7 @@ class ResponsiveLayout {
       layoutClass: layoutClass,
       textScale: textScale,
       padding: padding,
+      viewInsets: viewInsets,
     );
   }
 
@@ -90,6 +117,7 @@ class ResponsiveLayout {
       height: data.size.height,
       textScale: data.textScaler.scale(14) / 14,
       padding: data.padding,
+      viewInsets: data.viewInsets,
     );
   }
 
@@ -98,6 +126,30 @@ class ResponsiveLayout {
   final AppLayoutClass layoutClass;
   final double textScale;
   final EdgeInsets padding;
+
+  /// System UI insets occupied by the software keyboard.
+  final EdgeInsets viewInsets;
+
+  /// Optional ceiling supplied by [FoldableLayoutPlan] for physical panels.
+  /// `null` means an ordinary unbounded multi-pane canvas.
+  final int? foldPanelLimit;
+
+  /// Returns a copy constrained by the current foldable panel count. Ordinary
+  /// devices keep `null` and therefore never enter this path.
+  ResponsiveLayout withFoldPanelLimit(int? limit) {
+    if (limit == null || limit == foldPanelLimit) {
+      return this;
+    }
+    return ResponsiveLayout(
+      width: width,
+      height: height,
+      layoutClass: layoutClass,
+      textScale: textScale,
+      padding: padding,
+      viewInsets: viewInsets,
+      foldPanelLimit: limit < 1 ? 1 : limit,
+    );
+  }
 
   bool get isMobile => layoutClass == AppLayoutClass.mobile;
   bool get isCompactTablet => layoutClass == AppLayoutClass.compactTablet;
@@ -110,24 +162,124 @@ class ResponsiveLayout {
   bool get usesBottomNavigation => isMobile;
   bool get usesNavigationRail => usesTabletPresentation;
 
+  bool get hasKnownHeight => height.isFinite && height > 0;
+
+  /// Height left after safe areas and the software keyboard have taken space.
+  double get availableHeight {
+    if (!hasKnownHeight) {
+      return 0;
+    }
+    return math.max(
+      0,
+      height - padding.vertical - math.max(0, viewInsets.bottom),
+    );
+  }
+
+  /// Usable height for the primary content below the home header and, on
+  /// phones, the bottom navigation bar. This is a planning estimate; widgets
+  /// that need exact pixels still use [LayoutBuilder].
+  double get availableContentHeight {
+    if (!hasKnownHeight) {
+      return 0;
+    }
+    final navigation = usesBottomNavigation
+        ? AppBreakpoints.mobileNavigationBarHeight
+        : 0.0;
+    return math.max(
+      0,
+      availableHeight - AppBreakpoints.homeHeaderHeight - navigation.toDouble(),
+    );
+  }
+
+  bool get keyboardVisible =>
+      viewInsets.bottom >= AppBreakpoints.keyboardVisibilityThreshold;
+
+  bool _meetsSpace({
+    required double minWindowHeight,
+    required double minContentHeight,
+    required double availableHeightThreshold,
+  }) {
+    if (!hasKnownHeight) {
+      // Width-only construction (unit tests, previews) is unconstrained by
+      // height rather than falsely collapsing to a compact layout.
+      return true;
+    }
+    return height >= minWindowHeight &&
+        availableContentHeight >= minContentHeight &&
+        availableHeight >= availableHeightThreshold;
+  }
+
+  bool get _hasMultiPaneHomeSpace => _meetsSpace(
+    minWindowHeight: AppBreakpoints.minimumWindowHeightForMultiPaneHome,
+    minContentHeight: AppBreakpoints.minimumContentHeightForMultiPaneHome,
+    availableHeightThreshold:
+        AppBreakpoints.minimumContentHeightForMultiPaneHome,
+  );
+
+  bool get _hasSplitCalendarSpace => _meetsSpace(
+    minWindowHeight: AppBreakpoints.minimumWindowHeightForSplitCalendar,
+    minContentHeight: AppBreakpoints.minimumContentHeightForSplitCalendar,
+    availableHeightThreshold:
+        AppBreakpoints.minimumContentHeightForSplitCalendar,
+  );
+
+  bool get _hasEventGridSpace => _meetsSpace(
+    minWindowHeight: AppBreakpoints.minimumWindowHeightForEventGrid,
+    minContentHeight: AppBreakpoints.minimumContentHeightForEventGrid,
+    availableHeightThreshold: AppBreakpoints.minimumContentHeightForEventGrid,
+  );
+
+  bool get _hasEditorSidePanelSpace => _meetsSpace(
+    minWindowHeight: AppBreakpoints.minimumWindowHeightForEditorSidePanel,
+    minContentHeight: AppBreakpoints.minimumContentHeightForEditorSidePanel,
+    availableHeightThreshold:
+        AppBreakpoints.minimumContentHeightForEditorSidePanel,
+  );
+
+  /// True when the window is too short for a dense multi-pane workspace even
+  /// though its width would otherwise qualify.
+  bool get isHeightConstrained => hasKnownHeight && !_hasMultiPaneHomeSpace;
+
   /// Compact tablets keep navigation + content as the two primary columns;
   /// wider tablets add the persistent event-detail pane as a third column.
-  int get homeColumnCount => switch (layoutClass) {
-    AppLayoutClass.mobile => 1,
-    AppLayoutClass.compactTablet => 2,
-    AppLayoutClass.tablet || AppLayoutClass.desktop => 3,
-  };
+  /// Short landscape windows collapse to one content column regardless of
+  /// width so controls never share a cramped vertical budget.
+  int get homeColumnCount {
+    if (!_hasMultiPaneHomeSpace) {
+      return 1;
+    }
+    final base = switch (layoutClass) {
+      AppLayoutClass.mobile => 1,
+      AppLayoutClass.compactTablet => 2,
+      AppLayoutClass.tablet || AppLayoutClass.desktop => 3,
+    };
+    final limit = foldPanelLimit;
+    return limit == null ? base : math.min(base, math.max(1, limit));
+  }
 
-  /// Calendar always pairs the full month with the event list once there is
-  /// tablet width available. Phones keep the month above the list.
-  int get calendarColumnCount => isMobile ? 1 : 2;
+  /// Calendar pairs the full month with the event list once there is enough
+  /// width and height. Phones and short landscape windows stack them.
+  int get calendarColumnCount {
+    if (isMobile || !_hasSplitCalendarSpace) {
+      return 1;
+    }
+    final limit = foldPanelLimit;
+    return limit == null ? 2 : math.min(2, math.max(1, limit));
+  }
 
-  bool get splitCalendarLayout => !isMobile;
-  bool get showPersistentDetailPane => width >= AppBreakpoints.tabletMinWidth;
+  bool get splitCalendarLayout => calendarColumnCount > 1;
+  bool get showPersistentDetailPane =>
+      width >= AppBreakpoints.tabletMinWidth && homeColumnCount >= 3;
 
   /// Event cards stay single-column on phones and tablets; a desktop window
   /// with enough room for two readable cards switches to a compact grid.
-  int get eventGridColumns => width >= AppBreakpoints.eventGridMinWidth ? 2 : 1;
+  int get eventGridColumns {
+    if (width < AppBreakpoints.eventGridMinWidth || !_hasEventGridSpace) {
+      return 1;
+    }
+    final limit = foldPanelLimit;
+    return limit == null ? 2 : math.min(2, math.max(1, limit));
+  }
 
   bool get useEventGrid => eventGridColumns > 1;
 
@@ -143,7 +295,12 @@ class ResponsiveLayout {
   }
 
   /// Wide rail with permanent labels on desktop; compact rail elsewhere.
-  bool get extendedNavigationRail => isDesktop && width >= 1400;
+  bool get extendedNavigationRail =>
+      isDesktop &&
+      width >= 1400 &&
+      (!hasKnownHeight ||
+          availableHeight >=
+              AppBreakpoints.minimumAvailableHeightForExtendedRail);
 
   double get railMinWidth => isDesktop ? 88 : 76;
   double get railExtendedWidth => 184;
@@ -155,6 +312,14 @@ class ResponsiveLayout {
   /// existing editor form keeps a comfortable reading width, and caps at 560dp
   /// to preserve context from the home panes.
   double get editorPanelWidth => (width * 0.46).clamp(420.0, 560.0).toDouble();
+
+  /// The side panel only opens when there is enough usable height left after
+  /// safe areas and the keyboard; short landscape windows fall back to the
+  /// standalone editor page.
+  bool get usesEditorSidePanel =>
+      usesTabletPresentation &&
+      (foldPanelLimit == null || foldPanelLimit! >= 2) &&
+      _hasEditorSidePanelSpace;
 
   /// Minimum card extent used only by the lazy two-column desktop grid.
   double get eventGridExtent => 336;

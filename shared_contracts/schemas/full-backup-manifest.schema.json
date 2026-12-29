@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.countdown-days.local/schemas/full-backup-manifest.schema.json",
+  "title": "Countdown Days full backup manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "appName",
+    "createdAt",
+    "eventCount",
+    "coverCount",
+    "audioCount"
+  ],
+  "properties": {
+    "format": {
+      "const": "countdown-days-full-backup"
+    },
+    "formatVersion": {
+      "type": "integer",
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "appName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "appVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "createdAt": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})?$"
+    },
+    "eventCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "coverCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5000
+    },
+    "audioCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5000
+    },
+    "dataFiles": {
+      "type": "array",
+      "maxItems": 5000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "role",
+          "required",
+          "byteSize",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "events",
+              "pet",
+              "settings",
+              "cover",
+              "audio",
+              "background"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "byteSize": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    },
+    "resourceFiles": {
+      "type": "array",
+      "maxItems": 5000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "role",
+          "required",
+          "byteSize",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "events",
+              "pet",
+              "settings",
+              "cover",
+              "audio",
+              "background"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "byteSize": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    },
+    "references": {
+      "type": "array",
+      "maxItems": 5000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "to",
+          "type"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "minLength": 1
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "event_cover",
+              "event_sound",
+              "background"
+            ]
+          }
+        }
+      }
+    },
+    "moduleRevisions": {
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "snapshotAttempt": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5
+    }
+  },
+  "if": {
+    "properties": {
+      "formatVersion": {
+        "const": 2
+      }
+    },
+    "required": [
+      "formatVersion"
+    ]
+  },
+  "then": {
+    "required": [
+      "appVersion",
+      "dataFiles",
+      "resourceFiles",
+      "references",
+      "moduleRevisions",
+      "snapshotAttempt"
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "倒数日 HarmonyOS 原生可行性模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "倒数日主界面"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "倒数日"
+    },
+    {
+      "name": "reminder_permission_reason",
+      "value": "用于在倒数日到期时发送提醒"
+    }
+  ]
+}

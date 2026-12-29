@@ -1,0 +1,120 @@
+{
+  "contractVersion": 1,
+  "app": {
+    "name": "倒数日",
+    "backupAppName": "倒数日",
+    "platforms": [
+      "android",
+      "ios",
+      "windows",
+      "linux",
+      "macos",
+      "harmonyos-phone-tablet"
+    ],
+    "foldableFormFactors": [
+      "dual-screen",
+      "tri-fold"
+    ]
+  },
+  "storage": {
+    "schemaVersion": 2,
+    "legacySchemaVersion": 1,
+    "integrityAlgorithm": "sha256",
+    "integrityScope": "events array",
+    "digestCanonicalization": "recursive key sort, compact separators, UTF-8, lowercase hex SHA-256",
+    "legacyIntegrityAllowed": false
+  },
+  "event": {
+    "requiredFields": [
+      "id",
+      "title",
+      "targetAt",
+      "allDay",
+      "repeatRule",
+      "emoji",
+      "colorValue",
+      "isPinned",
+      "createdAt"
+    ],
+    "optionalFields": [
+      "note",
+      "startAt",
+      "coverImagePath",
+      "soundPath",
+      "soundName",
+      "milestones"
+    ],
+    "repeatRules": [
+      "none",
+      "weekly",
+      "monthly",
+      "yearly"
+    ],
+    "milestoneFields": [
+      "label",
+      "targetAt"
+    ],
+    "idPattern": "<microsecondsSinceEpoch base36>-<sequence>-<secureRandom base36>",
+    "duplicateSignature": "title.trim().toLowerCase()|targetAt.microsecondsSinceEpoch|allDay|repeatRule",
+    "mergePolicy": {
+      "sameId": "skip incoming",
+      "sameContentSignature": "skip incoming",
+      "replaceMode": "replace all incoming after validation"
+    }
+  },
+  "time": {
+    "timedImport": "DateTime with Z or numeric offset is converted to the device local instant",
+    "allDayImport": "the written local calendar date/time is preserved regardless of timezone offset",
+    "weekStart": "Monday",
+    "calendarMonthEnd": "clamp repeat day to the last day of the target month"
+  },
+  "backup": {
+    "format": "countdown-days-full-backup",
+    "formatVersion": 2,
+    "legacyFormatVersion": 1,
+    "extension": "cdbak",
+    "requiredFiles": [
+      "manifest.json",
+      "countdowns.json",
+      "pet-companion.v1.json",
+      "glass-settings.v1.json"
+    ],
+    "optionalBackgroundPattern": "assets/backgrounds/custom-background.(jpg|jpeg|png)",
+    "dataFileRoles": {
+      "countdowns.json": "events",
+      "pet-companion.v1.json": "pet",
+      "glass-settings.v1.json": "settings"
+    },
+    "limits": {
+      "archiveBytes": 268435456,
+      "uncompressedBytes": 536870912,
+      "entries": 5000,
+      "jsonBytes": 20971520,
+      "coverBytes": 10485760,
+      "audioBytes": 52428800,
+      "backgroundBytes": 10485760
+    },
+    "maximumSnapshotAttempts": 5,
+    "referenceTypes": [
+      "event_cover",
+      "event_sound",
+      "background"
+    ]
+  },
+  "foldable": {
+    "postures": [
+      "flat",
+      "halfOpened",
+      "folded",
+      "tent",
+      "unknown"
+    ],
+    "formFactors": [
+      "single",
+      "dualScreen",
+      "triFold",
+      "multiPanel"
+    ],
+    "policy": "derive panels from display-feature geometry, never from device model or fixed resolution; unsupported devices degrade to responsive layout"
+  }
+}
