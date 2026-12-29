@@ -214,9 +214,9 @@
 | iOS | 按用户要求暂缓 | — | 不纳入本轮验收 |
 | macOS | 按用户要求暂缓 | — | 不纳入本轮验收 |
 
-- **CI**：本报告落盘时本轮代码尚未提交；提交推送后的实际 GitHub Actions run 结果以对应 commit 的 CI 记录为准，不能把本地测试当作 CI 通过。详细平台清单更新见 `docs/PLATFORM_ACCEPTANCE.md`。
-- 平台验收状态保持 L2/L3 未验证，不将 Linux 主机构建/测试替代 Windows/Android/Linux 桌面真机运行。
-- 发布前仍开放 R6-OPEN-01（真实墙钟 soak/真机内存）、R6-OPEN-02（三平台真实运行验收）、R6-OPEN-03（实际 CI 确认），以及历史发布阻断项（内置 OGG 实体分发、Android 正式签名、移动端保存/分享入口等）由负责人决策。
+- **CI 实际结果**：本轮代码提交 `cdccf35` 已推送至 `main`，GitHub Actions 「Cross-platform CI」run `52441057753` 全部 8 个 job 成功（Format/analyze/test/coverage、dependency-audit、Android release APK、Linux release、Windows release + installer、macOS release、iOS simulator、CI summary），链接：https://github.com/hailingudhhd-arch/countdown_days/actions/runs/52441057753 。CI 构建成功只证明编译/构建链路与自动化测试通过，不等于真实设备运行验收；随后若新增仅文档提交会触发新的 CI run，不改变本次代码提交的验证结论。详细平台清单更新见 `docs/PLATFORM_ACCEPTANCE.md`。
+- 平台验收状态保持 L2/L3 未验证，不将 Linux 主机构建/测试或 CI 构建替代 Windows/Android/Linux 桌面真机运行。
+- 发布前仍开放 R6-OPEN-01（真实墙钟 soak/真机内存）、R6-OPEN-02（三平台真实运行验收），以及历史发布阻断项（内置 OGG 实体分发、Android 正式签名、移动端保存/分享入口等）由负责人决策。
 
 ## 9. 变更文件与后续约定
 

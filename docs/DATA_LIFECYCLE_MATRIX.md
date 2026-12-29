@@ -71,5 +71,5 @@ Manifest 顶层字段：`format`、`formatVersion`、`appName`、`appVersion`、
 | R6-NEW-05 | 本轮发现 | 首次 50k 基准单次列表拖动 361.6ms 超过基线阈值；连续复测 238.5/247.3/251.2ms | 已关闭（判定单次测量噪声） | 最终隔离基准门槛全通过；在第六轮报告说明原因，不隐瞒首轮超阈 |
 | R6-OPEN-01 | 本轮未关闭 | 真实墙钟 30/60 分钟长跑（尤其真机 GPU/内存）未执行；仅完成 fake-clock 加速模拟 | 开放 | 记录 RSS 高水位与对象级资源计数，真实设备复核仍为发布前事项 |
 | R6-OPEN-02 | 本轮未关闭 | Windows/Android/Linux 桌面真实运行验收未执行 | 开放 | 当前环境无法启动桌面/真机；见 `docs/PLATFORM_ACCEPTANCE.md` 第六轮清单 |
-| R6-OPEN-03 | 本轮未关闭 | 本轮提交后的实际 CI run 结果待确认 | 开放 | 提交推送后以对应 commit 的 Actions run 为准 |
+| R6-OPEN-03 | 本轮关闭 | 本轮提交后的实际 CI run 结果 | 已关闭 | 提交 `cdccf35`，GitHub Actions run `52441057753` 8 个 job 全部 success（详见第六轮报告第 8 节） |
 | R6-OPEN-04 | 本轮未关闭 | iOS/macOS 按用户要求继续暂缓 | 开放（范围外） | 不纳入第六轮验收 |
