@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Static feasibility checks for the independent HarmonyOS project.
+"""Static checks for the independent HarmonyOS Stage project.
 
-This does not compile ArkTS (the HarmonyOS SDK is not present in this
-environment); it verifies the Stage project layout, pure-HarmonyOS runtime
-selection and the complete set of native service surfaces.
+This script checks project layout, pure-HarmonyOS runtime selection, native
+service surfaces and design-token usage. Native compilation/HAP packaging is
+performed separately by run_openharmony_preflight.sh (OpenHarmony SDK preflight)
+or by an official HarmonyOS Command Line Tools runner.
 """
 from __future__ import annotations
 
@@ -51,7 +52,30 @@ def main() -> None:
         "audio": ["AudioService.ets", "media.createAVPlayer"],
         "notification": ["ReminderService.ets", "reminderAgentManager.publishReminder", "notificationManager.publish"],
         "file_access": ["DataExchangeService.ets", "DocumentViewPicker", "fileIo.openSync"],
-        "foldable_layout": [],
+        "foldable_layout": [
+            "FoldableLayout.ets",
+            "FoldableCapabilityService.ets",
+            "getCurrentFoldCreaseRegion",
+            "foldStatusChange",
+            "windowSizeChange",
+            "avoidAreaChange",
+            "AppStorage.setOrCreate",
+        ],
+        "full_backup_cdbak": [
+            "CdbackArchiveService.ets",
+            "ZipStoreCodec.ets",
+            "ZipStoreWriter.encode",
+            "ZipDirectoryReader.read",
+            "zlib.decompressFile",
+            "moduleRevisions",
+            "snapshotAttempt",
+            "references",
+        ],
+        "design_tokens": [
+            "DesignTokens.ets",
+            "DesignTokens.radiusCard",
+            "DesignTokens.theme('aurora')",
+        ],
     }
     combined = "\n".join(p.read_text(encoding="utf-8") for p in ets_root.rglob("*.ets"))
     files_present = {p.name for p in ets_root.rglob("*.ets")}
@@ -102,7 +126,17 @@ def main() -> None:
     files = re.findall(r"'([^']+)'", required.group(1))
     if files != contract["backup"]["requiredFiles"]:
         fail("FULL_BACKUP_REQUIRED_FILES disagrees with contract")
-    print("PASS HarmonyOS static feasibility: Stage layout, native SDK surfaces, contract constants, no Android dependency")
+    for required_file in (
+        ROOT / "hvigor/hvigor-config.json5",
+        ROOT / "scripts/run_openharmony_preflight.sh",
+        ROOT / "scripts/verify_design_tokens.mjs",
+        REPO / "shared_contracts/contracts/design-tokens.json",
+    ):
+        if not required_file.exists():
+            fail(f"missing {required_file.relative_to(REPO)}")
+    if '"world"' in module_json or "module.json5 中" in module_json:
+        fail("unexpected module configuration")
+    print("PASS HarmonyOS static feasibility: Stage layout, fold/window adapter, .cdbak, design tokens, contract constants, no Android dependency")
 
 if __name__ == "__main__":
     main()

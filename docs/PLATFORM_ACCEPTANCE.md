@@ -197,7 +197,32 @@
 | HOS8-02 | 真机启动 | 手机、平板、2in1 安装 HAP 启动首页，字体/触控/横竖屏正常 | 未验证 |
 | HOS8-03 | 契约互操作 | 用 shared_contracts 合法/非法 fixture 做导入，再与 Flutter 端双向导入导出核对字段、时区、去重与摘要 | 未验证 |
 | HOS8-04 | 原生服务 | 沙箱持久化、AVPlayer 播放/停止/焦点、提醒授权/通知/重启后触发、文件选择器真实可用 | 未验证 |
-| HOS8-05 | 完整备份与折叠 | `.cdbak` 媒体/宠物/设置双向迁移（当前未实现）；Harmony 折叠窗口几何接入（当前未实现） | 未实现 / 未验证 |
+| HOS8-05 | 完整备份与折叠 | `.cdbak` 媒体/宠物/设置双向迁移与 Harmony 折叠窗口几何接入（第九轮已实现 ArkTS 源码并通过 OpenHarmony 预检编译，见第 8 节 HOS9-03/04） | 源码已实现 / 真机未验证 |
 | HOS8-06 | 鸿蒙性能 | 单独采集首屏、滚动、导入导出与内存；不得引用 Flutter 基准结果代替 | 未验证 |
 
 **第八轮验收结论**：Flutter 自动化与契约静态检查通过；独立契约工作流模板（待 `workflow` scope 激活）仅覆盖共享契约与 HarmonyOS 静态可行性；真机、模拟器、桌面会话与 HarmonyOS 编译/运行均未验证，不得把本轮写成“设备适配验收完成”。
+
+## 8. 第九轮（2026-12-29）验收补充清单
+
+> 基线：`acd2567` 之后的第九轮工作区。本轮新增公开 OpenHarmony 5.0.3 公共 SDK 编译预检、ArkTS 折叠窗口/`.cdbak` 源码与设计 Token 对拍，但执行环境仍仅 `vm` Linux 云主机，无官方 HarmonyOS SDK/签名/HDC 设备、无 Android 真机、无桌面图形会话。第 7 节 DEV8-01 至 DEV8-10 的 Flutter 真机项保持未验证，不重复计为通过。
+
+### 8.1 HarmonyOS 官方 SDK 与真机
+
+| 编号 | 验收项 | 预期与证据要求 | 状态 |
+| --- | --- | --- | --- |
+| HOS9-01 | 官方 SDK 编译 | 用官方 HarmonyOS Command Line Tools/DevEco 与仓库原配置（API 12 / `runtimeOS=HarmonyOS` / `phone,tablet,2in1`）执行 `ohpm install` + `hvigorw assembleHap` 成功，记录 SDK 版本与修错误；OpenHarmony 5.0.3 预检不能代替 | 未验证（仅 OpenHarmony API 15 公共 SDK 预检出未签名 HAP） |
+| HOS9-02 | 签名、安装与启动 | 签名 HAP 用 `hdc install` 安装到手机/平板/2in1，冷启动进入首页，检查字体、触控、输入法、横竖屏 | 未验证（未签名、未安装、未启动） |
+| HOS9-03 | 三折叠/双屏/半折叠原生布局 | 真机验证折痕几何、姿态切换、rail/常驻详情/折痕间距、连续展开状态保持、悬停单列与无折叠设备退化；软键盘弹出不溢出（当前 `keyboardInsetVp=0`） | 未验证 |
+| HOS9-04 | `.cdbak` v2 真机双向迁移 | 鸿蒙导出 `.cdbak` → Flutter 导入 → Flutter 导出 → 鸿蒙导入，核对事件/宠物/设置/背景/引用资源/`moduleRevisions`；非法归档拒绝并回滚 | 未验证（仅 ArkTS 编译通过） |
+| HOS9-05 | 设计 Token 视觉检查 | ArkUI 首页实际渲染的圆角/间距/字体/主题/动效与设计 Token 语义一致；数值对拍不等于视觉验收 | 未验证（数值对拍通过） |
+| HOS9-06 | 原生 CI 流水线与性能 | `tool/ci/data-contract-workflow.yml` 在具备 `workflow` scope 的仓库激活并在 Actions 成功运行 OpenHarmony 预检；官方 SDK runner 完成编译/签名/安装；单独采集鸿蒙真机首屏/滚动/导入导出与内存 | 未验证（模板未激活/未实跑） |
+
+### 8.2 Flutter 50k 性能残留
+
+| 编号 | 验收项 | 预期与证据要求 | 状态 |
+| --- | --- | --- | --- |
+| PERF9-01 | 计时刷新 | 重复样本与 round6 同机对照；自动门槛 348.443 ms vs 上限 345.908 ms 未过，需复测或进一步消除 tick 分配 | 未通过（三次中位数 330.126 与同机 round6 329.979 持平） |
+| PERF9-02 | 热态首页 RSS | 定位持续高于 round6 同机约 11 MB 的来源；自动门槛 362.4 MB vs 上限 350.920 MB 未过 | 未通过（三次重复 356.5–361.4 MB） |
+| PERF9-03 | 真机帧时间 | 50k 冷/热首帧、滚动 P50/P95 在真实设备 GPU 采集；主机软件渲染基准不能代替 | 未验证 |
+
+**第九轮验收结论**：Flutter 全量测试 477 项（476 通过 + 1 跳过）、覆盖率门槛通过；50k 历史门槛 36/38 通过，冷启动/搜索/切回列表/滚动/编辑页恢复，但计时刷新与热态 RSS 仍未过；HarmonyOS 通过公开 OpenHarmony 5.0.3 公共 SDK 的 ArkTS 编译与未签名 HAP 打包，折叠窗口、`.cdbak` v2 与 Token 数值对拍已落地，但官方 HarmonyOS SDK、签名、安装启动、真机三折叠、双向迁移与视觉/性能验收全部未完成，不得写成“鸿蒙已适配完成”。

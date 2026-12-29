@@ -4,7 +4,7 @@
 
 这是一个面向 **Windows、Linux、macOS、Android、iOS** 的 Flutter 单代码库起点。仓库锁定 Flutter `3.47.1`（Dart `3.13.1`），SDK 安装在工作区的 `work/toolchains/flutter`，不会写入系统级 Flutter 目录。
 
-仓库当前包含三块边界清晰、互不阻塞的工程资产：现有 Flutter 五端应用（`lib/`、`android/`、`ios/`、`windows/`、`linux/`、`macos/`）、语言无关的跨端数据契约（`shared_contracts/`）与独立的 HarmonyOS Stage 原生可行性工程（`harmony_app/`）。HarmonyOS 工程不进入 Flutter 依赖图，且目前**未经 HarmonyOS SDK 编译或真机验证**，不能算作已完成鸿蒙适配；其源码级可行性见 [harmony_app/README.md](harmony_app/README.md) 与 [FEASIBILITY.md](harmony_app/docs/FEASIBILITY.md)。
+仓库当前包含三块边界清晰、互不阻塞的工程资产：现有 Flutter 五端应用（`lib/`、`android/`、`ios/`、`windows/`、`linux/`、`macos/`）、语言无关的跨端数据契约（`shared_contracts/`）与独立的 HarmonyOS Stage 原生可行性工程（`harmony_app/`）。HarmonyOS 工程不进入 Flutter 依赖图；第九轮已用公开 OpenHarmony 5.0.3 公共 SDK 编译出未签名 HAP，但**尚未经官方 HarmonyOS SDK 编译、签名安装或真机验证**，不能算作已完成鸿蒙适配；其证据边界见 [harmony_app/README.md](harmony_app/README.md) 与 [FEASIBILITY.md](harmony_app/docs/FEASIBILITY.md)。
 
 工程名为 `countdown_days`，应用显示名为“倒数日”。应用标识统一为 `io.github.hailingudhhd.countdown_days`（Android、Linux、Windows 单实例互斥量）与 `io.github.hailingudhhd.countdownDays`（iOS/macOS Bundle ID，沿用 Flutter 对 Apple 平台的 camelCase 规则），单元测试 Bundle ID 为 `io.github.hailingudhhd.countdownDays.RunnerTests`。各平台应用版本统一由 `pubspec.yaml` 的 `version`（当前 `0.1.2+3`）生成，Windows 安装脚本默认版本为 `0.1.2`。
 
@@ -91,6 +91,14 @@ Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整�
 - **验证**：`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 Flutter 测试 472 项（471 通过、1 项 Windows-only 跳过）、覆盖率门槛通过（核心 92.53%、存储 85.15%、导入导出 85.42%、全部 `lib/` 86.18%；`responsive_layout.dart` 93.30%、`foldable_capability.dart` 80.72%）。50k 隔离基准在当前共享慢主机上的 20 项门槛失败与同机 round6 对照结果见 [第八轮维护报告](docs/MAINTENANCE_REPORT_2026-12-29_ROUND8.md)；真机/模拟器视觉与帧时间验收仍未执行。
 - 相关文档：[响应式 UI 架构](docs/RESPONSIVE_UI_ARCHITECTURE.md)、[设计 Token](docs/DESIGN_TOKENS.md)、[架构文档](docs/ARCHITECTURE.md)、[五平台验收表](docs/PLATFORM_ACCEPTANCE.md)。
 
+2026-12-29 第九轮复核（针对第八轮 `acd2567`）：
+
+- **P0 性能回归修复**：移除首页卡片“查看详情”按钮外层多余的 `LiquidGlassCapsule`（50k 初始帧玻璃表面 38 → 32 附近），冷启动 50k 首帧相对同机 round6 从 +24.4% 收窄到单次 +6.6% / 三次中位数 -1.1%，历史基线门槛 `1746.765 < 1883.179` 通过；搜索输入改用 `ValueNotifier` + `ValueListenableBuilder` 只重建工具栏与列表，并新增导航 rail/宠物组件/详情列/新建按钮不重建的 Widget 回归；计时刷新新增 `CountdownEvent.isCompletedAt` 避免每 tick 为 50k 事件构造完整状态对象。**自动门槛 38 项中仍有 2 项超上限**：计时刷新 348.443 ms（上限 345.908 ms，三次中位数 330.126 与同机 round6 329.979 持平）、热态首页 RSS 362.4 MB（上限 350.920 MB，三次重复 356.5–361.4 MB 持续高于 round6 同机 346.2 MB），不能写“全部性能门槛通过”。
+- **HarmonyOS 原生编译预检**：用公开 OpenHarmony 5.0.3.135（API 15）公共 SDK + hvigor 5.16.2 在临时副本真实编译 ArkTS 并产出未签名 `entry-default-unsigned.hap`（`BUILD SUCCESSFUL`）；修复第八轮既有 `CountdownCalculator.ets` 重复规则 `indexOf` 类型错误。新增可复现脚本 `harmony_app/scripts/run_openharmony_preflight.sh`。**没有官方 HarmonyOS SDK（华为账号门控）、没有签名、没有安装/启动或真机验证**，该预检不是官方 HarmonyOS 验收。
+- **HarmonyOS 折叠原生接入与 `.cdbak`**：新增 `FoldableLayout.ets`（姿态/面板数/折痕间距/rail/三栏策略，API 12/15 双轴枚举，不写死分辨率）、`FoldableCapabilityService.ets`（窗口尺寸、避让区、折叠状态与折痕区域监听并发布 `AppStorage` 快照，`keyboardInsetVp` 仍为 0）、`CdbackArchiveService.ets` + `ZipStoreCodec.ets`（`.cdbak` v2 导出/导入、ZIP 安全中央目录校验、`moduleRevisions`/资源哈希/引用校验与失败回滚，只打包被引用资源）。均只通过 ArkTS 编译，未设备运行。
+- **ArkUI 设计 Token**：新增 `shared_contracts/contracts/design-tokens.json`、`harmony_app/entry/src/main/ets/theme/DesignTokens.ets`、`harmony_app/scripts/verify_design_tokens.mjs` 与 `test/contracts/design_tokens_contract_test.dart`，35 个数值 Token、4 套主题对拍通过；不代表视觉/真机验收。
+- **验证**：`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 Flutter 测试 477 项（476 通过、1 项 Windows-only 跳过）、覆盖率门槛通过（核心 92.77%、存储 85.15%、导入导出 85.42%、全部 `lib/` 86.20%）；共享契约、Harmony 契约向量、设计 Token 对拍、工程静态检查全部 PASS；OpenHarmony 预检未签名 HAP 产出成功。独立 CI 工作流模板新增手动 `harmony-openharmony-preflight` 与 `if: false` 的 `harmony-official-device` 占位，但因缺 `workflow` scope 仍未进入 `.github/workflows/`。详见 [第九轮维护报告](docs/MAINTENANCE_REPORT_2026-12-29_ROUND9.md)。
+
 ## 构建主机矩阵
 
 | 目标 | 本地构建主机 | 关键工具 |
@@ -101,7 +109,7 @@ Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整�
 | macOS | macOS | Xcode、CocoaPods |
 | iOS | macOS | Xcode、CocoaPods；真机/发布还需 Apple 签名配置 |
 
-Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生 C++ 工具链。仓库中的 GitHub Actions 使用固定工具链版本（Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4` 与固定运行器），执行质量检查（覆盖率摘要写入 Job Summary 并上传 `coverage-report` artifact）、OSV-Scanner 依赖审计和五平台 Release 编译（iOS 为模拟器 Debug 验证），并归档 Android APK、Windows ZIP 与安装包、Linux `tar.gz`、macOS ZIP 与 iOS 模拟器包（各产物保留 30 天，iOS 模拟器包 14 天）；最后的 `summary` job 汇总质量、审计与五平台构建结果并上传 `ci-summary` artifact。独立工作流模板保存于 `tool/ci/data-contract-workflow.yml`，用于校验共享契约参考向量与 HarmonyOS 静态可行性；因当前 GitHub 推送凭据缺少 `workflow` scope，尚未推送到 `.github/workflows/data-contract.yml`。推送 `vMAJOR.MINOR.PATCH` 标签会触发校验、自动生成发布说明并发布 GitHub Release。
+Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生 C++ 工具链。仓库中的 GitHub Actions 使用固定工具链版本（Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4` 与固定运行器），执行质量检查（覆盖率摘要写入 Job Summary 并上传 `coverage-report` artifact）、OSV-Scanner 依赖审计和五平台 Release 编译（iOS 为模拟器 Debug 验证），并归档 Android APK、Windows ZIP 与安装包、Linux `tar.gz`、macOS ZIP 与 iOS 模拟器包（各产物保留 30 天，iOS 模拟器包 14 天）；最后的 `summary` job 汇总质量、审计与五平台构建结果并上传 `ci-summary` artifact。独立工作流模板保存于 `tool/ci/data-contract-workflow.yml`，用于校验共享契约参考向量、设计 Token 对拍、HarmonyOS 静态可行性，并含手动触发的 OpenHarmony 原生编译预检与占位的官方 SDK 设备 job；因当前 GitHub 推送凭据缺少 `workflow` scope，尚未推送到 `.github/workflows/data-contract.yml`。推送 `vMAJOR.MINOR.PATCH` 标签会触发校验、自动生成发布说明并发布 GitHub Release。
 
 ## 平台支持状态
 
@@ -114,7 +122,7 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | iOS | 是（CI 模拟器 Debug 编译） | 未验证 | 未验证（仅构建，未启动模拟器） | 未验证 | CI 执行 `flutter build ios --simulator --debug --no-codesign` |
 | Linux | 未单独复核 | 是（CI `tar.gz`） | 不适用（桌面平台） | 未验证 | 未在 Linux 主机运行 |
 | macOS | 未单独复核 | 是（CI ZIP，未签名/未公证） | 不适用（桌面平台） | 未验证 | 未在 Mac 真机运行 |
-| HarmonyOS（独立原生实验工程） | 未编译（无 HarmonyOS SDK） | 未编译 | 未验证 | 未验证 | `harmony_app/` 仅完成 Stage 工程源码与离线静态校验；不阻塞 Flutter 五平台发布，详见 `harmony_app/docs/FEASIBILITY.md` |
+| HarmonyOS（独立原生实验工程） | 未验证 | 未验证 | 未验证 | 未验证 | OpenHarmony 5.0.3 公共 SDK 预检编译出未签名 HAP（`tool/ci` 原生预检模板未在 Actions 实跑）；无官方 HarmonyOS SDK、无签名/安装/启动/真机；不阻塞 Flutter 五平台发布，详见 `harmony_app/docs/FEASIBILITY.md` |
 
 > 仓库早期 0.1.2 的 CI 曾配置五平台 Debug 构建，但相关提交没有保留可追溯的 Actions 运行记录，因此这里不把“配置存在”写成“Debug 编译通过”。
 
@@ -147,6 +155,7 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | 2026-12-28 | 本轮深层稳定性与规模基准提交 | 375（374 通过 + 1 跳过） | 新增 13 项：事件仓库损坏归档/恢复 4、宠物仓库损坏归档与临时提升 1、健康检查状态与符号链接诊断 2、音频工厂失败恢复/暂停切换/销毁 3、控制器销毁在途保存 1、长期资源 Widget 3 | 损坏主文件/备份归档为 `.corrupt`/`.bak.corrupt`，复制恢复后摘要重验以文件签名缓存保持保存性能，音频工厂失败不再卡死会话；健康检查新增正常/警告/错误状态与临时路径非普通文件诊断；新增 100/1000/2000/5000/10000 条主机数据层与 Widget 基准（不代表真机帧率/流畅度）；`dart format` 0 改动、`flutter analyze --fatal-infos --fatal-warnings` 无问题、全量测试 374 通过 + 1 跳过；覆盖率门槛通过（核心 92.10%、存储 84.69%、导入导出 84.80%、整体 85.88%）；Windows/Android 真机验收与 iOS/macOS 安装未验证 |
 | 2026-12-28 | 本轮批量业务、恢复边界与长期稳定性提交 | 397（396 通过 + 1 跳过） | 新增 22 项：宠物控制器批量奖励事务 6、首页批量奖励 Widget 2、原子清理编号归档 3、事件仓库恢复与同大小篡改 7、健康检查归档/诊断 2、音频 50 次切换与失败恢复 2；长期首页进入退出测试扩为 50 次 | 宠物完成奖励改为单次批量保存与合并提示，移除 500 条完成记录截断并保证失败不部分提交、可重试；损坏归档使用 `.corrupt.N` 不覆盖旧证据，仓库缓存增加当前字节 SHA-256 复核以识别恢复 mtime 的同大小篡改；隔离进程基准拆冷/热并补交互指标，新增 20000/50000 压力档；健康检查识别 `.corrupt` 归档并提供脱敏诊断复制；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 `flutter test` 396 通过 + 1 跳过；覆盖率门槛通过（核心 92.41%、存储 85.57%、导入导出 85.37%、整体 86.03%）；Windows/Android/Linux 真机与 iOS/macOS 签名安装未验证 |
 | 2026-12-29 | 本轮第八轮提交（待推送后见 Actions） | 472（471 通过 + 1 跳过） | 新增 22 项：宽高/键盘/折叠布局 5、尺寸矩阵与重建隔离 5+、折叠能力 6、共享数据契约 6 | 首页重建隔离与缓存、宽高联合断点、低高度横屏、三折叠能力层、shared_contracts、HarmonyOS 独立原生可行性工程；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、覆盖率门槛通过（核心 92.53%、存储 85.15%、导入导出 85.42%、全部 86.18%）；50k 隔离基准完成但历史基线门槛 20 项失败（同机 round6 对照见第八轮报告）；HarmonyOS 未编译；真机/模拟器验收未执行 |
+| 2026-12-29 | 本轮第九轮提交（待推送后见 Actions） | 477（476 通过 + 1 跳过） | 新增 5 项：`isCompletedAt` 重复规则一致性 1、搜索不重建壳层 Widget 1、设计 Token 契约 3 | 移除详情按钮多余玻璃胶囊、搜索 `ValueNotifier` 局部重建、计时刷新免 50k 状态构造；50k 门槛 36/38 通过，冷启动门槛 1746.765 < 1883.179、搜索重建 2033，剩余计时刷新 +0.73% 与热态 RSS +3.3% 超阈（同机三次对照见第九轮报告）；OpenHarmony 5.0.3 公共 SDK 编译出未签名 HAP，ArkTS 折叠窗口/`.cdbak` v2/设计 Token 落地；无官方 HarmonyOS SDK、签名、设备运行，真机验收未执行 |
 
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
 

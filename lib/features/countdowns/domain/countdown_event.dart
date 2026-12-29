@@ -431,6 +431,24 @@ class CountdownEvent {
         : _timedStatus(target: target, now: now);
   }
 
+  /// Whether this event has a completed (past) occurrence at [now] without
+  /// allocating a full [CountdownStatus] presentation snapshot.
+  ///
+  /// Recurring events always resolve to a current or future occurrence, so
+  /// only one-off events can be completed. All-day events complete when their
+  /// calendar day has passed; timed events complete once their instant is
+  /// strictly before [now]. This matches [statusAt]`.isPast` while giving
+  /// per-second reward and timer scans a cheap scalar fast path.
+  bool isCompletedAt(DateTime now) {
+    if (repeatRule != RepeatRule.none) {
+      return false;
+    }
+    if (allDay) {
+      return _calendarDate(targetAt).isBefore(_calendarDate(now));
+    }
+    return targetAt.isBefore(now);
+  }
+
   /// Completion ratio from [startAt] to [targetAt], or `null` when a progress
   /// bar does not apply.
   ///

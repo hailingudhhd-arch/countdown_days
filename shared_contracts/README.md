@@ -7,6 +7,7 @@
 | 路径 | 作用 |
 |---|---|
 | `contracts/platform-contract.json` | 跨平台协议常量：事件字段、重复规则、时间语义、完整性摘要、备份格式与上限、折叠姿态枚举 |
+| `contracts/design-tokens.json` | 第九轮新增：35 个数值设计 Token（圆角/间距/排版/断点/动效）、4 套主题色值与 stops、品牌高光；与 Flutter 和 ArkTS 数值对拍 |
 | `schemas/countdown-event.schema.json` | 单条事件 JSON Schema（Draft 2020-12） |
 | `schemas/countdown-store.schema.json` | `countdowns.json` 存储包络 v1/v2 JSON Schema |
 | `schemas/full-backup-manifest.schema.json` | `.cdbak` 的 `manifest.json` JSON Schema |
@@ -29,10 +30,10 @@ python3 -m pip install jsonschema   # 或使用已有含 jsonschema 的 Python �
 python3 shared_contracts/scripts/verify_contracts.py
 ```
 
-本机结果：`PASS shared contracts: schemas aligned, 5 valid fixtures and 4 invalid fixtures checked`。Flutter 侧由 `test/contracts/shared_data_contract_test.dart` 读取相同常量与 fixture 做实现对照；HarmonyOS 侧由 `harmony_app/scripts/verify_contract_logic.mjs` 与 `verify_project_layout.py` 做离线对照；独立 CI 工作流模板为 `tool/ci/data-contract-workflow.yml`；当前 GitHub 推送凭据缺少 `workflow` scope，尚未激活到 `.github/workflows/data-contract.yml`。
+本机结果：`PASS shared contracts: schemas aligned, 5 valid fixtures and 4 invalid fixtures checked`。设计 Token 对拍：`node harmony_app/scripts/verify_design_tokens.mjs` 输出 `PASS design token parity: 35 numeric tokens, 4 themes`。Flutter 侧由 `test/contracts/shared_data_contract_test.dart` 读取相同常量与 fixture 做实现对照，`test/contracts/design_tokens_contract_test.dart` 对拍设计 Token；HarmonyOS 侧由 `harmony_app/scripts/verify_contract_logic.mjs`、`verify_design_tokens.mjs` 与 `verify_project_layout.py` 做离线对照；独立 CI 工作流模板为 `tool/ci/data-contract-workflow.yml`；当前 GitHub 推送凭据缺少 `workflow` scope，尚未激活到 `.github/workflows/data-contract.yml`。
 
 ## 兼容边界
 
 - `shared_contracts/` 只是协议与参考向量，不存放用户数据，也不依赖 Flutter、Dart 或 HarmonyOS SDK。
 - 现有 Flutter 五端（Android、iOS、Windows、Linux、macOS）的存储文件名、摘要算法与 `.cdbak` 语义保持不变；本轮只把既有实现固化为可跨端验证的契约，不修改事件 `schemaVersion=2`、宠物字段或用户数据。
-- HarmonyOS 原生工程对该契约的实现目前只通过离线参考向量与静态检查，尚未经 HarmonyOS SDK 编译或真机双向导入验证；详见 `harmony_app/docs/FEASIBILITY.md`。
+- HarmonyOS 原生工程对该契约的实现已通过离线参考向量、静态检查与 OpenHarmony 5.0.3 公共 SDK 的 ArkTS 编译预检（未签名 HAP，非官方 HarmonyOS SDK），`.cdbak` v2 与折叠窗口代码已实现但尚未在设备运行或与 Flutter 真机双向导入验证；详见 `harmony_app/docs/FEASIBILITY.md`。

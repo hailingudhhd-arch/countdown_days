@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### 稳定维护（第九轮：冷启动/搜索/计时刷新修复、OpenHarmony 原生编译预检、折叠窗口与 `.cdbak`）
+
+- 50k 性能：首页卡片“查看详情”按钮由 `LiquidGlassCapsule` 改为轻量 `IconButton`（保留 key/tooltip/图标），移除每个卡片额外 `LiquidGlassSurface`；冷启动 50k 首帧相对同机 round6 从 +24.4% 收窄到单次 +6.6% / 三次中位数 -1.1%，跨主机历史门槛 `1746.765 < 1883.179` 通过。搜索输入改用 `ValueNotifier<String>` + `ValueListenableBuilder` 只包工具栏与列表，新增外壳（导航 rail/宠物组件/详情列/新建按钮）不重建 Widget 回归测试，搜索重建 Element 2033（round6 同机 2056）。`CountdownEvent.isCompletedAt(now)` 避免计时刷新每 tick 为 50k 事件构造完整 `CountdownStatus`，`_queueCompletionRewards` 在队列与在途集合为空时不再构造 50k ID 集合。自动门槛 38 项中 36 项通过、2 项超上限（计时刷新 348.443 ms vs 上限 345.908 ms，三次中位数 330.126 与同机 round6 持平；热态首页 RSS 362.4 MB vs 上限 350.920 MB，三次重复 356.5–361.4 MB 持续高于同机 round6 346.2 MB）。
+- HarmonyOS 原生编译预检：新增 `harmony_app/scripts/run_openharmony_preflight.sh`，在临时副本中以公开 OpenHarmony 5.0.3.135（API 15）公共 SDK + hvigor 5.16.2 真实编译 Stage 工程，产出未签名 `entry-default-unsigned.hap`，`preflight.txt` 标明 `signed=false`、`deviceRun=not-run`、`officialHarmonyOSAcceptance=false`；修复 `CountdownCalculator.ets` 既有重复规则 `indexOf` ArkTS 类型错误。**不是官方 HarmonyOS SDK 编译/签名/真机验收。**
+- HarmonyOS 折叠窗口：新增 `domain/FoldableLayout.ets`（`FoldPosture`、`FoldPanelFormFactor`、`FoldableSnapshot`、`FoldableLayoutPlan`、`FoldableLayoutPlanner`，API 12/15 双轴枚举，按折痕数推导面板，不写死分辨率，折痕间距/rail/三栏/悬停单列策略）与 `services/FoldableCapabilityService.ets`（真实接入窗口尺寸、系统避让区、`display` 折叠状态与折痕区域回调，通过 `AppStorage` 发布快照）；`EntryAbility` 管理生命周期，`Index.ets` 用 `@StorageLink` 应用布局；`keyboardInsetVp` 暂为 0。
+- HarmonyOS `.cdbak` v2：新增 `contract/ZipStoreCodec.ets`（确定性 stored ZIP 写入、中央目录只读解析、路径安全校验）与 `services/CdbackArchiveService.ets`（导出 v2 Manifest/事件/宠物/设置/引用封面音频背景/`moduleRevisions`；导入先检大小/条目/解压上限与成员白名单，再校验角色、大小、SHA-256、`moduleRevisions`、引用与事件存储，写沙盒前备份、失败回滚）；只打包被引用资源。折叠与归档服务同样仅通过 ArkTS 编译，未设备运行。
+- ArkUI 设计 Token：新增 `shared_contracts/contracts/design-tokens.json`、`harmony_app/entry/src/main/ets/theme/DesignTokens.ets`、`harmony_app/scripts/verify_design_tokens.mjs` 与 `test/contracts/design_tokens_contract_test.dart`；35 个数值 Token + 4 套主题 + 标题字重/品牌高光对拍通过。
+- CI 模板：`tool/ci/data-contract-workflow.yml` 更名 `Data Contract and HarmonyOS Native CI`，`contracts` 增加设计 Token 对拍，新增手动 `harmony-openharmony-preflight`（下载/校验公开工具链并上传 HAP）与 `if: false` 的 `harmony-official-device` 占位；因凭据缺 `workflow` scope 仍位于 `tool/ci/` 未激活，模板未在 Actions 实跑。
+- 验证：`dart format` 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；全量 Flutter 测试 477 项（476 通过、1 项 Windows-only 跳过）；覆盖率门槛通过（核心 92.77%、存储 85.15%、导入导出 85.42%、全部 `lib/` 86.20%）；shared_contracts、Harmony 契约逻辑、设计 Token、工程静态检查全部 PASS；50k 门槛 36/38 通过；OpenHarmony 预检 BUILD SUCCESSFUL。Windows/Android/Linux/macOS/iOS/HarmonyOS 真机与官方 SDK 验收均未执行。新增报告 `docs/MAINTENANCE_REPORT_2026-12-29_ROUND9.md`，并更新设计 Token、HarmonyOS README/FEASIBILITY、shared_contracts README、README 与验收表。
+
 ### 稳定维护（第八轮：性能回归修复、宽高联合布局、折叠能力层与跨端契约 / HarmonyOS 可行性）
 
 - 首页重建隔离与缓存：`CountdownHomeScreen` 外层 `build` 不再 `AnimatedBuilder(controller)`；标题事件数、主内容、常驻详情分别订阅；移除 `_eventCount`，`_selectedEventId`/`_heroLensIndex` 改用 `ValueNotifier` 局部更新；`_filteredEvents`、`_sortEvents`、`_filterCounts` 按事件 identity 与筛选/搜索/排序条件缓存；常驻详情空态复用 `_filterCounts` 并保持“主列 + 详情”父结构稳定。新增 `controller time refresh leaves navigation, pet dock and create action intact` 回归测试（分钟 tick 触发 `refreshTime()` 时导航栏、宠物小组件、新建按钮不重建）。

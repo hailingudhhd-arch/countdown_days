@@ -1,6 +1,6 @@
 # 跨平台设计 Token 与适配口径
 
-本文件把当前 UI 的视觉与布局参数收敛为可核对的设计 Token 清单。Flutter 端的实现是当前唯一可执行来源；HarmonyOS 原生工程仅复用了布局策略与基础视觉值，ArkUI 主题文件尚未建立完整 Token 映射，不能视为已实现全量设计系统。
+本文件把当前 UI 的视觉与布局参数收敛为可核对的设计 Token 清单。Flutter 端的实现是当前唯一可执行来源；第九轮新增机器可读契约 `shared_contracts/contracts/design-tokens.json` 与 HarmonyOS ArkTS 映射 `harmony_app/entry/src/main/ets/theme/DesignTokens.ets`，并通过脚本与 Flutter 侧测试做数值对拍。对拍只证明数值一致，不代表 ArkUI 视觉或真机验收完成。
 
 ## 1. 来源文件
 
@@ -93,6 +93,12 @@
 | 平台 | 颜色/形状/动效 Token | 响应式/折叠 | 备注 |
 |---|---|---|---|
 | Flutter（Android/iOS/Windows/Linux/macOS） | 已实现 | 宽度+高度+键盘+折叠能力层已实现 | 真机视觉与帧时间仍待验收 |
-| HarmonyOS 原生工程 | 仅基础 ArkUI 颜色，尚未建立全量 Token 文件 | 尚未接入窗口与折叠几何 | 源码级可行性，未经 SDK 编译 |
+| HarmonyOS 原生工程 | 数值 Token 已映射到 `DesignTokens.ets`（35 数值 + 4 主题 + 标题字重/品牌高光），与 `design-tokens.json` / Flutter 数值对拍通过 | 已接入 ArkTS 折叠窗口回调与 `FoldableLayoutPlanner`；ArkUI 首页按计划使用 rail/详情/折痕间距 | OpenHarmony 5.0.3 公共 SDK 编译出未签名 HAP；**未用官方 HarmonyOS SDK、未签名、未装设备、无真机视觉验收** |
 
-后续若扩充 HarmonyOS UI，应将本文件中的颜色、圆角、间距、断点与高度约束映射为独立 ArkUI Token 文件，并用契约测试与 Flutter 数值对拍；在此之前不得把 Flutter 的 Token 覆盖率写成 HarmonyOS 覆盖率。
+### 6.1 第九轮新增机器契约与对拍
+
+- 真源文件仍为 Flutter `lib/app/liquid_glass_design.dart` 与 `lib/app/responsive_layout.dart`；`shared_contracts/contracts/design-tokens.json` 是跨端只读镜像（圆角 8 项、间距 2 项、排版 2 项、响应式断点 16 项、动效 6 项，共 35 个数值 Token；4 套主题色值与 stops；`brandHighlight`）。
+- `harmony_app/entry/src/main/ets/theme/DesignTokens.ets` 以 ArkTS 常量保存同一组数值，供 `pages/Index.ets` 使用。
+- `node harmony_app/scripts/verify_design_tokens.mjs` 对拍 JSON 与 ArkTS 常量，当前输出 `PASS design token parity: 35 numeric tokens, 4 themes`。
+- `test/contracts/design_tokens_contract_test.dart`（3 项）对拍 JSON 与 Flutter `GlassDesign` / `AppBreakpoints` / `GlassVisualTheme`，随全量测试通过。
+- 未完成：ArkUI 实际渲染的字体、圆角、间距、动效视觉检查与截图；HarmonyOS 官方 SDK 编译；真机/模拟器验收。设计 Token 保留各平台原生交互特征，不要求 Compose/ArkUI 控件外观逐像素复制 Material。

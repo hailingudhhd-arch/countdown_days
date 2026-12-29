@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "radii": {
+    "pill": 999,
+    "header": 30,
+    "card": 30,
+    "badge": 15,
+    "dialog": 28,
+    "sheetTop": 30,
+    "listTile": 20,
+    "popupMenu": 20,
+    "snackBar": 18
+  },
+  "spacing": {
+    "pageHorizontal": 20,
+    "card": 16
+  },
+  "typography": {
+    "appBarTitleSize": 22,
+    "appBarTitleWeight": "w800",
+    "appBarTitleLetterSpacing": -0.4
+  },
+  "breakpoints": {
+    "compactTabletMinWidth": 600,
+    "tabletMinWidth": 840,
+    "desktopMinWidth": 1200,
+    "eventGridMinWidth": 1360,
+    "minimumWindowHeightForMultiPaneHome": 560,
+    "minimumContentHeightForMultiPaneHome": 460,
+    "minimumWindowHeightForSplitCalendar": 480,
+    "minimumContentHeightForSplitCalendar": 360,
+    "minimumWindowHeightForEventGrid": 620,
+    "minimumContentHeightForEventGrid": 480,
+    "minimumWindowHeightForEditorSidePanel": 492,
+    "minimumContentHeightForEditorSidePanel": 420,
+    "minimumAvailableHeightForExtendedRail": 520,
+    "homeHeaderHeight": 72,
+    "mobileNavigationBarHeight": 80,
+    "keyboardVisibilityThreshold": 80
+  },
+  "motion": {
+    "pageForwardMs": 240,
+    "pageReverseMs": 200,
+    "countdownSwitchForwardMs": 180,
+    "countdownSwitchReverseMs": 140,
+    "pressMs": 140,
+    "hoverMs": 180
+  },
+  "themes": {
+    "aurora": {
+      "label": "极光",
+      "seed": "#6558F5",
+      "gradient": ["#6558F5", "#9A6BFF", "#FF8DB8"],
+      "stops": [0, 0.52, 1]
+    },
+    "ocean": {
+      "label": "海湾",
+      "seed": "#0077D9",
+      "gradient": ["#0068C9", "#27A8FF", "#7BE8F2"],
+      "stops": [0, 0.54, 1]
+    },
+    "sunset": {
+      "label": "落日",
+      "seed": "#D95F2B",
+      "gradient": ["#E2552B", "#FF914D", "#FFD36E"],
+      "stops": [0, 0.55, 1]
+    },
+    "mint": {
+      "label": "薄荷",
+      "seed": "#008F70",
+      "gradient": ["#008A6C", "#2AC7A0", "#B6F2D9"],
+      "stops": [0, 0.55, 1]
+    }
+  },
+  "brandHighlight": ["#66FFFFFF", "#00FFFFFF"]
+}

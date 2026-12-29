@@ -249,7 +249,8 @@ export function validateEvent(event: CountdownEventJson): string[] {
   } catch (error) {
     errors.push('事件 createdAt 格式无效');
   }
-  if ([RepeatRule.NONE, RepeatRule.WEEKLY, RepeatRule.MONTHLY, RepeatRule.YEARLY].indexOf(event.repeatRule) < 0) {
+  const repeatRules: string[] = [RepeatRule.NONE, RepeatRule.WEEKLY, RepeatRule.MONTHLY, RepeatRule.YEARLY];
+  if (repeatRules.indexOf(event.repeatRule) < 0) {
     errors.push('事件 repeatRule 不在契约枚举中');
   }
   if (!Number.isInteger(event.colorValue) || event.colorValue < 0 || event.colorValue > 4294967295) {

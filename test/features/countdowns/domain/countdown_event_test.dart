@@ -122,6 +122,39 @@ void main() {
       expect(status.seconds, 0);
       expect(status.isPast, isFalse);
     });
+
+    test('isCompletedAt agrees with statusAt().isPast across repeats', () {
+      final instants = <DateTime>[
+        DateTime(2026, 5, 14, 23, 59, 59),
+        DateTime(2026, 5, 20),
+        DateTime(2026, 5, 20, 23, 59, 59),
+        DateTime(2026, 5, 21),
+      ];
+      final events = <CountdownEvent>[
+        _event(targetAt: DateTime(2026, 5, 20)),
+        _event(targetAt: DateTime(2026, 5, 20), allDay: false),
+        _event(
+          targetAt: DateTime(2026, 5, 20, 10),
+          allDay: false,
+          repeatRule: RepeatRule.weekly,
+        ),
+        _event(targetAt: DateTime(2026, 5, 20), repeatRule: RepeatRule.monthly),
+        _event(
+          targetAt: DateTime(2026, 5, 20),
+          allDay: false,
+          repeatRule: RepeatRule.yearly,
+        ),
+      ];
+      for (final event in events) {
+        for (final now in instants) {
+          expect(
+            event.isCompletedAt(now),
+            event.statusAt(now).isPast,
+            reason: '${event.repeatRule} allDay=${event.allDay} at $now',
+          );
+        }
+      }
+    });
   });
 
   group('CountdownEvent recurrence', () {

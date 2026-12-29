@@ -1,7 +1,7 @@
 # Pending activation: copy this file to .github/workflows/data-contract.yml with a GitHub
 # token/app that has the `workflow` scope, then commit and push. Current OAuth token only
 # has repo/gist/read:org, and GitHub rejects workflow file creation without `workflow`.
-name: Data Contract and HarmonyOS Static CI
+name: Data Contract and HarmonyOS Native CI
 
 on:
   pull_request:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   contracts:
-    name: Shared contract fixtures and static HarmonyOS feasibility
+    name: Shared contracts, design tokens and static HarmonyOS checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -32,5 +32,85 @@ jobs:
         run: .contract-venv/bin/python shared_contracts/scripts/verify_contracts.py
       - name: Verify HarmonyOS contract vectors (Node)
         run: node harmony_app/scripts/verify_contract_logic.mjs
+      - name: Verify ArkUI design token parity (Node)
+        run: node harmony_app/scripts/verify_design_tokens.mjs
       - name: Verify HarmonyOS Stage project static constraints
         run: python3 harmony_app/scripts/verify_project_layout.py
+
+  # Native ArkTS/ArkUI compile preflight with the PUBLIC OpenHarmony 5.0.3 SDK.
+  # This is NOT official HarmonyOS SDK acceptance: it proves the checked-in ArkTS
+  # sources compile through hvigor/ArkTS compiler and package into an unsigned HAP.
+  # The job needs ~10 GB transient disk and several minutes; it is manual-only so
+  # regular PRs stay fast. It never replaces device install/launch acceptance.
+  harmony-openharmony-preflight:
+    name: OpenHarmony SDK native compile preflight (unsigned HAP)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Free disk space for public SDK extraction
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+      - name: Resolve Node home for hvigor
+        id: node_path
+        run: echo "node_home=$(dirname "$(dirname "$(command -v node)")")" >> "$GITHUB_OUTPUT"
+      - name: Download public OpenHarmony command line tools and 5.0.3 SDK
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/harmony_tools"
+          cd "$RUNNER_TEMP/harmony_tools"
+          curl -fL --retry 3 -o clt.tar https://repo.huaweicloud.com/openharmony/compiler/hvigor/5.0.11.100/command-line-tools.tar
+          mkdir -p clt && tar -xf clt.tar -C clt
+          curl -fL --retry 3 -o sdk.tar.gz https://repo.huaweicloud.com/openharmony/os/5.0.3-Release/ohos-sdk-windows_linux-public.tar.gz
+          curl -fsSL -o sdk.sha256 https://repo.huaweicloud.com/openharmony/os/5.0.3-Release/ohos-sdk-windows_linux-public.tar.gz.sha256
+          echo "$(cat sdk.sha256)  sdk.tar.gz" | sha256sum -c -
+          tar -xzf sdk.tar.gz ohos-sdk/linux
+          mkdir -p sdk/default/openharmony sdk/15
+          for name in ets js toolchains previewer native; do
+            unzip -q -o "ohos-sdk/linux/${name}-linux-x64-5.0.3.135-Release.zip" -d sdk/default/openharmony
+            ln -sfn "../default/openharmony/${name}" "sdk/15/${name}"
+          done
+          rm -f sdk.tar.gz clt.tar
+      - name: Native ArkTS compile and HAP packaging (OpenHarmony preflight)
+        env:
+          DEVECO_NODE_HOME: ${{ steps.node_path.outputs.node_home }}
+          DEVECO_SDK_HOME: ${{ runner.temp }}/harmony_tools/sdk
+          OHOS_BASE_SDK_HOME: ${{ runner.temp }}/harmony_tools/sdk
+          HVIGORW: ${{ runner.temp }}/harmony_tools/clt/bin/hvigorw
+        run: harmony_app/scripts/run_openharmony_preflight.sh "$GITHUB_WORKSPACE/harmony_app/build/harmony-preview"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harmony-openharmony-preflight-hap
+          path: harmony_app/build/harmony-preview/
+          if-no-files-found: error
+
+  # Official HarmonyOS build and device acceptance must run on a self-hosted runner
+  # that has DevEco/HarmonyOS Command Line Tools, a valid signing profile and an
+  # attached device or emulator. It is intentionally skipped on GitHub-hosted
+  # runners because the proprietary HarmonyOS SDK is behind Huawei account login.
+  # Configure runner label `harmonyos-sdk` and optional variable HDC_TARGET, then
+  # remove the `if: false` guard.
+  harmony-official-device:
+    name: HarmonyOS official SDK build and device launch (self-hosted)
+    if: false
+    runs-on: [self-hosted, harmonyos-sdk]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build signed HAP with official HarmonyOS Command Line Tools
+        run: |
+          set -euo pipefail
+          "${HVIGORW:?set HVIGORW to official hvigorw}" assembleHap --mode module -p product=default --no-daemon
+      - name: Install and launch on attached device (requires HDC_TARGET)
+        if: ${{ vars.HDC_TARGET != '' }}
+        run: |
+          set -euo pipefail
+          HAP="$(find entry/build/default/outputs -name '*.hap' | head -1)"
+          test -n "$HAP"
+          hdc -t "$HDC_TARGET" install -r "$HAP"
+          hdc -t "$HDC_TARGET" shell aa start -a EntryAbility -b com.aetherimofic.countdowndays

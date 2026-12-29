@@ -2,11 +2,14 @@ import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { FoldableCapabilityService } from '../services/FoldableCapabilityService';
 
 const DOMAIN: number = 0x0000;
 const TAG: string = 'CountdownDays';
 
 export default class EntryAbility extends UIAbility {
+  private foldableService: FoldableCapabilityService = new FoldableCapabilityService();
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, 'Countdown Days HarmonyOS ability created');
   }
@@ -18,6 +21,15 @@ export default class EntryAbility extends UIAbility {
         return;
       }
       hilog.info(DOMAIN, TAG, 'loadContent succeeded');
+      this.foldableService.start(windowStage);
     });
+  }
+
+  onWindowStageDestroy(): void {
+    this.foldableService.stop();
+  }
+
+  onDestroy(): void {
+    this.foldableService.stop();
   }
 }

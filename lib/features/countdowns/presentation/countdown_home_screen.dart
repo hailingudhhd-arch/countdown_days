@@ -158,7 +158,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   Map<_CountdownFilter, int> _countsCacheResult =
       const <_CountdownFilter, int>{};
   final Set<String> _busyEventActionIds = <String>{};
-  String _searchQuery = '';
+  late final ValueNotifier<String> _searchQueryNotifier;
+  String get _searchQuery => _searchQueryNotifier.value;
   _CountdownFilter _filter = _CountdownFilter.all;
   _CountdownView _view = _CountdownView.list;
   _CountdownSort _sort = _CountdownSort.smart;
@@ -173,6 +174,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
     _listScrollController.addListener(_trackHeroLens);
     _nowTicker = ValueNotifier<DateTime>(widget.controller.now);
+    _searchQueryNotifier = ValueNotifier<String>('');
     _calendarMonth = DateTime(_nowTicker.value.year, _nowTicker.value.month);
     _lastStructuralMinute = _minuteOf(_nowTicker.value);
     _lastCompletionCheckAt = _nowTicker.value;
@@ -340,6 +342,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     WidgetsBinding.instance.removeObserver(this);
     _nowTicker.dispose();
+    _searchQueryNotifier.dispose();
     _heroLensIndex.dispose();
     _selectedEventId.dispose();
     super.dispose();
@@ -481,15 +484,22 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
             builder: (context, _) {
               final isLoading = widget.controller.isLoading;
               final events = widget.controller.events;
-              final filteredEvents = isLoading
-                  ? const <CountdownEvent>[]
-                  : _filteredEvents(events);
-              return _buildMainContent(
-                context,
-                layout,
-                isLoading: isLoading,
-                events: events,
-                filteredEvents: filteredEvents,
+              // Search input rebuilds only the data toolbar and list, never
+              // the navigation rail, header, pet widget or detail pane.
+              return ValueListenableBuilder<String>(
+                valueListenable: _searchQueryNotifier,
+                builder: (context, _, _) {
+                  final filteredEvents = isLoading
+                      ? const <CountdownEvent>[]
+                      : _filteredEvents(events);
+                  return _buildMainContent(
+                    context,
+                    layout,
+                    isLoading: isLoading,
+                    events: events,
+                    filteredEvents: filteredEvents,
+                  );
+                },
               );
             },
           ),
@@ -1241,10 +1251,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     if (value == _searchQuery) {
       return;
     }
-    setState(() {
-      _searchQuery = value;
-      _heroLensIndex.value = 0;
-    });
+    _searchQueryNotifier.value = value;
+    _heroLensIndex.value = 0;
     _scrollListToTop();
   }
 
@@ -1253,10 +1261,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       return;
     }
     _searchController.clear();
-    setState(() {
-      _searchQuery = '';
-      _heroLensIndex.value = 0;
-    });
+    _searchQueryNotifier.value = '';
+    _heroLensIndex.value = 0;
     _scrollListToTop();
   }
 
@@ -1277,8 +1283,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     }
     _searchController.clear();
     _searchFocusNode.unfocus();
+    _searchQueryNotifier.value = '';
     setState(() {
-      _searchQuery = '';
       _filter = _CountdownFilter.all;
       _heroLensIndex.value = 0;
     });
@@ -2197,19 +2203,29 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       return;
     }
     final now = widget.controller.now;
+    // The steady-state per-second tick has no queued or in-flight rewards;
+    // skip building a 50k-ID set before the cheap completed-event scan.
+    if (_queuedCompletionRewardIds.isNotEmpty ||
+        _inFlightCompletionRewardIds.isNotEmpty) {
+      final eventIds = events.map((event) => event.id).toSet();
+      // Keep IDs that are already inside an in-flight pet transaction even if
+      // their event was deleted meanwhile; the ledger records the committed
+      // reward independently from the event's current existence.
+      _queuedCompletionRewardIds.removeWhere(
+        (id) =>
+            !eventIds.contains(id) &&
+            !_inFlightCompletionRewardIds.contains(id),
+      );
+      if (_queuedCompletionRewardIds.isEmpty &&
+          _inFlightCompletionRewardIds.isEmpty) {
+        return;
+      }
+    }
     final completedIds = widget.petController.companion.completedCountdownIds
         .toSet();
-    final eventIds = events.map((event) => event.id).toSet();
-    // Keep IDs that are already inside an in-flight pet transaction even if
-    // their event was deleted meanwhile; the ledger records the committed
-    // reward independently from the event's current existence.
-    _queuedCompletionRewardIds.removeWhere(
-      (id) =>
-          !eventIds.contains(id) && !_inFlightCompletionRewardIds.contains(id),
-    );
     final hasEligibleReward = events.any(
       (event) =>
-          event.statusAt(now).isPast &&
+          event.isCompletedAt(now) &&
           !completedIds.contains(event.id) &&
           !_queuedCompletionRewardIds.contains(event.id) &&
           !_inFlightCompletionRewardIds.contains(event.id),
@@ -2239,7 +2255,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     final batchIds = <String>[];
     final titlesById = <String, String>{};
     for (final event in events) {
-      if (!event.statusAt(now).isPast || completedIds.contains(event.id)) {
+      if (!event.isCompletedAt(now) || completedIds.contains(event.id)) {
         continue;
       }
       // Keep each ID queued at most once while the batch save is in flight.
@@ -4139,16 +4155,15 @@ class CountdownCard extends StatelessWidget {
           const SizedBox(width: 6),
         ],
         if (onShowDetails != null) ...[
-          JellyButton(
-            child: LiquidGlassCapsule(
-              elevation: 0.18,
-              child: IconButton(
-                key: ValueKey('countdown-details-${event.id}'),
-                tooltip: '查看详情',
-                onPressed: onShowDetails,
-                icon: Icon(Icons.article_outlined, color: foreground),
-              ),
+          IconButton(
+            key: ValueKey('countdown-details-${event.id}'),
+            tooltip: '查看详情',
+            onPressed: onShowDetails,
+            style: IconButton.styleFrom(
+              foregroundColor: foreground,
+              backgroundColor: foreground.withValues(alpha: 0.09),
             ),
+            icon: Icon(Icons.article_outlined, color: foreground),
           ),
           const SizedBox(width: 6),
         ],

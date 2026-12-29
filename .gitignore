@@ -47,3 +47,12 @@ key.properties
 
 # Bundled audio (not redistributed in this repository)
 assets/audio/library/*.ogg
+
+# HarmonyOS native build outputs and local tooling
+harmony_app/.hvigor/
+harmony_app/.hvigor-cache/
+harmony_app/oh_modules/
+harmony_app/entry/oh_modules/
+harmony_app/local.properties
+harmony_app/entry/build/
+harmony_app/build/

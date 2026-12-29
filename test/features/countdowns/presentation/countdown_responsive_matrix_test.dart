@@ -688,6 +688,57 @@ void main() {
     },
   );
 
+  testWidgets(
+    'search input rebuilds only toolbar and list, not shell or detail pane',
+    (tester) async {
+      await _useViewport(tester, const Size(1024, 1366));
+      await _pumpApp(tester);
+      expect(
+        find.byKey(const ValueKey('tablet-navigation-rail')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('home-pet-widget')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('countdown-detail-pane')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('create-countdown')), findsOneWidget);
+
+      final protectedKeys = <Key>{
+        const ValueKey('tablet-navigation-rail'),
+        const ValueKey('home-pet-widget'),
+        const ValueKey('countdown-detail-pane'),
+        const ValueKey('create-countdown'),
+      };
+      final rebuiltProtected = <Key>[];
+      var rebuiltTotal = 0;
+      final previousHook = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        rebuiltTotal += 1;
+        final key = element.widget.key;
+        if (key != null && protectedKeys.contains(key)) {
+          rebuiltProtected.add(key);
+        }
+      };
+      try {
+        await tester.enterText(
+          find.byKey(const ValueKey('countdown-search')),
+          '春节',
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+      } finally {
+        debugOnRebuildDirtyWidget = previousHook;
+      }
+
+      expect(rebuiltTotal, greaterThan(0));
+      expect(rebuiltProtected, isEmpty);
+      expect(find.textContaining('春节回家'), findsWidgets);
+      expect(find.textContaining('今天交表'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('foldable cover display caps panes to its two physical panels', (
     tester,
   ) async {
