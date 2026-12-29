@@ -9,7 +9,8 @@
       "windows",
       "linux",
       "macos",
-      "harmonyos-phone-tablet"
+      "harmonyos-phone-tablet",
+      "wearos"
     ],
     "foldableFormFactors": [
       "dual-screen",
@@ -116,5 +117,63 @@
       "multiPanel"
     ],
     "policy": "derive panels from display-feature geometry, never from device model or fixed resolution; unsupported devices degrade to responsive layout"
+  },
+  "deviceCapabilities": {
+    "screen": [
+      "standardSlab",
+      "wideSlab",
+      "largeDisplay"
+    ],
+    "fold": [
+      "innerDisplay",
+      "outerDisplay",
+      "dualPanel",
+      "triplePanel"
+    ],
+    "watch": [
+      "roundDisplay",
+      "squareDisplay"
+    ],
+    "window": [
+      "multiWindow",
+      "splitScreen",
+      "resizableWindow"
+    ],
+    "policy": "device detection reports capabilities only; layout engines decide presentation and never hardcode brand/model or fixed resolution"
+  },
+  "sync": {
+    "protocolVersion": 2,
+    "schemaVersions": [
+      1,
+      2
+    ],
+    "envelopeFormat": "countdown-days-sync-envelope",
+    "sourcePlatforms": [
+      "android",
+      "ios",
+      "windows",
+      "linux",
+      "macos",
+      "harmonyos",
+      "wearos"
+    ],
+    "operationTypes": [
+      "upsert",
+      "delete",
+      "complete",
+      "restore"
+    ],
+    "conflictResolutions": [
+      "pending",
+      "keepLocal",
+      "keepRemote",
+      "merged"
+    ],
+    "payloadDigestAlgorithm": "sha256",
+    "payloadDigestScope": "canonical JSON of {schemaVersion, sourcePlatform, baseRevision, revision, events, deletedEventIds, pendingOps, conflicts, resources}",
+    "payloadDigestCanonicalization": "recursive key sort, compact separators, UTF-8, lowercase hex SHA-256",
+    "incrementalPolicy": "baseRevision must match receiver revision; changed or deleted entities are listed explicitly; mismatched baseRevision opens a conflict envelope instead of overwriting",
+    "legacyMigration": "schemaVersion 1 envelopes are upcast to schemaVersion 2 without changing event fields, then the payload digest is recomputed",
+    "chunkRecovery": "chunkIndex is zero-based and below chunkCount; incomplete transfers are discarded and resumed from last committed revision"
   }
 }

@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+### 稳定维护（第十轮：统一设备能力、阔直板/大折叠/三折叠、Wear OS 独立工程与跨端同步）
+
+- 统一设备能力架构：新增 `device_capability.dart`、`display_topology.dart`、`adaptive_display_engine.dart`；屏幕/折叠/手表/窗口能力与布局决策分离；外屏强制单栏；半折叠桌面姿态、低高度、可用宽度不足与面板不足逐级回退；折痕间距 `max(creaseGap, 12)`。
+- WideSlabLayout：按逻辑尺寸、宽高比、可用窗口和多窗口状态识别阔直板；首页新增今日/最近事件/重要里程碑概览条（`wide-slab-overview-strip`），横屏双列网格、卡片最大宽 460、内容最大宽 760；不写死品牌/机型。
+- 大折叠/三折叠：双面板列表+详情并行；三面板列表+详情+右侧时间线（`countdown-timeline-pane`）；折叠/展开保留编辑页输入与状态；≥2000 条事件离开列表返回顶部为主动取舍。
+- 独立 Wear OS 工程：新增 `wear_app/`（Gradle 9.3.1 wrapper、AGP 9.1.0、Kotlin 2.4.0、Compose for Wear OS、独立首页/详情/复杂功能页、`WearLayoutPolicy` 圆方屏布局、表冠/触摸/实体键、双槽离线缓存、同步引擎、低打扰通知、30 分钟 Worker、JVM 单测源码与圆/方屏 instrument 截图测试源码）；声明 POST_NOTIFICATIONS/WAKE_LOCK 权限。**未在本机编译/安装/运行。**
+- 手机-手表同步桥：Android `WearPhoneSyncBridge` + Dart `WearSyncBinding`，经 Wearable Data Layer 请求/响应增量 envelope；Dart 单测覆盖首次、同版本、新增/删除增量、未来 revision 防御。多块传输仅协议层，当前单块。
+- 跨端同步契约：`shared_contracts` 增加 `wearos`、`deviceCapabilities`、`sync` v2 契约、`sync-envelope.schema.json` 与 3 合法/4 非法 fixture；Dart `CrossDeviceSyncEngine` 与 Wear `WearSyncEngine` 实现冲突/资源完整性/离线队列/分块恢复。Python 契约 8 valid/8 invalid 校验通过；Wear Kotlin 单测未运行。
+- 性能与长跑：新增 `CountdownTickIndex` 缓存 tick 索引与已结算前缀；50k 独立 tick 基准 P50 0.003ms / P95 0.004ms / max 0.292ms；`scroll_tick` soak 通过（host RSS，非真机 PSS；calendar/search 诊断增长归因 host renderer）。50k 全量隔离基准：历史 round6 绝对门槛 18 项超限，主因当前共享主机较历史记录变慢；同一主机 round6 `cdccf35` 对照下冷启动 +0.1%、热态首帧 -6.4%、滚动 P95 -30.3%、计时刷新 -5.6%、编辑页 -41.0%、搜索重建 2033 vs 2056，热态 RSS 286.8 vs 274.8 MB（+4.4%，仍低于门槛 350.92 MB）。
+- 视觉：`design-tokens.json` 增加设备形态与 Liquid Glass 降级阈值；`DeviceDesignTokens`、`GlassEffectPolicy` 三档（low 关闭 shader、模糊、阴影、动效），集成 `LiquidGlassScope.reducedEffects` 与 `MediaQuery.disableAnimations`；新增 7 张 Flutter golden 基准（普通竖/横低高、阔直板竖/横、双折叠、三折叠、文字缩放 1.3）。
+- CI：新增 `tool/ci/device-wear-workflow.yml`（Flutter 设备/视觉/契约、Wear JVM 单测、手动 Wear 模拟器截图三个独立 job），不改原五平台 CI；与 `data-contract-workflow.yml` 同因缺 `workflow` scope 未激活、未实跑。
+- 文档：新增 `docs/ADAPTIVE_DISPLAY_ARCHITECTURE.md`、`docs/MAINTENANCE_REPORT_2026-12-29_ROUND10.md`、`wear_app/README.md`；更新 README、DESIGN_TOKENS、PLATFORM_ACCEPTANCE。
+- 验证：`dart format` 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；全量 Flutter 测试 520 项（519 通过、1 项 Windows-only 跳过）；覆盖率门槛通过（核心 93.01%、存储 85.15%、导入导出 85.42%、全部 `lib/` 86.18%）；共享契约 8 合法/8 非法 fixture 校验、Harmony 契约逻辑/设计 Token/工程静态检查 PASS。真机、模拟器与 Wear OS 编译未执行。
+
 ### 稳定维护（第九轮：冷启动/搜索/计时刷新修复、OpenHarmony 原生编译预检、折叠窗口与 `.cdbak`）
 
 - 50k 性能：首页卡片“查看详情”按钮由 `LiquidGlassCapsule` 改为轻量 `IconButton`（保留 key/tooltip/图标），移除每个卡片额外 `LiquidGlassSurface`；冷启动 50k 首帧相对同机 round6 从 +24.4% 收窄到单次 +6.6% / 三次中位数 -1.1%，跨主机历史门槛 `1746.765 < 1883.179` 通过。搜索输入改用 `ValueNotifier<String>` + `ValueListenableBuilder` 只包工具栏与列表，新增外壳（导航 rail/宠物组件/详情列/新建按钮）不重建 Widget 回归测试，搜索重建 Element 2033（round6 同机 2056）。`CountdownEvent.isCompletedAt(now)` 避免计时刷新每 tick 为 50k 事件构造完整 `CountdownStatus`，`_queueCompletionRewards` 在队列与在途集合为空时不再构造 50k ID 集合。自动门槛 38 项中 36 项通过、2 项超上限（计时刷新 348.443 ms vs 上限 345.908 ms，三次中位数 330.126 与同机 round6 持平；热态首页 RSS 362.4 MB vs 上限 350.920 MB，三次重复 356.5–361.4 MB 持续高于同机 round6 346.2 MB）。

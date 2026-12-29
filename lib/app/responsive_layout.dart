@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:countdown_days/app/wide_slab_layout.dart';
 import 'package:flutter/material.dart';
 
 /// Width breakpoints shared by every responsive surface in the app.
@@ -66,6 +67,7 @@ class ResponsiveLayout {
     this.padding = EdgeInsets.zero,
     this.viewInsets = EdgeInsets.zero,
     this.foldPanelLimit,
+    this.wideSlab,
   }) : assert(foldPanelLimit == null || foldPanelLimit >= 1);
 
   factory ResponsiveLayout.fromConstraints(
@@ -73,7 +75,20 @@ class ResponsiveLayout {
     TextScaler textScaler = TextScaler.noScaling,
     EdgeInsets padding = EdgeInsets.zero,
     EdgeInsets viewInsets = EdgeInsets.zero,
+    WideSlabLayout? wideSlab,
   }) {
+    final resolvedWideSlab =
+        wideSlab ??
+        WideSlabLayout.detect(
+          windowSize:
+              constraints.hasBoundedWidth && constraints.hasBoundedHeight
+              ? Size(constraints.maxWidth, constraints.maxHeight)
+              : MediaQueryData.fromView(
+                  WidgetsBinding.instance.platformDispatcher.views.first,
+                ).size,
+          padding: padding,
+          viewInsets: viewInsets,
+        );
     return ResponsiveLayout.fromWidth(
       constraints.hasBoundedWidth
           ? constraints.maxWidth
@@ -84,6 +99,7 @@ class ResponsiveLayout {
       textScale: textScaler.scale(14) / 14,
       padding: padding,
       viewInsets: viewInsets,
+      wideSlab: resolvedWideSlab,
     );
   }
 
@@ -93,6 +109,7 @@ class ResponsiveLayout {
     double textScale = 1,
     EdgeInsets padding = EdgeInsets.zero,
     EdgeInsets viewInsets = EdgeInsets.zero,
+    WideSlabLayout? wideSlab,
   }) {
     final safeWidth = width.isFinite && width > 0 ? width : 0.0;
     final layoutClass = switch (safeWidth) {
@@ -108,6 +125,16 @@ class ResponsiveLayout {
       textScale: textScale,
       padding: padding,
       viewInsets: viewInsets,
+      wideSlab:
+          wideSlab ??
+          WideSlabLayout.detect(
+            windowSize: Size(
+              safeWidth,
+              height.isFinite && height > 0 ? height : 0,
+            ),
+            padding: padding,
+            viewInsets: viewInsets,
+          ),
     );
   }
 
@@ -118,6 +145,12 @@ class ResponsiveLayout {
       textScale: data.textScaler.scale(14) / 14,
       padding: data.padding,
       viewInsets: data.viewInsets,
+      wideSlab: WideSlabLayout.detect(
+        windowSize: data.size,
+        devicePixelRatio: data.devicePixelRatio,
+        padding: data.padding,
+        viewInsets: data.viewInsets,
+      ),
     );
   }
 
@@ -134,6 +167,10 @@ class ResponsiveLayout {
   /// `null` means an ordinary unbounded multi-pane canvas.
   final int? foldPanelLimit;
 
+  /// Geometry-derived wide slab metrics. `null` only for hand-built legacy
+  /// layouts that predate the unified capability layer.
+  final WideSlabLayout? wideSlab;
+
   /// Returns a copy constrained by the current foldable panel count. Ordinary
   /// devices keep `null` and therefore never enter this path.
   ResponsiveLayout withFoldPanelLimit(int? limit) {
@@ -148,9 +185,11 @@ class ResponsiveLayout {
       padding: padding,
       viewInsets: viewInsets,
       foldPanelLimit: limit < 1 ? 1 : limit,
+      wideSlab: wideSlab,
     );
   }
 
+  bool get isWideSlab => wideSlab?.isWideSlab ?? false;
   bool get isMobile => layoutClass == AppLayoutClass.mobile;
   bool get isCompactTablet => layoutClass == AppLayoutClass.compactTablet;
   bool get isTablet => layoutClass == AppLayoutClass.tablet;
@@ -245,6 +284,9 @@ class ResponsiveLayout {
   /// Short landscape windows collapse to one content column regardless of
   /// width so controls never share a cramped vertical budget.
   int get homeColumnCount {
+    if (isWideSlab && showPersistentDetailPane) {
+      return 3;
+    }
     if (!_hasMultiPaneHomeSpace) {
       return 1;
     }
@@ -257,9 +299,36 @@ class ResponsiveLayout {
     return limit == null ? base : math.min(base, math.max(1, limit));
   }
 
+  /// Content width left after the navigation rail, safe padding and any
+  /// keyboard inset. Used by the wide slab strategy to choose readable
+  /// columns without dividing the raw window width.
+  double get _contentWidthForColumns {
+    final navigation = usesNavigationRail ? railMinWidth : 0.0;
+    final available =
+        wideSlab?.availableWidth ?? math.max(0, width - padding.horizontal);
+    return math.max(0, available - navigation);
+  }
+
+  bool get _hasWideSlabGridSpace =>
+      isWideSlab &&
+      hasKnownHeight &&
+      availableHeight >= WideSlabLayout.minGridHeight &&
+      availableContentHeight >= 300 &&
+      _contentWidthForColumns >=
+          WideSlabLayout.minCardWidth * 2 + WideSlabLayout.gridGap;
+
   /// Calendar pairs the full month with the event list once there is enough
   /// width and height. Phones and short landscape windows stack them.
   int get calendarColumnCount {
+    if (isWideSlab) {
+      if (!hasKnownHeight ||
+          availableContentHeight < 320 ||
+          _contentWidthForColumns < 520) {
+        return 1;
+      }
+      final limit = foldPanelLimit;
+      return limit == null ? 2 : math.min(2, math.max(1, limit));
+    }
     if (isMobile || !_hasSplitCalendarSpace) {
       return 1;
     }
@@ -268,12 +337,33 @@ class ResponsiveLayout {
   }
 
   bool get splitCalendarLayout => calendarColumnCount > 1;
-  bool get showPersistentDetailPane =>
-      width >= AppBreakpoints.tabletMinWidth && homeColumnCount >= 3;
+  bool get showPersistentDetailPane {
+    if (isWideSlab) {
+      return !keyboardVisible &&
+          width >= 840 &&
+          hasKnownHeight &&
+          availableHeight >=
+              AppBreakpoints.minimumWindowHeightForMultiPaneHome &&
+          availableContentHeight >= 360 &&
+          (foldPanelLimit == null || foldPanelLimit! >= 2);
+    }
+    return width >= AppBreakpoints.tabletMinWidth && homeColumnCount >= 3;
+  }
 
   /// Event cards stay single-column on phones and tablets; a desktop window
   /// with enough room for two readable cards switches to a compact grid.
   int get eventGridColumns {
+    if (isWideSlab) {
+      if (!_hasWideSlabGridSpace) {
+        return 1;
+      }
+      final columns = wideSlab!.gridColumnsFor(
+        availableWidth: _contentWidthForColumns,
+        availableHeight: availableContentHeight,
+      );
+      final limit = foldPanelLimit;
+      return limit == null ? columns : math.min(columns, math.max(1, limit));
+    }
     if (width < AppBreakpoints.eventGridMinWidth || !_hasEventGridSpace) {
       return 1;
     }
@@ -306,7 +396,7 @@ class ResponsiveLayout {
   double get railExtendedWidth => 184;
 
   /// The list + detail canvases share this upper bound on ultrawide windows.
-  double get contentMaxWidth => 1720;
+  double get contentMaxWidth => isWideSlab ? wideSlab!.contentMaxWidth : 1720;
 
   /// Width of the tablet editor side panel. It never drops below 420dp so the
   /// existing editor form keeps a comfortable reading width, and caps at 560dp
@@ -321,8 +411,10 @@ class ResponsiveLayout {
       (foldPanelLimit == null || foldPanelLimit! >= 2) &&
       _hasEditorSidePanelSpace;
 
-  /// Minimum card extent used only by the lazy two-column desktop grid.
-  double get eventGridExtent => 336;
+  /// Minimum card extent used only by the lazy multi-column grid.
+  double get eventGridExtent => isWideSlab ? wideSlab!.gridExtent : 336;
+
+  double get eventGridSpacing => isWideSlab ? wideSlab!.gridSpacing : 14;
 
   /// Height budget that keeps dense panels from hugging the create button.
   double get floatingActionButtonBottomInset => 104;

@@ -1,0 +1,89 @@
+{
+  "format": "countdown-days-sync-envelope",
+  "protocolVersion": 2,
+  "schemaVersion": 2,
+  "sourcePlatform": "wearos",
+  "deviceId": "wear-sim-round-01",
+  "baseRevision": 4,
+  "revision": 5,
+  "generatedAt": "2026-12-29T09:00:00.000Z",
+  "fullSnapshot": false,
+  "events": [
+    {
+      "id": "wear-future-1",
+      "title": "手表新增",
+      "targetAt": "2027-01-01T09:00:00.000+08:00",
+      "allDay": false,
+      "repeatRule": "yearly",
+      "emoji": "⌚",
+      "colorValue": 4280391411,
+      "isPinned": false,
+      "createdAt": "2026-12-29T09:00:00.000+08:00"
+    }
+  ],
+  "deletedEventIds": [
+    "wear-legacy-0"
+  ],
+  "pendingOps": [
+    {
+      "opId": "op-1",
+      "type": "upsert",
+      "eventId": "wear-future-1",
+      "baseRevision": 4,
+      "event": {
+        "id": "wear-future-1",
+        "title": "手表新增",
+        "targetAt": "2027-01-01T09:00:00.000+08:00",
+        "allDay": false,
+        "repeatRule": "yearly",
+        "emoji": "⌚",
+        "colorValue": 4280391411,
+        "isPinned": false,
+        "createdAt": "2026-12-29T09:00:00.000+08:00"
+      },
+      "createdAt": "2026-12-29T09:00:00.000Z"
+    }
+  ],
+  "conflicts": [
+    {
+      "conflictId": "conflict-1",
+      "eventId": "wear-shared-1",
+      "resolution": "pending",
+      "localRevision": 3,
+      "remoteRevision": 4,
+      "localEvent": {
+        "id": "wear-legacy-1",
+        "title": "旧手表记录",
+        "targetAt": "2026-06-01T00:00:00.000",
+        "allDay": true,
+        "repeatRule": "none",
+        "emoji": "📅",
+        "colorValue": 4285096100,
+        "isPinned": false,
+        "createdAt": "2026-05-01T08:00:00.000"
+      },
+      "remoteEvent": {
+        "id": "wear-future-1",
+        "title": "手表新增",
+        "targetAt": "2027-01-01T09:00:00.000+08:00",
+        "allDay": false,
+        "repeatRule": "yearly",
+        "emoji": "⌚",
+        "colorValue": 4280391411,
+        "isPinned": false,
+        "createdAt": "2026-12-29T09:00:00.000+08:00"
+      }
+    }
+  ],
+  "resources": [
+    {
+      "path": "assets/sounds/alert.wav",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "byteSize": 12345
+    }
+  ],
+  "transferId": "transfer-0001",
+  "chunkIndex": 0,
+  "chunkCount": 1,
+  "payloadSha256": "513001ae3a8e21611cc6c3afdce27546f10c4bd70ba73a4f06409fe8c258db84"
+}

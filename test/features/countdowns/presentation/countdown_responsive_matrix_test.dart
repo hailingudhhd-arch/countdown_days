@@ -739,7 +739,7 @@ void main() {
     },
   );
 
-  testWidgets('foldable cover display caps panes to its two physical panels', (
+  testWidgets('dual-panel fold geometry shows list and detail side by side', (
     tester,
   ) async {
     await _useViewport(tester, const Size(1024, 1366));
@@ -754,7 +754,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.byType(NavigationRail), findsOneWidget);
-    expect(find.byKey(const ValueKey('countdown-detail-pane')), findsNothing);
+    expect(find.byKey(const ValueKey('countdown-detail-pane')), findsOneWidget);
     expect(find.byKey(const ValueKey('countdown-list')), findsOneWidget);
     final listRect = tester.getRect(
       find.byKey(const ValueKey('countdown-list')),

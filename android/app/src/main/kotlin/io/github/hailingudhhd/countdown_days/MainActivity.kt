@@ -20,6 +20,7 @@ class MainActivity : FlutterActivity() {
 
     private var notificationPermissionResult: MethodChannel.Result? = null
     private var previewAudioController: AndroidPreviewAudioController? = null
+    private var wearSyncBridge: WearPhoneSyncBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -40,6 +41,11 @@ class MainActivity : FlutterActivity() {
             this,
             flutterEngine.dartExecutor.binaryMessenger,
         )
+        wearSyncBridge?.stop()
+        wearSyncBridge = WearPhoneSyncBridge(
+            this,
+            flutterEngine.dartExecutor.binaryMessenger,
+        ).also { it.start() }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             ALARM_CHANNEL,
@@ -151,6 +157,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        wearSyncBridge?.stop()
+        wearSyncBridge = null
         previewAudioController?.dispose()
         previewAudioController = null
         notificationPermissionResult?.error(

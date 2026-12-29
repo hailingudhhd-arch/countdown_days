@@ -10,6 +10,7 @@ import json
 import pathlib
 import re
 import sys
+from datetime import datetime
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCHEMAS = ROOT / "schemas"
@@ -39,6 +40,10 @@ def digest(value) -> str:
     return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
 
 
+def datetime_from_iso(value: str):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
 def fail(message: str) -> None:
     print(f"FAIL: {message}", file=sys.stderr)
     raise SystemExit(1)
@@ -63,10 +68,12 @@ def main() -> None:
     event_schema = load(SCHEMAS / "countdown-event.schema.json")
     store_schema = load(SCHEMAS / "countdown-store.schema.json")
     manifest_schema = load(SCHEMAS / "full-backup-manifest.schema.json")
+    sync_schema = load(SCHEMAS / "sync-envelope.schema.json")
     validators = {
         "event": Draft202012Validator(event_schema),
         "store": Draft202012Validator(store_schema),
         "manifest": Draft202012Validator(manifest_schema),
+        "sync": Draft202012Validator(sync_schema),
     }
     for name, validator in validators.items():
         validator.check_schema(validator.schema)
@@ -96,6 +103,19 @@ def main() -> None:
         contract["storage"]["schemaVersion"],
     ]:
         fail("store schema versions disagree with contract")
+    sync_contract = contract["sync"]
+    if sync_schema["properties"]["protocolVersion"]["const"] != sync_contract["protocolVersion"]:
+        fail("sync protocolVersion disagrees with contract")
+    if sync_schema["properties"]["schemaVersion"]["enum"] != sync_contract["schemaVersions"]:
+        fail("sync schema versions disagree with contract")
+    if sync_schema["properties"]["sourcePlatform"]["enum"] != sync_contract["sourcePlatforms"]:
+        fail("sync source platforms disagree with contract")
+    if "wearos" not in contract["app"]["platforms"]:
+        fail("wearos must be a first-class contract platform")
+    if sync_schema["properties"]["pendingOps"]["items"]["properties"]["type"]["enum"] != sync_contract["operationTypes"]:
+        fail("sync operation types disagree with contract")
+    if sync_schema["properties"]["conflicts"]["items"]["properties"]["resolution"]["enum"] != sync_contract["conflictResolutions"]:
+        fail("sync conflict resolutions disagree with contract")
 
     # Valid fixtures: schema + semantics.
     store_v2 = load(VALID / "countdown-store-v2.json")
@@ -185,6 +205,79 @@ def main() -> None:
     expect_valid(store_validator, bad_digest, "store-bad-digest.json (shape)")
     if digest(bad_digest["events"]) == bad_digest["integrity"]["digest"]:
         fail("store-bad-digest.json should not contain a matching digest")
+
+    # Cross-device sync envelopes: schema shape, canonical digest, conflict
+    # semantics, chunk bounds, and legacy schemaVersion=1 upcast.
+    sync_validator = validators["sync"]
+    sync_payload_keys = (
+        "schemaVersion",
+        "sourcePlatform",
+        "baseRevision",
+        "revision",
+        "events",
+        "deletedEventIds",
+        "pendingOps",
+        "conflicts",
+        "resources",
+    )
+    sync_names = (
+        "sync-envelope-incremental.json",
+        "sync-envelope-wear-offline-queue.json",
+        "sync-envelope-legacy-v1.json",
+    )
+    for name in sync_names:
+        doc = load(VALID / name)
+        expect_valid(sync_validator, doc, name)
+        if doc["revision"] < doc["baseRevision"]:
+            fail(f"{name} revision regressed")
+        if doc["chunkIndex"] >= doc["chunkCount"]:
+            fail(f"{name} chunk index is outside chunk count")
+        payload = {key: doc[key] for key in sync_payload_keys}
+        if doc["payloadSha256"] != digest(payload):
+            fail(f"{name} payload digest does not match canonical payload")
+        for event in doc["events"]:
+            expect_valid(validators["event"], event, f"{name} event {event.get('id')}")
+        for op in doc["pendingOps"]:
+            if "event" in op:
+                expect_valid(validators["event"], op["event"], f"{name} pending op {op['opId']}")
+        if not DATE_TIME.match(doc["generatedAt"]):
+            fail(f"{name} has malformed generatedAt")
+        try:
+            datetime_from_iso(doc["generatedAt"])
+        except ValueError:
+            fail(f"{name} generatedAt is not a valid timestamp")
+
+    legacy = load(VALID / "sync-envelope-legacy-v1.json")
+    if legacy["schemaVersion"] != 1:
+        fail("legacy sync fixture must use schemaVersion=1")
+    upcast = json.loads(json.dumps(legacy))
+    upcast["schemaVersion"] = 2
+    upcast["payloadSha256"] = digest({key: upcast[key] for key in sync_payload_keys})
+    expect_valid(sync_validator, upcast, "legacy v1 upcast to v2")
+    if upcast["events"] != legacy["events"]:
+        fail("legacy v1 migration must not rewrite event fields")
+
+    revision_regression = load(INVALID / "sync-envelope-revision-regression.json")
+    expect_valid(
+        sync_validator,
+        revision_regression,
+        "sync-envelope-revision-regression.json (shape)",
+    )
+    if revision_regression["revision"] >= revision_regression["baseRevision"]:
+        fail("sync-envelope-revision-regression.json should regress revision")
+    expect_invalid(
+        sync_validator,
+        load(INVALID / "sync-envelope-bad-platform.json"),
+        "sync-envelope-bad-platform.json",
+    )
+    for name in ("sync-envelope-bad-digest.json", "sync-envelope-bad-chunk.json"):
+        doc = load(INVALID / name)
+        expect_valid(sync_validator, doc, f"{name} (shape)")
+        payload = {key: doc[key] for key in sync_payload_keys}
+        if doc["payloadSha256"] == digest(payload):
+            fail(f"{name} should not contain a matching payload digest")
+        if name.endswith("bad-chunk.json") and doc["chunkIndex"] < doc["chunkCount"]:
+            fail("sync-envelope-bad-chunk.json should violate chunk bounds")
 
     print(
         "PASS shared contracts: schemas aligned, "

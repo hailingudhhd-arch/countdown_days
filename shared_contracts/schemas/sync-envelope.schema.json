@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Countdown Days cross-device sync envelope v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "protocolVersion",
+    "schemaVersion",
+    "sourcePlatform",
+    "deviceId",
+    "baseRevision",
+    "revision",
+    "generatedAt",
+    "fullSnapshot",
+    "events",
+    "deletedEventIds",
+    "pendingOps",
+    "conflicts",
+    "resources",
+    "transferId",
+    "chunkIndex",
+    "chunkCount",
+    "payloadSha256"
+  ],
+  "properties": {
+    "format": {
+      "const": "countdown-days-sync-envelope"
+    },
+    "protocolVersion": {
+      "const": 2
+    },
+    "schemaVersion": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "sourcePlatform": {
+      "enum": [
+        "android",
+        "ios",
+        "windows",
+        "linux",
+        "macos",
+        "harmonyos",
+        "wearos"
+      ]
+    },
+    "deviceId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "baseRevision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "fullSnapshot": {
+      "type": "boolean"
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "deletedEventIds": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "pendingOps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "opId",
+          "type",
+          "eventId",
+          "baseRevision",
+          "createdAt"
+        ],
+        "properties": {
+          "opId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "enum": [
+              "upsert",
+              "delete",
+              "complete",
+              "restore"
+            ]
+          },
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "event": {
+            "type": "object"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "conflictId",
+          "eventId",
+          "resolution",
+          "localRevision",
+          "remoteRevision"
+        ],
+        "properties": {
+          "conflictId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resolution": {
+            "enum": [
+              "pending",
+              "keepLocal",
+              "keepRemote",
+              "merged"
+            ]
+          },
+          "localRevision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remoteRevision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "localEvent": {
+            "type": "object"
+          },
+          "remoteEvent": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sha256",
+          "byteSize"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "byteSize": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "transferId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "chunkIndex": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "chunkCount": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "payloadSha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

@@ -50,27 +50,115 @@
     "aurora": {
       "label": "极光",
       "seed": "#6558F5",
-      "gradient": ["#6558F5", "#9A6BFF", "#FF8DB8"],
-      "stops": [0, 0.52, 1]
+      "gradient": [
+        "#6558F5",
+        "#9A6BFF",
+        "#FF8DB8"
+      ],
+      "stops": [
+        0,
+        0.52,
+        1
+      ]
     },
     "ocean": {
       "label": "海湾",
       "seed": "#0077D9",
-      "gradient": ["#0068C9", "#27A8FF", "#7BE8F2"],
-      "stops": [0, 0.54, 1]
+      "gradient": [
+        "#0068C9",
+        "#27A8FF",
+        "#7BE8F2"
+      ],
+      "stops": [
+        0,
+        0.54,
+        1
+      ]
     },
     "sunset": {
       "label": "落日",
       "seed": "#D95F2B",
-      "gradient": ["#E2552B", "#FF914D", "#FFD36E"],
-      "stops": [0, 0.55, 1]
+      "gradient": [
+        "#E2552B",
+        "#FF914D",
+        "#FFD36E"
+      ],
+      "stops": [
+        0,
+        0.55,
+        1
+      ]
     },
     "mint": {
       "label": "薄荷",
       "seed": "#008F70",
-      "gradient": ["#008A6C", "#2AC7A0", "#B6F2D9"],
-      "stops": [0, 0.55, 1]
+      "gradient": [
+        "#008A6C",
+        "#2AC7A0",
+        "#B6F2D9"
+      ],
+      "stops": [
+        0,
+        0.55,
+        1
+      ]
     }
   },
-  "brandHighlight": ["#66FFFFFF", "#00FFFFFF"]
+  "brandHighlight": [
+    "#66FFFFFF",
+    "#00FFFFFF"
+  ],
+  "deviceProfiles": {
+    "standard": {
+      "pageHorizontal": 20,
+      "contentMaxWidth": 1720,
+      "cardRadius": 30,
+      "density": "comfortable",
+      "glassTier": "high"
+    },
+    "wideSlabPortrait": {
+      "pageHorizontal": 16,
+      "contentMaxWidth": 460,
+      "cardRadius": 26,
+      "density": "comfortable",
+      "glassTier": "balanced"
+    },
+    "wideSlabLandscape": {
+      "pageHorizontal": 14,
+      "contentMaxWidth": 760,
+      "cardRadius": 24,
+      "density": "compact",
+      "glassTier": "balanced"
+    },
+    "largeDisplay": {
+      "pageHorizontal": 20,
+      "contentMaxWidth": 1720,
+      "cardRadius": 30,
+      "density": "comfortable",
+      "glassTier": "high"
+    },
+    "wear": {
+      "horizontalPaddingRound": 28,
+      "horizontalPaddingSquare": 15,
+      "topPaddingRound": 28,
+      "bottomPaddingRound": 32,
+      "cardRadius": 22,
+      "titleSizeSp": 18,
+      "bodySizeSp": 14,
+      "glassTier": "none",
+      "usesFlatOled": true,
+      "usesBlur": false
+    }
+  },
+  "liquidGlassFallback": {
+    "enabled": true,
+    "minMemoryMbForShader": 6144,
+    "minCpuCoresForShader": 6,
+    "balancedBlurScale": 0.65,
+    "lowTierBlurSigma": 0,
+    "lowTierShadowLayers": 0,
+    "lowTierMotionScale": 0,
+    "lowTierFillAlpha": 0.94,
+    "honorsSystemDisableAnimations": true
+  }
 }

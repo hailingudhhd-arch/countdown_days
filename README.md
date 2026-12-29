@@ -99,6 +99,19 @@ Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整�
 - **ArkUI 设计 Token**：新增 `shared_contracts/contracts/design-tokens.json`、`harmony_app/entry/src/main/ets/theme/DesignTokens.ets`、`harmony_app/scripts/verify_design_tokens.mjs` 与 `test/contracts/design_tokens_contract_test.dart`，35 个数值 Token、4 套主题对拍通过；不代表视觉/真机验收。
 - **验证**：`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 Flutter 测试 477 项（476 通过、1 项 Windows-only 跳过）、覆盖率门槛通过（核心 92.77%、存储 85.15%、导入导出 85.42%、全部 `lib/` 86.20%）；共享契约、Harmony 契约向量、设计 Token 对拍、工程静态检查全部 PASS；OpenHarmony 预检未签名 HAP 产出成功。独立 CI 工作流模板新增手动 `harmony-openharmony-preflight` 与 `if: false` 的 `harmony-official-device` 占位，但因缺 `workflow` scope 仍未进入 `.github/workflows/`。详见 [第九轮维护报告](docs/MAINTENANCE_REPORT_2026-12-29_ROUND9.md)。
 
+2026-12-29 第十轮（多设备形态适配 + 性能收尾 + 跨端工程完善）：
+
+- **统一设备能力架构**：新增 `lib/app/device_capability.dart`、`lib/app/display_topology.dart`、`lib/app/adaptive_display_engine.dart`，把屏幕/折叠/手表/窗口能力与布局决策分离，不写死品牌或机型；外屏强制单栏、三面板不足/桌面姿态/低高度回退单栏，折痕间距 `max(creaseGap, 12)`。架构说明见 [docs/ADAPTIVE_DISPLAY_ARCHITECTURE.md](docs/ADAPTIVE_DISPLAY_ARCHITECTURE.md)。
+- **WideSlabLayout 阔直板**：按最短边、宽高比、可用窗口与多窗口状态识别阔直板，首页增加今日/最近事件/重要里程碑概览条与横屏双列网格，卡片最大宽 460、内容最大宽 760；普通直板不误判。
+- **大折叠 / 三折叠自适应**：双面板列表+详情并排；三面板列表+详情+右侧时间线；折叠/展开保持编辑文本与状态；≥2000 条事件离开列表进日历返回顶部为主动取舍。
+- **Wear OS 独立应用**：新增独立 `wear_app/`（独立 Compose for Wear OS 首页/详情/复杂功能、圆方屏布局策略、旋转表冠/触摸/实体键、双槽离线缓存、同步引擎、低打扰通知、30 分钟 Worker、JVM 单测与模拟器截图测试源码），不缩小手机 UI、不使用手机玻璃效果；**本机没有 Android SDK/模拟器/JDK17，未编译、未安装、未运行**。
+- **手机-手表同步桥**：Android `WearPhoneSyncBridge.kt` + Dart `WearSyncBinding` 以 Data Layer 请求/响应增量 envelope，冲突与未来 revision 不覆盖本地；真实配对同步未验证。多块传输仅协议层，手机桥当前单块。
+- **跨端同步契约**：`shared_contracts` 增加 `wearos`、设备能力策略、sync v2 schema 与 3 合法/4 非法 fixture；Dart `CrossDeviceSyncEngine`、Wear `WearSyncEngine` 对齐；`.cdbak` 与资源完整性继续沿用既有契约。
+- **性能收尾**：新增 `CountdownTickIndex` 使计时刷新不再每 tick 遍历/构造 50k 状态；独立 tick 基准 50k 事件 P50 0.003ms / P95 0.004ms / max 0.292ms；连续 soak `scroll_tick` 通过（host RSS 非真机 PSS，calendar/search 诊断增长归因 host renderer）。50k 全量基准结果：历史 round6 绝对门槛 18 项超限，主因当前共享主机较历史记录变慢；同一主机 round6 `cdccf35` 对照下冷启动 +0.1%、热态首帧 -6.4%、滚动 P95 -30.3%、计时刷新 -5.6%、编辑页 -41.0%、搜索重建 2033 vs 2056，热态 RSS 286.8 vs 274.8 MB（+4.4%，仍低于门槛 350.92 MB）。
+- **Token / Liquid Glass 降级 / 截图**：`design-tokens.json` 增加设备形态配置与 `liquidGlassFallback` 三档（低档关闭 shader/模糊/阴影/动效）；Flutter 7 张 golden 基准覆盖普通竖/横低高、阔直板竖/横、双折叠、三折叠与文字缩放 1.3；Wear 圆/方截图测试需模拟器生成。
+- **独立 CI 模板**：新增 `tool/ci/device-wear-workflow.yml`（Flutter 设备/视觉/契约、Wear JVM 单测、手动 Wear API 33 模拟器截图，互不阻塞）；与 `data-contract-workflow.yml` 一样因 OAuth 缺 `workflow` scope 未进入 `.github/workflows/`，未实跑；原五平台 CI 成功条件未改。
+- **验证**：`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 Flutter 测试 520 项（519 通过、1 项 Windows-only 跳过）、覆盖率门槛通过（核心 93.01%、全部 `lib/` 86.18%）；共享契约 8 合法/8 非法 fixture 校验、Harmony 契约向量、设计 Token 对拍与静态检查 PASS；Wear OS 未经 Gradle 编译。 真机/模拟器与 Wear 编译均未执行。详见 [第十轮维护报告](docs/MAINTENANCE_REPORT_2026-12-29_ROUND10.md)。
+
 ## 构建主机矩阵
 
 | 目标 | 本地构建主机 | 关键工具 |
@@ -123,6 +136,7 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | Linux | 未单独复核 | 是（CI `tar.gz`） | 不适用（桌面平台） | 未验证 | 未在 Linux 主机运行 |
 | macOS | 未单独复核 | 是（CI ZIP，未签名/未公证） | 不适用（桌面平台） | 未验证 | 未在 Mac 真机运行 |
 | HarmonyOS（独立原生实验工程） | 未验证 | 未验证 | 未验证 | 未验证 | OpenHarmony 5.0.3 公共 SDK 预检编译出未签名 HAP（`tool/ci` 原生预检模板未在 Actions 实跑）；无官方 HarmonyOS SDK、无签名/安装/启动/真机；不阻塞 Flutter 五平台发布，详见 `harmony_app/docs/FEASIBILITY.md` |
+| Wear OS（独立手表工程） | 源码完成 | 未编译 | 未验证 | 未验证 | 独立 `wear_app/`（Compose for Wear OS、缓存、同步、通知、Worker、单测源码）；本机无 Android SDK/模拟器/JDK17，未 Gradle 编译、未安装/启动、未真实配对同步、未运行截图测试；不阻塞 Flutter 五平台发布 |
 
 > 仓库早期 0.1.2 的 CI 曾配置五平台 Debug 构建，但相关提交没有保留可追溯的 Actions 运行记录，因此这里不把“配置存在”写成“Debug 编译通过”。
 
@@ -156,6 +170,7 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | 2026-12-28 | 本轮批量业务、恢复边界与长期稳定性提交 | 397（396 通过 + 1 跳过） | 新增 22 项：宠物控制器批量奖励事务 6、首页批量奖励 Widget 2、原子清理编号归档 3、事件仓库恢复与同大小篡改 7、健康检查归档/诊断 2、音频 50 次切换与失败恢复 2；长期首页进入退出测试扩为 50 次 | 宠物完成奖励改为单次批量保存与合并提示，移除 500 条完成记录截断并保证失败不部分提交、可重试；损坏归档使用 `.corrupt.N` 不覆盖旧证据，仓库缓存增加当前字节 SHA-256 复核以识别恢复 mtime 的同大小篡改；隔离进程基准拆冷/热并补交互指标，新增 20000/50000 压力档；健康检查识别 `.corrupt` 归档并提供脱敏诊断复制；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 `flutter test` 396 通过 + 1 跳过；覆盖率门槛通过（核心 92.41%、存储 85.57%、导入导出 85.37%、整体 86.03%）；Windows/Android/Linux 真机与 iOS/macOS 签名安装未验证 |
 | 2026-12-29 | 本轮第八轮提交（待推送后见 Actions） | 472（471 通过 + 1 跳过） | 新增 22 项：宽高/键盘/折叠布局 5、尺寸矩阵与重建隔离 5+、折叠能力 6、共享数据契约 6 | 首页重建隔离与缓存、宽高联合断点、低高度横屏、三折叠能力层、shared_contracts、HarmonyOS 独立原生可行性工程；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、覆盖率门槛通过（核心 92.53%、存储 85.15%、导入导出 85.42%、全部 86.18%）；50k 隔离基准完成但历史基线门槛 20 项失败（同机 round6 对照见第八轮报告）；HarmonyOS 未编译；真机/模拟器验收未执行 |
 | 2026-12-29 | 本轮第九轮提交（待推送后见 Actions） | 477（476 通过 + 1 跳过） | 新增 5 项：`isCompletedAt` 重复规则一致性 1、搜索不重建壳层 Widget 1、设计 Token 契约 3 | 移除详情按钮多余玻璃胶囊、搜索 `ValueNotifier` 局部重建、计时刷新免 50k 状态构造；50k 门槛 36/38 通过，冷启动门槛 1746.765 < 1883.179、搜索重建 2033，剩余计时刷新 +0.73% 与热态 RSS +3.3% 超阈（同机三次对照见第九轮报告）；OpenHarmony 5.0.3 公共 SDK 编译出未签名 HAP，ArkTS 折叠窗口/`.cdbak` v2/设计 Token 落地；无官方 HarmonyOS SDK、签名、设备运行，真机验收未执行 |
+| 2026-12-29 | 本轮第十轮工作区（待提交推送） | 520（519 通过 + 1 跳过） | 新增/扩展：设备能力与自适应引擎 13+4、WideSlab/响应式矩阵、tick 索引 4、同步契约 10、手机端 Wear 绑定 1、设备 Token/降级 4、Flutter golden 7 等 | 统一设备能力/DisplayTopology/AdaptiveDisplayEngine、WideSlabLayout、双/三折叠与时间线、Wear OS 独立工程源码+手机同步桥、sync v2 契约与引擎、tick 索引/微基准/soak、Liquid Glass 三档降级、7 张 golden、独立设备/Wear CI 模板；`dart format` 0 改动、`flutter analyze` 无问题、520 项测试通过（1 跳过）、覆盖率门槛通过（核心 93.01%、全部 86.18%）；50k 历史绝对门槛 18 项超限但同机 round6 对照无 CPU 路径回退（热态 RSS +4.4%）；Wear 未编译/未运行，真机与模拟器验收未执行 |
 
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
 

@@ -102,3 +102,31 @@
 - `node harmony_app/scripts/verify_design_tokens.mjs` 对拍 JSON 与 ArkTS 常量，当前输出 `PASS design token parity: 35 numeric tokens, 4 themes`。
 - `test/contracts/design_tokens_contract_test.dart`（3 项）对拍 JSON 与 Flutter `GlassDesign` / `AppBreakpoints` / `GlassVisualTheme`，随全量测试通过。
 - 未完成：ArkUI 实际渲染的字体、圆角、间距、动效视觉检查与截图；HarmonyOS 官方 SDK 编译；真机/模拟器验收。设计 Token 保留各平台原生交互特征，不要求 Compose/ArkUI 控件外观逐像素复制 Material。
+
+## 10. 第十轮设备形态 Token 与 Liquid Glass 降级
+
+机器可读契约新增两段：`deviceProfiles` 与 `liquidGlassFallback`（`shared_contracts/contracts/design-tokens.json`），Flutter 映射在 `lib/app/device_design_tokens.dart`，并由 `test/app/design_tokens_device_test.dart` 做数值对拍。
+
+### 10.1 设备形态配置（不含品牌/固定分辨率）
+
+| 配置 | 页面左右边距 | 内容最大宽 | 卡片圆角 | 玻璃档位 |
+| --- | ---: | ---: | ---: | --- |
+| `standard` 普通直板 | 20 | 1720 | 30 | high |
+| `wideSlabPortrait` 阔直板竖屏 | 16 | 460 | 26 | balanced |
+| `wideSlabLandscape` 阔直板横屏 | 14 | 760 | 24 | balanced |
+| `largeDisplay` 平板/大折叠/三折叠 | 20 | 1720 | 30 | high |
+| `wear` 独立手表 | 方屏 15 / 圆屏按 `WearLayoutPolicy` 计算 | 320 | 22 | none（无模糊、无折射、纯平 OLED） |
+
+手表标题/正文 Token：`titleSizeSp=18`、`bodySizeSp=14`、`usesFlatOled=true`、`usesBlur=false`；圆屏上下安全边距由 `WearLayoutPolicy` 依逻辑尺寸计算（不写死分辨率）。
+
+### 10.2 Liquid Glass 性能降级
+
+| 档位 | shader | 模糊倍率 | 阴影层 | 动效倍率 | 填充透明率 | 适用 |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| `high` | 开 | 1.0 | 2 | 1.0 | 0 | 默认/高性能设备 |
+| `balanced` | 开 | 0.65 | 1 | 0.85 | 0 | 中端设备（内存/核心数低于 shader 阈值） |
+| `low` | 关 | 0 | 0 | 0 | 0.94 | 低性能设备、低电量/省电模式、系统 `disableAnimations` 或显式降级 |
+
+阈值：shader 建议内存 ≥6144 MB 且核心 ≥6；低于 3072 MB 或核心 <4 直接进入 `low`。`LiquidGlassBackdrop.forceReducedEffects` 或 `MediaQuery.disableAnimations` 触发降级；降级时 `LiquidGlassScope.reducedEffects=true`，采样折射与 `BackdropFilter` 均不创建，只保留着色表面。该策略不改变原有高配设备的默认玻璃外观；手表应用完全不使用该玻璃体系，采用独立 `WearColors`/扁平视觉语言。
+
+> 数值对拍与强制降级 Widget 测试只证明策略与代码路径；低端真机上的实际帧率、功耗与可读性仍按 `docs/PLATFORM_ACCEPTANCE.md` 第 9 节 VIS10-01 验收。

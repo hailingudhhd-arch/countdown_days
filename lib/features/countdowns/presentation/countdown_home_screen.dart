@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:countdown_days/app/adaptive_display_engine.dart';
 import 'package:countdown_days/app/background_catalog.dart';
 import 'package:countdown_days/app/foldable_capability.dart';
 import 'package:countdown_days/app/glass_motion.dart';
@@ -17,6 +18,7 @@ import 'package:countdown_days/features/countdowns/application/countdown_control
 import 'package:countdown_days/features/countdowns/data/data_health_check.dart';
 import 'package:countdown_days/features/countdowns/data/data_health_repair.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
+import 'package:countdown_days/features/countdowns/domain/countdown_tick_index.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_audio_player.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_calendar.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_data_health_dialog.dart';
@@ -141,6 +143,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   bool _completionRewardSyncScheduled = false;
   final ValueNotifier<int> _heroLensIndex = ValueNotifier<int>(0);
   List<CountdownEvent>? _tickEvents;
+  CountdownTickIndex? _tickIndex;
   bool _glassSettingsOpen = false;
   bool _petCompanionOpen = false;
   bool _isOpeningEditor = false;
@@ -406,19 +409,22 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     return LayoutBuilder(
       builder: (context, constraints) {
         final media = MediaQuery.of(context);
-        final baseLayout = ResponsiveLayout.fromConstraints(
-          constraints,
-          textScaler: media.textScaler,
+        final windowSize =
+            constraints.hasBoundedWidth && constraints.hasBoundedHeight
+            ? Size(constraints.maxWidth, constraints.maxHeight)
+            : media.size;
+        final plan = AdaptiveDisplayEngine.resolve(
+          windowSize: windowSize,
+          devicePixelRatio: media.devicePixelRatio,
+          textScale: media.textScaler.scale(14) / 14,
           padding: media.padding,
           viewInsets: media.viewInsets,
+          foldSnapshot: FoldableCapabilityScope.maybeOf(context),
         );
-        final layout = FoldableLayoutPlan(
-          base: baseLayout,
-          snapshot: FoldableCapabilityScope.maybeOf(context),
-        ).layout;
+        final layout = plan.layout;
         return AdaptiveScaffold(
           layout: layout,
-          body: _buildAdaptiveBody(context, layout),
+          body: _buildAdaptiveBody(context, layout, plan),
           destinations: _adaptiveDestinations,
           selectedIndex: _view == _CountdownView.calendar ? 1 : 0,
           onDestinationSelected: _handleAdaptiveDestination,
@@ -444,13 +450,24 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   /// mutations. Navigation, the create action, the pet widget and each pane
   /// keep their element identity while only the data-dependent subtrees listen
   /// to [CountdownController].
-  Widget _buildAdaptiveBody(BuildContext context, ResponsiveLayout layout) {
+  Widget _buildAdaptiveBody(
+    BuildContext context,
+    ResponsiveLayout layout,
+    AdaptiveDisplayPlan plan,
+  ) {
     final compactHeader = layout.isMobile
         ? layout.width < 360
         : layout.width < 340;
-    final canShowPersistentDetail = layout.showPersistentDetailPane;
+    final canShowPersistentDetail =
+        plan.showDetailPane || layout.showPersistentDetailPane;
     final showPersistentDetail =
         canShowPersistentDetail && _view == _CountdownView.list;
+    final showTimelinePane =
+        plan.showTimelinePane && _view == _CountdownView.list;
+    final detailWidth = plan.showDetailPane && plan.detailPaneWidth > 0
+        ? plan.detailPaneWidth
+        : layout.detailPaneWidth;
+    final paneGap = plan.paneGap;
     final header = AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) => _HomeHeader(
@@ -498,6 +515,11 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                     isLoading: isLoading,
                     events: events,
                     filteredEvents: filteredEvents,
+                    persistentDetails: canShowPersistentDetail,
+                    onOpenEvent: (event) => _showEventDetails(
+                      event,
+                      persistent: canShowPersistentDetail,
+                    ),
                   );
                 },
               );
@@ -512,20 +534,23 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     // and returning to the list reparents the whole column, forcing the
     // header, toolbar, pet widget and 50k viewport to rebuild from scratch.
     final Widget content;
-    if (canShowPersistentDetail) {
+    if (canShowPersistentDetail || showTimelinePane) {
       content = Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(child: mainColumn),
           if (showPersistentDetail) ...[
-            VerticalDivider(
-              width: 1,
-              thickness: 1,
-              color: Theme.of(context).colorScheme.outlineVariant
-                  .withValues(alpha: 0.28),
-            ),
+            if (paneGap > 0)
+              SizedBox(width: paneGap)
+            else
+              VerticalDivider(
+                width: 1,
+                thickness: 1,
+                color: Theme.of(context).colorScheme.outlineVariant
+                    .withValues(alpha: 0.28),
+              ),
             SizedBox(
-              width: layout.detailPaneWidth,
+              width: detailWidth,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                 child: Column(
@@ -561,6 +586,20 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
               ),
             ),
           ],
+          if (showTimelinePane) ...[
+            if (paneGap > 0)
+              SizedBox(width: paneGap)
+            else
+              const SizedBox(width: 8),
+            SizedBox(
+              width: plan.timelinePaneWidth,
+              child: _buildTimelinePane(
+                context,
+                layout,
+                filteredEvents: _filteredEvents(widget.controller.events),
+              ),
+            ),
+          ],
         ],
       );
     } else {
@@ -581,6 +620,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     required bool isLoading,
     required List<CountdownEvent> events,
     required List<CountdownEvent> filteredEvents,
+    bool persistentDetails = false,
+    ValueChanged<CountdownEvent>? onOpenEvent,
   }) {
     if (isLoading) {
       return const Center(child: CircularProgressIndicator());
@@ -599,6 +640,12 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
             onClearQuery: _clearSearch,
             onFilterChanged: _selectFilter,
             onSortChanged: _selectSort,
+          ),
+        if (layout.isWideSlab && events.isNotEmpty)
+          _WideSlabOverviewStrip(
+            events: filteredEvents,
+            now: widget.controller.now,
+            onOpenEvent: onOpenEvent,
           ),
         if (widget.controller.errorMessage case final message?)
           _ErrorNotice(
@@ -621,12 +668,13 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
               : _buildListView(
                   context,
                   filteredEvents,
-                  columns:
-                      layout.useEventGrid && layout.showPersistentDetailPane
-                      ? layout.eventGridColumns
-                      : 1,
+                  columns: layout.useEventGrid ? layout.eventGridColumns : 1,
                   gridExtent: layout.eventGridExtent,
-                  persistentDetails: layout.showPersistentDetailPane,
+                  gridSpacing: layout.eventGridSpacing,
+                  horizontalPadding: layout.isWideSlab
+                      ? layout.wideSlab!.pageHorizontalPadding
+                      : 16,
+                  persistentDetails: persistentDetails,
                 ),
         ),
       ],
@@ -667,6 +715,124 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
               ? null
               : () => _confirmDelete(selectedEvent),
         ),
+      ),
+    );
+  }
+
+  Widget _buildTimelinePane(
+    BuildContext context,
+    ResponsiveLayout layout, {
+    required List<CountdownEvent> filteredEvents,
+  }) {
+    final theme = Theme.of(context);
+    final sorted = _sortEvents(filteredEvents);
+    final visible = sorted.take(24).toList(growable: false);
+    return KeyedSubtree(
+      key: const ValueKey('countdown-timeline-pane'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.timeline_rounded,
+                  size: 20,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '时间线',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: visible.isEmpty
+                ? Center(
+                    child: Text(
+                      '暂无事件',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    key: const ValueKey('countdown-timeline-list'),
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 96),
+                    itemCount: visible.length,
+                    itemBuilder: (context, index) {
+                      final event = visible[index];
+                      final status = event.statusAt(widget.controller.now);
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () {
+                              _selectedEventId.value = event.id;
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 8,
+                              ),
+                              child: Row(
+                                children: [
+                                  Text(
+                                    event.emoji,
+                                    style: const TextStyle(fontSize: 20),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          event.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          _formatTarget(
+                                            status.target,
+                                            event.allDay,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -1085,6 +1251,16 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     }
   }
 
+  CountdownTickIndex _tickIndexFor(List<CountdownEvent> events) {
+    final cached = _tickIndex;
+    if (cached != null && cached.canReuseFor(events)) {
+      return cached;
+    }
+    final next = CountdownTickIndex(events);
+    _tickIndex = next;
+    return next;
+  }
+
   void _scheduleRefresh() {
     _refreshTimer?.cancel();
     if (!mounted || widget.controller.isLoading) {
@@ -1098,8 +1274,9 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     // of sorting the list a second time for the same frame.
     final events = _tickEvents ?? widget.controller.events;
     _tickEvents = null;
-    _queueCompletionRewards(events);
-    final needsSecondUpdates = events.any((event) => !event.allDay);
+    final tickIndex = _tickIndexFor(events);
+    _queueCompletionRewards(events, tickIndex);
+    final needsSecondUpdates = tickIndex.hasTimedEvents;
     _refreshTimer = Timer(
       needsSecondUpdates
           ? const Duration(seconds: 1)
@@ -1115,7 +1292,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     final current = widget.controller.now;
     final events = widget.controller.events;
     _tickEvents = events;
-    _checkForCountdownCompletionSounds(current, events);
+    _checkForCountdownCompletionSounds(current, events, _tickIndexFor(events));
     final minute = _minuteOf(current);
     if (minute != _lastStructuralMinute) {
       _lastStructuralMinute = minute;
@@ -1143,6 +1320,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   void _checkForCountdownCompletionSounds(
     DateTime now, [
     List<CountdownEvent>? events,
+    CountdownTickIndex? tickIndex,
   ]) {
     final previous = _lastCompletionCheckAt;
     _lastCompletionCheckAt = now;
@@ -1152,7 +1330,11 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       return;
     }
 
-    for (final event in events ?? widget.controller.events) {
+    final soundEvents =
+        tickIndex?.soundEvents ??
+        (events == null ? widget.controller.events : null);
+    final candidates = soundEvents ?? events!;
+    for (final event in candidates) {
       final path = event.soundPath;
       if (path == null) {
         continue;
@@ -1523,6 +1705,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     List<CountdownEvent> filteredEvents, {
     int columns = 1,
     double gridExtent = 336,
+    double gridSpacing = 14,
+    double horizontalPadding = 16,
     bool persistentDetails = false,
   }) {
     final visibleEvents = _sortEvents(filteredEvents);
@@ -1538,6 +1722,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       key: const ValueKey('countdown-list'),
       columns: columns,
       gridExtent: gridExtent,
+      gridSpacing: gridSpacing,
+      horizontalPadding: horizontalPadding,
       persistentDetails: persistentDetails,
     );
   }
@@ -1549,6 +1735,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     ScrollController? controller,
     int columns = 1,
     double gridExtent = 336,
+    double gridSpacing = 14,
+    double horizontalPadding = 16,
     bool persistentDetails = false,
   }) {
     final densityGap = widget.cardDensity == GlassCardDensity.compact
@@ -1562,11 +1750,16 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       scrollable = GridView.builder(
         key: scrollStorageKey,
         controller: scrollController,
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 124),
+        padding: EdgeInsets.fromLTRB(
+          horizontalPadding,
+          6,
+          horizontalPadding,
+          124,
+        ),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
-          mainAxisSpacing: densityGap,
-          crossAxisSpacing: densityGap,
+          mainAxisSpacing: columns > 1 ? gridSpacing : densityGap,
+          crossAxisSpacing: gridSpacing,
           mainAxisExtent: gridExtent,
         ),
         itemCount: events.length,
@@ -1580,7 +1773,12 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       scrollable = ListView.separated(
         key: scrollStorageKey,
         controller: scrollController,
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 124),
+        padding: EdgeInsets.fromLTRB(
+          horizontalPadding,
+          6,
+          horizontalPadding,
+          124,
+        ),
         itemBuilder: (context, index) => _buildCountdownCard(
           events[index],
           index,
@@ -2061,10 +2259,15 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     CountdownEvent? event,
     DateTime? presetDate,
   }) {
-    final baseLayout = ResponsiveLayout.fromMediaQuery(MediaQuery.of(context));
-    final layout = FoldableLayoutPlan(
-      base: baseLayout,
-      snapshot: FoldableCapabilityScope.maybeCapabilityOf(
+    final media = MediaQuery.of(context);
+    final layout = AdaptiveDisplayEngine.resolve(
+      windowSize: media.size,
+      devicePixelRatio: media.devicePixelRatio,
+      textScale: media.textScaler.scale(14) / 14,
+      padding: media.padding,
+      viewInsets: media.viewInsets,
+      displayFeatures: media.displayFeatures,
+      foldSnapshot: FoldableCapabilityScope.maybeCapabilityOf(
         context,
         listen: false,
       )?.snapshot,
@@ -2196,7 +2399,10 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     _queueCompletionRewards(widget.controller.events);
   }
 
-  void _queueCompletionRewards(List<CountdownEvent> events) {
+  void _queueCompletionRewards(
+    List<CountdownEvent> events, [
+    CountdownTickIndex? tickIndex,
+  ]) {
     if (_completionRewardSyncScheduled ||
         !mounted ||
         !widget.petController.canWrite) {
@@ -2221,15 +2427,20 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         return;
       }
     }
-    final completedIds = widget.petController.companion.completedCountdownIds
-        .toSet();
-    final hasEligibleReward = events.any(
-      (event) =>
-          event.isCompletedAt(now) &&
-          !completedIds.contains(event.id) &&
-          !_queuedCompletionRewardIds.contains(event.id) &&
-          !_inFlightCompletionRewardIds.contains(event.id),
-    );
+    final excludedIds =
+        _queuedCompletionRewardIds.isEmpty &&
+            _inFlightCompletionRewardIds.isEmpty
+        ? const <String>{}
+        : <String>{
+            ..._queuedCompletionRewardIds,
+            ..._inFlightCompletionRewardIds,
+          };
+    final hasEligibleReward = (tickIndex ?? _tickIndexFor(events))
+        .hasUnprocessedCompleted(
+          now: now,
+          completedIds: widget.petController.companion.completedCountdownIds,
+          excludedIds: excludedIds,
+        );
     if (!hasEligibleReward) {
       return;
     }
@@ -2726,6 +2937,163 @@ class _PetHomeWidget extends StatelessWidget {
 /// Read-only detail presentation shared by the tablet detail column and the
 /// phone draggable sheet. It renders the same event snapshot and dispatches
 /// every mutation back to the single home State.
+class _WideSlabOverviewStrip extends StatelessWidget {
+  const _WideSlabOverviewStrip({
+    required this.events,
+    required this.now,
+    this.onOpenEvent,
+  });
+
+  final List<CountdownEvent> events;
+  final DateTime now;
+  final ValueChanged<CountdownEvent>? onOpenEvent;
+
+  @override
+  Widget build(BuildContext context) {
+    final sample = events.length > 500 ? events.take(500) : events;
+    var todayCount = 0;
+    for (final event in sample) {
+      if (event.statusAt(now).isToday) {
+        todayCount += 1;
+      }
+    }
+    CountdownEvent? nearest;
+    for (final event in events.take(200)) {
+      if (!event.statusAt(now).isPast) {
+        nearest = event;
+        break;
+      }
+    }
+    CountdownMilestone? nextMilestone;
+    String? milestoneEventTitle;
+    for (final event in events.take(1000)) {
+      for (final milestone in event.milestones) {
+        if (milestone.targetAt.isAfter(now)) {
+          final current = nextMilestone;
+          if (current == null ||
+              milestone.targetAt.isBefore(current.targetAt)) {
+            nextMilestone = milestone;
+            milestoneEventTitle = event.title;
+          }
+        }
+      }
+    }
+    final nearestEvent = nearest;
+    return KeyedSubtree(
+      key: const ValueKey('wide-slab-overview-strip'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: _WideSlabMetric(
+                label: '今日',
+                value: '$todayCount 条',
+                icon: Icons.wb_sunny_outlined,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _WideSlabMetric(
+                label: '最近事件',
+                value: nearestEvent?.title ?? '暂无',
+                icon: Icons.upcoming_rounded,
+                onTap: nearestEvent == null || onOpenEvent == null
+                    ? null
+                    : () => onOpenEvent!(nearestEvent),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _WideSlabMetric(
+                label: '重要里程碑',
+                value: nextMilestone == null
+                    ? '暂无'
+                    : '${nextMilestone.label}${milestoneEventTitle == null ? '' : ' · $milestoneEventTitle'}',
+                icon: Icons.flag_outlined,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WideSlabMetric extends StatelessWidget {
+  const _WideSlabMetric({
+    required this.label,
+    required this.value,
+    required this.icon,
+    this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final content = Container(
+      constraints: const BoxConstraints(minHeight: 60),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        color: theme.colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.56,
+        ),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: theme.colorScheme.primary),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (onTap == null) {
+      return content;
+    }
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: content,
+      ),
+    );
+  }
+}
+
 class _CountdownDetailCard extends StatelessWidget {
   const _CountdownDetailCard({
     required this.event,

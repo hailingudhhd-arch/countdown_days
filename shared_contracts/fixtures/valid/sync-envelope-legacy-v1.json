@@ -1,0 +1,51 @@
+{
+  "format": "countdown-days-sync-envelope",
+  "protocolVersion": 2,
+  "schemaVersion": 1,
+  "sourcePlatform": "wearos",
+  "deviceId": "wear-sim-round-01",
+  "baseRevision": 4,
+  "revision": 5,
+  "generatedAt": "2026-12-29T09:00:00.000Z",
+  "fullSnapshot": false,
+  "events": [
+    {
+      "id": "wear-legacy-1",
+      "title": "旧手表记录",
+      "targetAt": "2026-06-01T00:00:00.000",
+      "allDay": true,
+      "repeatRule": "none",
+      "emoji": "📅",
+      "colorValue": 4285096100,
+      "isPinned": false,
+      "createdAt": "2026-05-01T08:00:00.000"
+    }
+  ],
+  "deletedEventIds": [],
+  "pendingOps": [
+    {
+      "opId": "op-legacy",
+      "type": "upsert",
+      "eventId": "wear-legacy-1",
+      "baseRevision": 4,
+      "event": {
+        "id": "wear-legacy-1",
+        "title": "旧手表记录",
+        "targetAt": "2026-06-01T00:00:00.000",
+        "allDay": true,
+        "repeatRule": "none",
+        "emoji": "📅",
+        "colorValue": 4285096100,
+        "isPinned": false,
+        "createdAt": "2026-05-01T08:00:00.000"
+      },
+      "createdAt": "2026-12-28T09:00:00.000Z"
+    }
+  ],
+  "conflicts": [],
+  "resources": [],
+  "transferId": "transfer-legacy",
+  "chunkIndex": 0,
+  "chunkCount": 1,
+  "payloadSha256": "16a77d0c707c47191557a499a6b93c45d2ffbaedd32114e496195c09571e0355"
+}

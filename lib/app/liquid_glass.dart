@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:countdown_days/app/device_design_tokens.dart';
 import 'package:countdown_days/app/glass_environment.dart';
 import 'package:countdown_days/app/hover_lens.dart';
 import 'package:countdown_days/app/liquid_glass_material.dart';
@@ -43,6 +44,7 @@ class LiquidGlassScope extends InheritedWidget {
     required this.backgroundImage,
     this.nativeDwmBackdropEnabled = false,
     this.runtimeCapabilityRevision = 0,
+    this.reducedEffects = false,
     required super.child,
     super.key,
   });
@@ -58,6 +60,17 @@ class LiquidGlassScope extends InheritedWidget {
   final bool nativeDwmBackdropEnabled;
   final int runtimeCapabilityRevision;
 
+  /// Low-performance/reduced-motion fallback: disables blur, lens shaders and
+  /// animated glass while preserving the readable tinted surface.
+  final bool reducedEffects;
+
+  static bool reducedEffectsOf(BuildContext context) {
+    return context
+            .dependOnInheritedWidgetOfExactType<LiquidGlassScope>()
+            ?.reducedEffects ??
+        false;
+  }
+
   static double transparencyOf(BuildContext context) {
     return context
             .dependOnInheritedWidgetOfExactType<LiquidGlassScope>()
@@ -70,10 +83,12 @@ class LiquidGlassScope extends InheritedWidget {
   }
 
   static bool lensShaderEnabledOf(BuildContext context) {
-    return context
-            .dependOnInheritedWidgetOfExactType<LiquidGlassScope>()
-            ?.lensShaderEnabled ??
-        true;
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<LiquidGlassScope>();
+    if (scope?.reducedEffects ?? false) {
+      return false;
+    }
+    return scope?.lensShaderEnabled ?? true;
   }
 
   static double lensIntensityOf(BuildContext context) {
@@ -231,6 +246,9 @@ class LiquidGlassScope extends InheritedWidget {
   /// slider. The Beta 1 clear end stays almost sharp instead of becoming a
   /// macOS-style frosted sheet.
   static double blurOf(BuildContext context) {
+    if (reducedEffectsOf(context)) {
+      return 0;
+    }
     return blurFor(transparencyOf(context));
   }
 
@@ -256,6 +274,7 @@ class LiquidGlassScope extends InheritedWidget {
   bool updateShouldNotify(LiquidGlassScope oldWidget) {
     return transparency != oldWidget.transparency ||
         lensShaderEnabled != oldWidget.lensShaderEnabled ||
+        reducedEffects != oldWidget.reducedEffects ||
         lensIntensity != oldWidget.lensIntensity ||
         lensShaderSupported != oldWidget.lensShaderSupported ||
         runtimeCapabilityRevision != oldWidget.runtimeCapabilityRevision ||
@@ -274,6 +293,7 @@ class LiquidGlassBackdrop extends StatelessWidget {
     this.backgroundAssetPath,
     this.lensShaderSupportedOverride,
     this.nativeDwmBackdropEnabled = false,
+    this.forceReducedEffects = false,
     super.key,
   });
 
@@ -291,6 +311,10 @@ class LiquidGlassBackdrop extends StatelessWidget {
   final bool? lensShaderSupportedOverride;
   final bool nativeDwmBackdropEnabled;
 
+  /// Forces the opaque low-tier glass surface (also enabled automatically by
+  /// the system's reduce-motion accessibility setting).
+  final bool forceReducedEffects;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -303,10 +327,15 @@ class LiquidGlassBackdrop extends StatelessWidget {
     // fading the photo here washed out the shared optical input texture.
     // The user's transparency still controls the local glass body and blur.
     const backgroundOpacity = 1.0;
+    final glassPolicy = GlassEffectPolicy.resolve(
+      reduceMotion: MediaQuery.maybeOf(context)?.disableAnimations ?? false,
+    );
+    final reducedEffects = forceReducedEffects || glassPolicy.opaqueFallback;
 
     return LiquidGlassScope(
       transparency: value,
-      lensShaderEnabled: lensShaderEnabled,
+      lensShaderEnabled: lensShaderEnabled && !reducedEffects,
+      reducedEffects: reducedEffects,
       lensIntensity: lensIntensity.clamp(0.0, 1.0).toDouble(),
       lensShaderSupported:
           lensShaderSupportedOverride ?? ImageFilter.isShaderFilterSupported,
@@ -325,6 +354,7 @@ class LiquidGlassBackdrop extends StatelessWidget {
           // Canvas and ImageFilter are separate capabilities. Use the package
           // optics across the continuous control; forced test fallback is kept.
           enabled:
+              !reducedEffects &&
               lensShaderSupportedOverride != false &&
               lensShaderEnabled &&
               LiquidGlassScope.visualLensMixFor(value) * lensIntensity > 0.001,
@@ -1222,6 +1252,9 @@ class _LiquidGlassOptics extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Low-tier fallback keeps only the tinted body: no BackdropFilter is
+    // allocated, which removes the dominant GPU/blur cost on weak devices.
+    if (LiquidGlassScope.reducedEffectsOf(context)) return child;
     // 内层胶囊的 enableBlur=false 仍有效，避免嵌套控件重复模糊背景。
     if (!enabled) return child;
     final active =

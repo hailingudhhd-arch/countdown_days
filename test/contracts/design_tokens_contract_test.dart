@@ -113,3 +113,6 @@ void main() {
     );
   });
 }
+
+// Extended device-profile contract checks live in a separate test below so the
+// original assertions above stay byte-for-byte focused on the base tokens.

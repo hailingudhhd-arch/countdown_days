@@ -57,6 +57,11 @@ kotlin {
     }
 }
 
+dependencies {
+    // Wearable Data Layer bridge for the standalone Wear OS companion app.
+    implementation("com.google.android.gms:play-services-wearable:18.2.0")
+}
+
 flutter {
     // This optional alias is only for native compiler path compatibility.
     // It references the existing project; no source is copied or rewritten.

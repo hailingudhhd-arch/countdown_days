@@ -26,6 +26,7 @@ import 'package:countdown_days/features/pet/application/pet_controller.dart';
 import 'package:countdown_days/features/pet/data/pet_repository.dart';
 import 'package:countdown_days/platform/android_countdown_alarm_bridge.dart';
 import 'package:countdown_days/platform/platform_io.dart';
+import 'package:countdown_days/sync/wear_sync_binding.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -78,6 +79,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   final GlobalKey<ScaffoldMessengerState> _scaffoldMessengerKey =
       GlobalKey<ScaffoldMessengerState>();
   late final CountdownController _controller;
+  WearSyncBinding? _wearSyncBinding;
   late final DataHealthChecker? _dataHealthChecker;
   late final DataHealthRepairService? _dataHealthRepairService;
   late final GlassSettingsStore _glassSettingsStore;
@@ -185,6 +187,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     );
     if (Platform.isAndroid && widget.repository == null) {
       _controller.addListener(_queueAndroidAlarmSync);
+      _wearSyncBinding = WearSyncBinding.attach(_controller);
     }
     LiquidGlassScope.runtimeCapabilityChanges.addListener(
       _handleLensRuntimeCapabilityChange,
@@ -230,6 +233,11 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     _androidAlarmSyncTimer?.cancel();
     if (Platform.isAndroid && widget.repository == null) {
       _controller.removeListener(_queueAndroidAlarmSync);
+      final wearSyncBinding = _wearSyncBinding;
+      _wearSyncBinding = null;
+      if (wearSyncBinding != null) {
+        unawaited(wearSyncBinding.dispose());
+      }
     }
     WidgetsBinding.instance.removeObserver(this);
     LiquidGlassScope.runtimeCapabilityChanges.removeListener(
@@ -465,6 +473,9 @@ class _AppState extends State<App> with WidgetsBindingObserver {
           backgroundPath: _backgroundPath,
           backgroundAssetPath: activePreset?.assetPath,
           nativeDwmBackdropEnabled: nativeDwmActive,
+          forceReducedEffects:
+              MediaQuery.maybeOf(context)?.disableAnimations ??
+              const bool.fromEnvironment('COUNTDOWN_LOW_END_GLASS'),
           child: child ?? const SizedBox.shrink(),
         );
         // The Win32 runner keeps the real Windows caption and system buttons;
