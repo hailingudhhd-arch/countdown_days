@@ -426,6 +426,12 @@ Future<void> showCountdownFullBackupImportFlow(
     final summary = outcome.mode == CountdownImportMode.merge
         ? '已合并导入 ${outcome.importedCount} 条事件，跳过 ${outcome.skippedDuplicateCount} 条重复事件。\n当前共 ${outcome.totalCount} 条事件。'
         : '已用 ${outcome.importedCount} 条事件完整替换原有数据。\n当前共 ${outcome.totalCount} 条事件。';
+    final modules = outcome.formatVersion >= 2
+        ? outcome.mode == CountdownImportMode.replace
+              ? '\n已恢复宠物存档、应用设置、Liquid Glass 配置'
+                    '${outcome.restoredBackground ? '和背景图片' : ''}。'
+              : '\n已保留当前宠物存档、应用设置与背景配置。'
+        : '';
     final resources =
         '\n已恢复封面 ${outcome.restoredCoverCount} 个、音频 ${outcome.restoredAudioCount} 个。';
     final backup = outcome.backupPath == null
@@ -437,7 +443,7 @@ Future<void> showCountdownFullBackupImportFlow(
     await _showMessageDialog(
       context,
       title: '完整备份导入完成',
-      message: '$summary$resources$backup$warnings',
+      message: '$summary$modules$resources$backup$warnings',
     );
   } on Object {
     if (!context.mounted) {
@@ -517,12 +523,14 @@ Future<void> showCountdownFullBackupExportFlow(
     title: '完整备份导出成功',
     message:
         '已导出 ${result.manifest.eventCount} 条事件、'
+        '宠物存档、应用设置与 Liquid Glass 配置、'
         '${result.manifest.coverCount} 个封面、'
-        '${result.manifest.audioCount} 个音频。\n\n'
+        '${result.manifest.audioCount} 个自定义音频'
+        '${result.manifest.resourceFiles.any((entry) => entry.role == 'background') ? '、背景图片' : ''}。\n\n'
         '文件名：${result.fileName}\n'
         '保存位置：\n$path\n\n'
         '备份包格式版本：${result.manifest.formatVersion}\n'
-        '已写入事件数据、封面和音频的 SHA-256 校验清单。',
+        '统一 Manifest 已记录全部数据与资源的大小、SHA-256、引用关系及快照版本。',
   );
 }
 
@@ -866,9 +874,11 @@ class _CountdownFullBackupImportPreviewDialogState
                 label: '完整备份 formatVersion ${manifest.formatVersion}',
                 color: theme.colorScheme.primary,
               ),
-              const _StatusBadge(
+              _StatusBadge(
                 icon: Icons.verified_user_outlined,
-                label: '事件、封面、音频 SHA-256 已验证',
+                label: manifest.isV2
+                    ? 'Manifest 已校验全部数据与资源'
+                    : '事件、封面、音频 SHA-256 已验证',
                 color: Colors.green,
               ),
               _StatusBadge(
@@ -882,7 +892,9 @@ class _CountdownFullBackupImportPreviewDialogState
           ),
           const SizedBox(height: 10),
           Text(
-            '${manifest.appName} · 创建于 ${_formatBackupDateTime(manifest.createdAt)} · '
+            '${manifest.appName}'
+            '${manifest.appVersion.isEmpty ? '' : ' ${manifest.appVersion}'}'
+            ' · 创建于 ${_formatBackupDateTime(manifest.createdAt)} · '
             '${_formatByteSize(inspection.archiveByteCount)}',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
@@ -898,6 +910,17 @@ class _CountdownFullBackupImportPreviewDialogState
               _StatChip(label: '现有事件', value: '${preview.existingCount}'),
               _StatChip(label: '封面资源', value: '${manifest.coverCount}'),
               _StatChip(label: '音频资源', value: '${manifest.audioCount}'),
+              if (manifest.isV2) ...[
+                _StatChip(label: '宠物存档', value: inspection.petSummary ?? '已包含'),
+                _StatChip(
+                  label: '设置/玻璃配置',
+                  value: inspection.hasSettings ? '已包含' : '未包含',
+                ),
+                _StatChip(
+                  label: '背景图片',
+                  value: inspection.backgroundIncluded ? '已包含' : '无',
+                ),
+              ],
               _StatChip(
                 label: '与现有重复',
                 value: '${preview.duplicateWithExistingCount}',
@@ -942,7 +965,7 @@ class _CountdownFullBackupImportPreviewDialogState
             description:
                 '保留现有 ${preview.existingCount} 条事件，新增 ${preview.mergeAddedCount} 条，'
                 '跳过 ${preview.mergeSkippedCount} 条重复事件；导入后共 ${preview.mergeResultCount} 条。'
-                '只为新增事件恢复封面和音频。',
+                '恢复备份中的封面、自定义音频及无引用音频；保留当前宠物、设置与背景。',
             onTap: () => setState(() => _mode = CountdownImportMode.merge),
           ),
           const SizedBox(height: 8),
@@ -953,6 +976,7 @@ class _CountdownFullBackupImportPreviewDialogState
             title: '完整替换',
             description:
                 '用备份包中的 ${preview.replaceCount} 条事件及资源替换当前 ${preview.existingCount} 条事件。'
+                '${manifest.isV2 ? '同时恢复宠物存档、应用设置、Liquid Glass 配置、背景图片和全部自定义音频；' : ''}'
                 '导入前自动备份原数据；成功后清理不再被引用的旧封面和音频。',
             onTap: () => setState(() => _mode = CountdownImportMode.replace),
           ),
@@ -977,8 +1001,11 @@ class _CountdownFullBackupImportPreviewDialogState
           ],
           const SizedBox(height: 10),
           Text(
-            '导入过程使用暂存与事务日志：事件 JSON 写入并回读校验成功后才完成；'
-            '任一步骤失败会回滚，原有事件和资源不会被破坏。',
+            manifest.isV2
+                ? '导入过程先生成完整暂存状态并校验统一 Manifest；事件、宠物、设置、背景与资源'
+                      '全部写入并复验后才完成。恢复期间会暂停宠物奖励写入，任一步骤失败会整体回滚。'
+                : '导入过程使用暂存与事务日志：事件 JSON 写入并回读校验成功后才完成；'
+                      '任一步骤失败会回滚，原有事件和资源不会被破坏。',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

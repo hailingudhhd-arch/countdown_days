@@ -33,16 +33,19 @@ void main() {
         ? const <int>[100, 1000, 2000, 5000, 10000]
         : <int>[int.parse(environmentScale)];
     final isolated = outputOverride != null && outputOverride.isNotEmpty;
+    final sampleCount =
+        int.tryParse(Platform.environment['COUNTDOWN_BENCH_SAMPLES'] ?? '') ??
+        7;
     final temporaryRoot = await Directory.systemTemp.createTemp(
       'countdown_event_benchmark_',
     );
     try {
       // Warm the codec/repository code paths before the first measured tier
       // so 3-sample medians do not include first-call JIT compilation.
-      await _measureScale(17, temporaryRoot);
+      await _measureScale(17, temporaryRoot, sampleCount);
       final rows = <Map<String, Object?>>[];
       for (final count in scales) {
-        rows.add(await _measureScale(count, temporaryRoot));
+        rows.add(await _measureScale(count, temporaryRoot, sampleCount));
       }
       final stamp = DateTime.now().toUtc().toIso8601String();
       final payload = <String, Object?>{
@@ -85,13 +88,15 @@ void main() {
         // ignore: avoid_print
         print(
           'BENCHMARK n=${row['eventCount']} bytes=${row['jsonBytes']} '
-          'encode=${row['encodeMs']}ms decode=${row['decodeMs']}ms '
-          'repoSave=${row['repositorySaveMs']}ms '
-          'repoLoad=${row['repositoryLoadMs']}ms '
-          'controllerInit=${row['controllerInitializeMs']}ms '
-          'sortCold=${row['sortColdMs']}ms sortWarm=${row['sortWarmMs']}ms '
-          'statusDerive=${row['statusDeriveMs']}ms '
-          'rssAfterLoadMb=${row['rssAfterLoadMb']}',
+          'encodeP50=${row['encodeP50Ms']}ms encodeP95=${row['encodeP95Ms']}ms '
+          'decodeP50=${row['decodeP50Ms']}ms decodeP95=${row['decodeP95Ms']}ms '
+          'repoSaveP50=${row['repositorySaveP50Ms']}ms '
+          'repoSaveP95=${row['repositorySaveP95Ms']}ms '
+          'repoLoadP50=${row['repositoryLoadP50Ms']}ms '
+          'repoLoadP95=${row['repositoryLoadP95Ms']}ms '
+          'sortColdP50=${row['sortColdP50Ms']}ms '
+          'sortWarmP50=${row['sortWarmP50Ms']}ms '
+          'rssPeakMb=${row['rssPeakMb']}',
         );
       }
       expect(rows, hasLength(scales.length));
@@ -106,6 +111,7 @@ void main() {
 Future<Map<String, Object?>> _measureScale(
   int count,
   Directory temporaryRoot,
+  int sampleCount,
 ) async {
   final events = List<CountdownEvent>.generate(
     count,
@@ -115,14 +121,14 @@ Future<Map<String, Object?>> _measureScale(
   final encoded = CountdownStoreCodec.encode(events);
 
   final encodeSamples = <int>[];
-  for (var run = 0; run < 3; run += 1) {
+  for (var run = 0; run < sampleCount; run += 1) {
     final watch = Stopwatch()..start();
     CountdownStoreCodec.encode(events);
     watch.stop();
     encodeSamples.add(watch.elapsedMicroseconds);
   }
   final decodeSamples = <int>[];
-  for (var run = 0; run < 3; run += 1) {
+  for (var run = 0; run < sampleCount; run += 1) {
     final watch = Stopwatch()..start();
     CountdownStoreCodec.decode(encoded);
     watch.stop();
@@ -137,14 +143,14 @@ Future<Map<String, Object?>> _measureScale(
   );
   await repository.save(events);
   final saveSamples = <int>[];
-  for (var run = 0; run < 3; run += 1) {
+  for (var run = 0; run < sampleCount; run += 1) {
     final watch = Stopwatch()..start();
     await repository.save(events);
     watch.stop();
     saveSamples.add(watch.elapsedMicroseconds);
   }
   final loadSamples = <int>[];
-  for (var run = 0; run < 3; run += 1) {
+  for (var run = 0; run < sampleCount; run += 1) {
     final watch = Stopwatch()..start();
     await repository.load();
     watch.stop();
@@ -152,10 +158,18 @@ Future<Map<String, Object?>> _measureScale(
   }
 
   final rssBeforeController = ProcessInfo.currentRss;
+  var rssPeak = rssBeforeController;
+  void noteRss() {
+    final current = ProcessInfo.currentRss;
+    if (current > rssPeak) {
+      rssPeak = current;
+    }
+  }
+
   final controllerInitSamples = <int>[];
   final coldSortSamples = <int>[];
   final warmSortSamples = <int>[];
-  for (var run = 0; run < 3; run += 1) {
+  for (var run = 0; run < sampleCount; run += 1) {
     final controllerRepository = JsonFileCountdownRepository(
       directoryProvider: () async => repositoryRoot,
     );
@@ -168,6 +182,7 @@ Future<Map<String, Object?>> _measureScale(
     final initWatch = Stopwatch()..start();
     await controller.initialize();
     initWatch.stop();
+    noteRss();
     controllerInitSamples.add(initWatch.elapsedMicroseconds);
 
     final coldWatch = Stopwatch()..start();
@@ -183,10 +198,11 @@ Future<Map<String, Object?>> _measureScale(
     controller.dispose();
   }
 
+  noteRss();
   final rssAfterLoad = ProcessInfo.currentRss;
   final statusSamples = <int>[];
   final now = DateTime(2026, 12, 28, 10);
-  for (var run = 0; run < 3; run += 1) {
+  for (var run = 0; run < sampleCount; run += 1) {
     final watch = Stopwatch()..start();
     var checksum = 0;
     for (final event in events) {
@@ -198,20 +214,51 @@ Future<Map<String, Object?>> _measureScale(
     expect(checksum, greaterThanOrEqualTo(0));
   }
 
+  final encodeP50 = _percentileMs(encodeSamples, 0.50);
+  final encodeP95 = _percentileMs(encodeSamples, 0.95);
+  final decodeP50 = _percentileMs(decodeSamples, 0.50);
+  final decodeP95 = _percentileMs(decodeSamples, 0.95);
+  final saveP50 = _percentileMs(saveSamples, 0.50);
+  final saveP95 = _percentileMs(saveSamples, 0.95);
+  final loadP50 = _percentileMs(loadSamples, 0.50);
+  final loadP95 = _percentileMs(loadSamples, 0.95);
+  final initP50 = _percentileMs(controllerInitSamples, 0.50);
+  final initP95 = _percentileMs(controllerInitSamples, 0.95);
+  final sortColdP50 = _percentileMs(coldSortSamples, 0.50);
+  final sortColdP95 = _percentileMs(coldSortSamples, 0.95);
+  final sortWarmP50 = _percentileMs(warmSortSamples, 0.50);
+  final sortWarmP95 = _percentileMs(warmSortSamples, 0.95);
   return <String, Object?>{
     'eventCount': count,
+    'sampleCount': sampleCount,
     'jsonBytes': utf8.encode(encoded).length,
-    'encodeMs': _medianMs(encodeSamples),
-    'decodeMs': _medianMs(decodeSamples),
-    'repositorySaveMs': _medianMs(saveSamples),
-    'repositoryLoadMs': _medianMs(loadSamples),
-    'controllerInitializeMs': _medianMs(controllerInitSamples),
-    'sortColdMs': _medianMs(coldSortSamples),
-    'sortWarmMs': _medianMs(warmSortSamples),
+    'encodeMs': encodeP50,
+    'encodeP50Ms': encodeP50,
+    'encodeP95Ms': encodeP95,
+    'decodeMs': decodeP50,
+    'decodeP50Ms': decodeP50,
+    'decodeP95Ms': decodeP95,
+    'repositorySaveMs': saveP50,
+    'repositorySaveP50Ms': saveP50,
+    'repositorySaveP95Ms': saveP95,
+    'repositoryLoadMs': loadP50,
+    'repositoryLoadP50Ms': loadP50,
+    'repositoryLoadP95Ms': loadP95,
+    'controllerInitializeMs': initP50,
+    'controllerInitializeP50Ms': initP50,
+    'controllerInitializeP95Ms': initP95,
+    'sortColdMs': sortColdP50,
+    'sortColdP50Ms': sortColdP50,
+    'sortColdP95Ms': sortColdP95,
+    'sortWarmMs': sortWarmP50,
+    'sortWarmP50Ms': sortWarmP50,
+    'sortWarmP95Ms': sortWarmP95,
     'statusDeriveMs': _medianMs(statusSamples),
     'rssBeforeControllerBytes': rssBeforeController,
     'rssAfterLoadBytes': rssAfterLoad,
     'rssAfterLoadMb': _mb(rssAfterLoad),
+    'rssPeakBytes': rssPeak,
+    'rssPeakMb': _mb(rssPeak),
     'rssDeltaMb': _mb(rssAfterLoad - rssBeforeController),
   };
 }
@@ -246,10 +293,18 @@ CountdownEvent _benchmarkEvent(int index) {
 double _mb(int bytes) =>
     double.parse((bytes / (1024 * 1024)).toStringAsFixed(1));
 
-double _medianMs(List<int> samples) {
+double _medianMs(List<int> samples) => _percentileMs(samples, 0.50);
+
+double _percentileMs(List<int> samples, double percentile) {
   final sorted = List<int>.of(samples)..sort();
-  final middle = sorted[sorted.length ~/ 2];
-  return double.parse((middle / 1000).toStringAsFixed(3));
+  if (sorted.isEmpty) {
+    return 0;
+  }
+  final index = ((sorted.length - 1) * percentile).ceil().clamp(
+    0,
+    sorted.length - 1,
+  );
+  return double.parse((sorted[index] / 1000).toStringAsFixed(3));
 }
 
 String _buildMarkdown(Map<String, Object?> payload) {

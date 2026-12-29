@@ -8,12 +8,15 @@ import 'package:countdown_days/features/countdowns/data/countdown_exchange.dart'
 import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_store_codec.dart';
 import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
+import 'package:countdown_days/features/countdowns/data/data_health_check.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
+import 'package:countdown_days/features/pet/domain/pet_companion.dart';
 import 'package:countdown_days/platform/atomic_file_cleanup.dart';
 import 'package:crypto/crypto.dart';
 
 const String fullBackupFormat = 'countdown-days-full-backup';
-const int fullBackupFormatVersion = 1;
+const int legacyFullBackupFormatVersion = 1;
+const int fullBackupFormatVersion = 2;
 const String fullBackupFileExtension = 'cdbak';
 const String fullBackupAppName = '倒数日';
 const int maximumFullBackupArchiveBytes = 256 * 1024 * 1024;
@@ -22,18 +25,32 @@ const int maximumFullBackupEntries = 5000;
 const int maximumFullBackupJsonBytes = 20 * 1024 * 1024;
 const int maximumFullBackupCoverBytes = 10 * 1024 * 1024;
 const int maximumFullBackupAudioBytes = maximumAudioBytes;
+const int maximumFullBackupBackgroundBytes = 10 * 1024 * 1024;
+const String fullBackupPetFileName = 'pet-companion.v1.json';
+const String fullBackupSettingsFileName = 'glass-settings.v1.json';
+const int maximumSnapshotAttempts = 5;
 
-const List<String> _requiredArchiveFiles = <String>[
+const List<String> _requiredArchiveFilesV1 = <String>[
   'manifest.json',
   'countdowns.json',
   'checksums.json',
+];
+const List<String> _requiredArchiveFilesV2 = <String>[
+  'manifest.json',
+  'countdowns.json',
+  fullBackupPetFileName,
+  fullBackupSettingsFileName,
 ];
 
 const Set<String> _allowedDirectoryNames = <String>{
   'assets/',
   'assets/covers/',
   'assets/audio/',
+  'assets/backgrounds/',
 };
+const String _backgroundArchivePrefix = 'assets/backgrounds/';
+const String _backgroundArchiveNamePattern =
+    r'^custom-background\.(jpg|jpeg|png)$';
 
 final RegExp _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
 final RegExp _safeArchiveFilePattern = RegExp(
@@ -56,6 +73,48 @@ class FullBackupException implements Exception {
   String toString() => message;
 }
 
+class FullBackupFileEntry {
+  const FullBackupFileEntry({
+    required this.path,
+    required this.role,
+    required this.required,
+    required this.byteSize,
+    required this.sha256,
+  });
+
+  final String path;
+  final String role;
+  final bool required;
+  final int byteSize;
+  final String sha256;
+
+  Map<String, Object> toJson() => <String, Object>{
+    'path': path,
+    'role': role,
+    'required': required,
+    'byteSize': byteSize,
+    'sha256': sha256,
+  };
+}
+
+class FullBackupReference {
+  const FullBackupReference({
+    required this.from,
+    required this.to,
+    required this.type,
+  });
+
+  final String from;
+  final String to;
+  final String type;
+
+  Map<String, Object> toJson() => <String, Object>{
+    'from': from,
+    'to': to,
+    'type': type,
+  };
+}
+
 class FullBackupManifest {
   const FullBackupManifest({
     required this.formatVersion,
@@ -64,6 +123,12 @@ class FullBackupManifest {
     required this.eventCount,
     required this.coverCount,
     required this.audioCount,
+    this.appVersion = '',
+    this.dataFiles = const <FullBackupFileEntry>[],
+    this.resourceFiles = const <FullBackupFileEntry>[],
+    this.references = const <FullBackupReference>[],
+    this.moduleRevisions = const <String, String>{},
+    this.snapshotAttempt = 1,
   });
 
   final int formatVersion;
@@ -72,16 +137,36 @@ class FullBackupManifest {
   final int eventCount;
   final int coverCount;
   final int audioCount;
+  final String appVersion;
+  final List<FullBackupFileEntry> dataFiles;
+  final List<FullBackupFileEntry> resourceFiles;
+  final List<FullBackupReference> references;
+
+  /// Revision markers captured for each module when the backup snapshot was
+  /// read. They are diagnostic evidence for cross-module consistency and are
+  /// validated as strings, never treated as paths.
+  final Map<String, String> moduleRevisions;
+  final int snapshotAttempt;
+
+  bool get isV2 => formatVersion >= 2;
 
   Map<String, Object> toJson() {
     return <String, Object>{
       'format': fullBackupFormat,
       'formatVersion': formatVersion,
       'appName': appName,
+      if (isV2) 'appVersion': appVersion,
       'createdAt': createdAt.toUtc().toIso8601String(),
       'eventCount': eventCount,
       'coverCount': coverCount,
       'audioCount': audioCount,
+      if (isV2) ...<String, Object>{
+        'dataFiles': dataFiles.map((entry) => entry.toJson()).toList(),
+        'resourceFiles': resourceFiles.map((entry) => entry.toJson()).toList(),
+        'references': references.map((entry) => entry.toJson()).toList(),
+        'moduleRevisions': moduleRevisions,
+        'snapshotAttempt': snapshotAttempt,
+      },
     };
   }
 }
@@ -105,14 +190,33 @@ class FullBackupArchive {
     required this.events,
     required Map<String, Uint8List> coverFiles,
     required Map<String, Uint8List> audioFiles,
+    Map<String, Uint8List> backgroundFiles = const <String, Uint8List>{},
+    this.petBytes,
+    this.settingsBytes,
   }) : coverFiles = Map<String, Uint8List>.unmodifiable(coverFiles),
-       audioFiles = Map<String, Uint8List>.unmodifiable(audioFiles);
+       audioFiles = Map<String, Uint8List>.unmodifiable(audioFiles),
+       backgroundFiles = Map<String, Uint8List>.unmodifiable(backgroundFiles);
 
   final FullBackupManifest manifest;
   final String countdownsJson;
   final List<CountdownEvent> events;
   final Map<String, Uint8List> coverFiles;
   final Map<String, Uint8List> audioFiles;
+  final Map<String, Uint8List> backgroundFiles;
+  final Uint8List? petBytes;
+  final Uint8List? settingsBytes;
+
+  String? get backgroundArchivePath {
+    if (backgroundFiles.isEmpty) {
+      return null;
+    }
+    return backgroundFiles.keys.single;
+  }
+
+  Uint8List? get backgroundBytes {
+    final path = backgroundArchivePath;
+    return path == null ? null : backgroundFiles[path];
+  }
 }
 
 class FullBackupInspection {
@@ -120,11 +224,17 @@ class FullBackupInspection {
     required this.manifest,
     required this.preview,
     required this.archiveByteCount,
+    this.petSummary,
+    this.backgroundIncluded = false,
+    this.hasSettings = false,
   });
 
   final FullBackupManifest manifest;
   final CountdownImportPreview preview;
   final int archiveByteCount;
+  final String? petSummary;
+  final bool backgroundIncluded;
+  final bool hasSettings;
 }
 
 class FullBackupImportOutcome {
@@ -138,6 +248,10 @@ class FullBackupImportOutcome {
     required this.restoredCoverCount,
     required this.restoredAudioCount,
     required this.cleanupWarnings,
+    this.formatVersion = legacyFullBackupFormatVersion,
+    this.restoredPet = false,
+    this.restoredSettings = false,
+    this.restoredBackground = false,
   });
 
   final List<CountdownEvent> events;
@@ -149,6 +263,10 @@ class FullBackupImportOutcome {
   final int restoredCoverCount;
   final int restoredAudioCount;
   final List<String> cleanupWarnings;
+  final int formatVersion;
+  final bool restoredPet;
+  final bool restoredSettings;
+  final bool restoredBackground;
 }
 
 class FullBackupRecoveryResult {
@@ -256,7 +374,7 @@ class OrphanResourceCleanupResult {
   bool get hasFailures => failures.isNotEmpty;
 }
 
-enum _ArchiveEntryKind { jsonFile, cover, audio }
+enum _ArchiveEntryKind { jsonFile, cover, audio, background }
 
 class _PlannedResource {
   _PlannedResource({
@@ -314,6 +432,48 @@ class _JournalResource {
   final String path;
 }
 
+class _RestoreModulePlan {
+  _RestoreModulePlan({
+    required this.key,
+    required this.targetPath,
+    required this.newStagedPath,
+    required this.newDigest,
+    required this.previousExisted,
+    required this.previousStagedPath,
+    required this.previousDigest,
+  });
+
+  final String key;
+  final String targetPath;
+  final String newStagedPath;
+  final String newDigest;
+  final bool previousExisted;
+  final String? previousStagedPath;
+  final String? previousDigest;
+}
+
+class _ImportJournalV2 {
+  const _ImportJournalV2({
+    required this.transactionId,
+    required this.stagingDirectory,
+    required this.previousCountdowns,
+    required this.previousEvents,
+    required this.plannedResources,
+    required this.moduleFiles,
+    required this.newEventsDigest,
+    required this.previousEventsDigest,
+  });
+
+  final String transactionId;
+  final String stagingDirectory;
+  final String previousCountdowns;
+  final List<CountdownEvent> previousEvents;
+  final List<_JournalResource> plannedResources;
+  final List<_RestoreModulePlan> moduleFiles;
+  final String newEventsDigest;
+  final String previousEventsDigest;
+}
+
 class _ReferencedPaths {
   const _ReferencedPaths({required this.covers, required this.sounds});
 
@@ -321,20 +481,82 @@ class _ReferencedPaths {
   final Map<String, String> sounds;
 }
 
+class _SnapshotSource {
+  const _SnapshotSource({
+    required this.path,
+    required this.signature,
+    required this.digest,
+    required this.verifyDigestOnRecheck,
+  });
+
+  final String path;
+  final String signature;
+  final String digest;
+  final bool verifyDigestOnRecheck;
+}
+
+class _SnapshotChanged implements Exception {
+  const _SnapshotChanged();
+}
+
+class _FullBackupSnapshot {
+  _FullBackupSnapshot({
+    required this.relativeEvents,
+    required this.covers,
+    required this.audio,
+    required this.petBytes,
+    required this.settingsBytes,
+    required this.backgroundBytes,
+    required this.backgroundArchivePath,
+    required this.references,
+    required this.sources,
+    required this.attempt,
+  });
+
+  final List<CountdownEvent> relativeEvents;
+  final Map<String, Uint8List> covers;
+  final Map<String, Uint8List> audio;
+  final Uint8List petBytes;
+  final Uint8List settingsBytes;
+  final Uint8List? backgroundBytes;
+  final String? backgroundArchivePath;
+  final List<FullBackupReference> references;
+  final List<_SnapshotSource> sources;
+  final int attempt;
+}
+
 /// Versioned full backup (`.cdbak`) export, inspection, and transactional
-/// import for events together with their managed cover and audio files.
+/// import for events, pet state, settings, background, covers and custom audio.
+///
+/// Format version 1 remains readable and restorable. Version 2 adds an
+/// independently verifiable manifest covering every data and resource file,
+/// plus a cross-module consistency snapshot before the archive is encoded.
 class FullBackupService {
   FullBackupService({
     required this.directoryProvider,
     required this.coverImageStore,
     required this.audioFileStore,
     DateTime Function()? clock,
+    this.appVersion = countdownAppVersion,
+    this.snapshotConsistencyHook,
+    this.onModuleRestoreStart,
+    this.onModuleRestoreEnd,
   }) : _clock = clock ?? DateTime.now;
 
   final CountdownDirectoryProvider directoryProvider;
   final CoverImageStore coverImageStore;
   final AudioFileStore audioFileStore;
   final DateTime Function() _clock;
+  final String appVersion;
+
+  /// Optional test hook invoked after a snapshot is read and before it is
+  /// validated. Returning normally lets export retry if files changed.
+  final Future<void> Function()? snapshotConsistencyHook;
+
+  /// Optional coordination hooks used by the running app to pause independent
+  /// module writers (for example the pet reward queue) during a full restore.
+  final Future<void> Function()? onModuleRestoreStart;
+  final Future<void> Function()? onModuleRestoreEnd;
   int _transactionSequence = 0;
 
   Future<FullBackupExportResult> exportBackup(
@@ -342,83 +564,104 @@ class FullBackupService {
   ) async {
     final eventSnapshot = List<CountdownEvent>.of(events);
     _validateEventsForExport(eventSnapshot);
+    final workspace = await _workspaceDirectory(create: false);
 
-    final relativeEvents = <CountdownEvent>[];
-    final coverFiles = <String, Uint8List>{};
-    final audioFiles = <String, Uint8List>{};
-    final coverOrigins = <String, String>{};
-    final audioOrigins = <String, String>{};
-
-    for (final event in eventSnapshot) {
-      final coverPath = event.coverImagePath;
-      final soundPath = event.soundPath;
-      String? archiveCoverPath;
-      String? archiveSoundPath;
-      if (coverPath != null && coverPath.isNotEmpty) {
-        final asset = await _readResourceForExport(
-          path: coverPath,
-          kind: _ArchiveEntryKind.cover,
-          archiveFiles: coverFiles,
-          origins: coverOrigins,
+    _FullBackupSnapshot? snapshot;
+    for (var attempt = 1; attempt <= maximumSnapshotAttempts; attempt++) {
+      try {
+        final captured = await _captureSnapshot(
+          workspace: workspace,
+          events: eventSnapshot,
+          attempt: attempt,
         );
-        archiveCoverPath = asset;
+        if (snapshotConsistencyHook != null) {
+          await snapshotConsistencyHook!();
+        }
+        if (await _snapshotStillCurrent(captured.sources)) {
+          snapshot = captured;
+          break;
+        }
+      } on _SnapshotChanged {
+        // A file changed while it was being read; retry a fresh snapshot.
       }
-      if (soundPath != null && soundPath.isNotEmpty) {
-        final asset = await _readResourceForExport(
-          path: soundPath,
-          kind: _ArchiveEntryKind.audio,
-          archiveFiles: audioFiles,
-          origins: audioOrigins,
-        );
-        archiveSoundPath = asset;
-      }
-      relativeEvents.add(
-        event.copyWith(
-          coverImagePath: archiveCoverPath,
-          soundPath: archiveSoundPath,
-        ),
-      );
+    }
+    if (snapshot == null) {
+      throw const FullBackupException('备份期间本地数据持续发生变化，无法生成一致的快照，请稍后重试。');
     }
 
-    final countdownsJson = CountdownStoreCodec.encode(relativeEvents);
+    final countdownsJson = CountdownStoreCodec.encode(snapshot.relativeEvents);
     final countdownsBytes = Uint8List.fromList(utf8.encode(countdownsJson));
     if (countdownsBytes.length > maximumFullBackupJsonBytes) {
       throw const FullBackupException('事件数据超过完整备份允许的 20 MB 上限。');
     }
 
-    final sortedCovers = coverFiles.keys.toList()..sort();
-    final sortedAudio = audioFiles.keys.toList()..sort();
+    final sortedCovers = snapshot.covers.keys.toList()..sort();
+    final sortedAudio = snapshot.audio.keys.toList()..sort();
+    final sortedBackground = snapshot.backgroundArchivePath == null
+        ? const <String>[]
+        : <String>[snapshot.backgroundArchivePath!];
+    final dataFiles = <FullBackupFileEntry>[
+      _fileEntry('countdowns.json', 'events', true, countdownsBytes),
+      _fileEntry(fullBackupPetFileName, 'pet', true, snapshot.petBytes),
+      _fileEntry(
+        fullBackupSettingsFileName,
+        'settings',
+        true,
+        snapshot.settingsBytes,
+      ),
+    ];
+    final resourceFiles = <FullBackupFileEntry>[
+      for (final path in sortedCovers)
+        _fileEntry(
+          path,
+          'cover',
+          snapshot.references.any(
+            (reference) =>
+                reference.to == path && reference.type == 'event_cover',
+          ),
+          snapshot.covers[path]!,
+        ),
+      for (final path in sortedAudio)
+        _fileEntry(path, 'audio', true, snapshot.audio[path]!),
+      for (final path in sortedBackground)
+        _fileEntry(path, 'background', true, snapshot.backgroundBytes!),
+    ];
+    final revisions = <String, String>{
+      'events': _sha256Hex(countdownsBytes),
+      'pet': _sha256Hex(snapshot.petBytes),
+      'settings': _sha256Hex(snapshot.settingsBytes),
+      'background': snapshot.backgroundBytes == null
+          ? 'none'
+          : _sha256Hex(snapshot.backgroundBytes!),
+      'covers': _sha256Hex(
+        utf8.encode(
+          sortedCovers
+              .map((path) => '$path:${_sha256Hex(snapshot!.covers[path]!)}')
+              .join('\n'),
+        ),
+      ),
+      'audio': _sha256Hex(
+        utf8.encode(
+          sortedAudio
+              .map((path) => '$path:${_sha256Hex(snapshot!.audio[path]!)}')
+              .join('\n'),
+        ),
+      ),
+    };
     final manifest = FullBackupManifest(
       formatVersion: fullBackupFormatVersion,
       appName: fullBackupAppName,
+      appVersion: appVersion,
       createdAt: _clock().toUtc(),
-      eventCount: relativeEvents.length,
+      eventCount: snapshot.relativeEvents.length,
       coverCount: sortedCovers.length,
       audioCount: sortedAudio.length,
+      dataFiles: List<FullBackupFileEntry>.unmodifiable(dataFiles),
+      resourceFiles: List<FullBackupFileEntry>.unmodifiable(resourceFiles),
+      references: List<FullBackupReference>.unmodifiable(snapshot.references),
+      moduleRevisions: Map<String, String>.unmodifiable(revisions),
+      snapshotAttempt: snapshot.attempt,
     );
-    final checksums = <String, Object>{
-      'algorithm': 'sha256',
-      'eventData': <String, Object>{
-        'path': 'countdowns.json',
-        'digest': _sha256Hex(countdownsBytes),
-      },
-      'covers': sortedCovers
-          .map(
-            (path) => <String, Object>{
-              'path': path,
-              'digest': _sha256Hex(coverFiles[path]!),
-            },
-          )
-          .toList(growable: false),
-      'audio': sortedAudio
-          .map(
-            (path) => <String, Object>{
-              'path': path,
-              'digest': _sha256Hex(audioFiles[path]!),
-            },
-          )
-          .toList(growable: false),
-    };
 
     final archive = Archive();
     archive.add(
@@ -428,14 +671,18 @@ class FullBackupService {
       ),
     );
     archive.add(ArchiveFile.bytes('countdowns.json', countdownsBytes));
+    archive.add(ArchiveFile.bytes(fullBackupPetFileName, snapshot.petBytes));
     archive.add(
-      ArchiveFile.bytes('checksums.json', utf8.encode(jsonEncode(checksums))),
+      ArchiveFile.bytes(fullBackupSettingsFileName, snapshot.settingsBytes),
     );
     for (final path in sortedCovers) {
-      archive.add(ArchiveFile.bytes(path, coverFiles[path]!));
+      archive.add(ArchiveFile.bytes(path, snapshot.covers[path]!));
     }
     for (final path in sortedAudio) {
-      archive.add(ArchiveFile.bytes(path, audioFiles[path]!));
+      archive.add(ArchiveFile.bytes(path, snapshot.audio[path]!));
+    }
+    for (final path in sortedBackground) {
+      archive.add(ArchiveFile.bytes(path, snapshot.backgroundBytes!));
     }
 
     final Uint8List archiveBytes;
@@ -451,6 +698,384 @@ class FullBackupService {
       bytes: archiveBytes,
       fileName: fullBackupFileName(_clock()),
       manifest: manifest,
+    );
+  }
+
+  Future<_FullBackupSnapshot> _captureSnapshot({
+    required Directory workspace,
+    required List<CountdownEvent> events,
+    required int attempt,
+  }) async {
+    final sources = <String, _SnapshotSource>{};
+    final separator = Platform.pathSeparator;
+    final coversDirectory = '${workspace.path}${separator}covers';
+    final soundsDirectory = '${workspace.path}${separator}sounds';
+    final backgroundsDirectory = '${workspace.path}${separator}backgrounds';
+
+    Future<({Uint8List bytes, _SnapshotSource source})> readFile(
+      String path, {
+      required String label,
+      required int maxBytes,
+      bool allowEmpty = false,
+      bool verifyDigestOnRecheck = false,
+    }) async {
+      final normalized = _normalizedPath(path);
+      final key = _pathKey(path);
+      final cached = sources[key];
+      if (cached != null) {
+        final file = File(path);
+        final Uint8List bytes;
+        try {
+          bytes = await file.readAsBytes();
+        } on Object catch (error) {
+          throw FullBackupException('$label读取失败：$error');
+        }
+        return (bytes: bytes, source: cached);
+      }
+      final FileStat before;
+      final Uint8List bytes;
+      final FileStat after;
+      try {
+        final type = await FileSystemEntity.type(path, followLinks: false);
+        if (type != FileSystemEntityType.file) {
+          throw FullBackupException('$label文件不存在或不是普通文件：$path');
+        }
+        final file = File(path);
+        before = await file.stat();
+        if (before.size < 0 || before.size > maxBytes) {
+          throw FullBackupException('$label文件超过完整备份允许的大小：$path');
+        }
+        bytes = await file.readAsBytes();
+        after = await file.stat();
+      } on FullBackupException {
+        rethrow;
+      } on Object catch (error) {
+        throw FullBackupException('$label读取失败：$error');
+      }
+      if (bytes.length > maxBytes) {
+        throw FullBackupException('$label文件超过完整备份允许的大小：$path');
+      }
+      if (bytes.isEmpty && !allowEmpty) {
+        throw FullBackupException('$label文件为空，无法完整备份：$path');
+      }
+      if (_statSignature(before) != _statSignature(after)) {
+        throw const _SnapshotChanged();
+      }
+      final source = _SnapshotSource(
+        path: normalized,
+        signature: _statSignature(after),
+        digest: _sha256Hex(bytes),
+        verifyDigestOnRecheck: verifyDigestOnRecheck,
+      );
+      sources[key] = source;
+      return (bytes: bytes, source: source);
+    }
+
+    // Settings and the optional managed background are read as one logical
+    // module. The archive stores an archive-relative background path and
+    // rewrites it to the local managed path on restore.
+    final settingsPath =
+        '${workspace.path}$separator$fullBackupSettingsFileName';
+    Uint8List rawSettingsBytes;
+    final settingsExists =
+        await FileSystemEntity.type(settingsPath, followLinks: false) ==
+        FileSystemEntityType.file;
+    if (settingsExists) {
+      rawSettingsBytes = (await readFile(
+        settingsPath,
+        label: '应用设置文件',
+        maxBytes: maximumFullBackupJsonBytes,
+        verifyDigestOnRecheck: true,
+      )).bytes;
+    } else {
+      rawSettingsBytes = Uint8List.fromList(
+        utf8.encode(jsonEncode(<String, Object>{'schemaVersion': 2})),
+      );
+    }
+    final Map<String, dynamic> settingsMap;
+    try {
+      final decoded = jsonDecode(utf8.decode(rawSettingsBytes));
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('settings root is not an object');
+      }
+      settingsMap = Map<String, dynamic>.from(decoded);
+    } on Object catch (error) {
+      throw FullBackupException('应用设置文件无法解析，无法生成完整备份：$error');
+    }
+    final rawBackgroundPath = settingsMap['backgroundPath'];
+    if (rawBackgroundPath != null && rawBackgroundPath is! String) {
+      throw const FullBackupException('应用设置中的背景路径字段无效，无法生成完整备份。');
+    }
+    final backgroundPath = (rawBackgroundPath as String?)?.trim() ?? '';
+    String? backgroundArchivePath;
+    Uint8List? backgroundBytes;
+    if (backgroundPath.isNotEmpty) {
+      final normalizedBackground = _normalizedPath(backgroundPath);
+      if (!_isPathWithin(normalizedBackground, backgroundsDirectory)) {
+        throw const FullBackupException('背景图片路径不在应用受管目录中，无法完整备份。');
+      }
+      final fileName = _fileBaseName(backgroundPath);
+      if (!RegExp(_backgroundArchiveNamePattern).hasMatch(fileName)) {
+        throw const FullBackupException('背景图片文件名或格式无效，无法完整备份。');
+      }
+      backgroundArchivePath = '$_backgroundArchivePrefix$fileName';
+      backgroundBytes = (await readFile(
+        normalizedBackground,
+        label: '背景图片',
+        maxBytes: maximumFullBackupBackgroundBytes,
+      )).bytes;
+    }
+
+    // Pet state is always represented. A first-run store without a file uses
+    // the same starter state the app would show; an existing but unreadable
+    // file must fail the backup instead of silently resetting the companion.
+    final petPath = '${workspace.path}$separator$fullBackupPetFileName';
+    final Uint8List petBytes;
+    final petExists =
+        await FileSystemEntity.type(petPath, followLinks: false) ==
+        FileSystemEntityType.file;
+    if (petExists) {
+      petBytes = (await readFile(
+        petPath,
+        label: '宠物存档',
+        maxBytes: maximumFullBackupJsonBytes,
+        verifyDigestOnRecheck: true,
+      )).bytes;
+      _validatePetBytes(petBytes);
+    } else {
+      petBytes = Uint8List.fromList(
+        utf8.encode(jsonEncode(PetCompanion.starter(_clock()).toJson())),
+      );
+    }
+
+    final allCovers = <String, Uint8List>{};
+    final allCoverOrigins = <String, String>{};
+    final allAudio = <String, Uint8List>{};
+    final audioOrigins = <String, String>{};
+
+    Future<void> scanManagedResources({
+      required String directoryPath,
+      required String prefix,
+      required Set<String> allowedExtensions,
+      required Map<String, Uint8List> target,
+      required Map<String, String> origins,
+    }) async {
+      final directory = Directory(directoryPath);
+      if (!await directory.exists()) {
+        return;
+      }
+      final entities = await directory.list(followLinks: false).toList();
+      entities.sort((left, right) => left.path.compareTo(right.path));
+      for (final entity in entities) {
+        if (entity is! File) {
+          continue;
+        }
+        final fileName = _fileBaseName(entity.path);
+        if (!_isManagedResourceFileName(fileName, allowedExtensions)) {
+          continue;
+        }
+        final limit = prefix == 'assets/covers/'
+            ? maximumFullBackupCoverBytes
+            : maximumFullBackupAudioBytes;
+        final read = await readFile(
+          entity.path,
+          label: prefix == 'assets/covers/' ? '封面' : '音频',
+          maxBytes: limit,
+        );
+        final archivePath = '$prefix$fileName';
+        target[archivePath] = read.bytes;
+        origins[archivePath] = _normalizedPath(entity.path);
+      }
+    }
+
+    await scanManagedResources(
+      directoryPath: coversDirectory,
+      prefix: 'assets/covers/',
+      allowedExtensions: allowedCoverImageExtensions,
+      target: allCovers,
+      origins: allCoverOrigins,
+    );
+    await scanManagedResources(
+      directoryPath: soundsDirectory,
+      prefix: 'assets/audio/',
+      allowedExtensions: allowedAudioFileExtensions,
+      target: allAudio,
+      origins: audioOrigins,
+    );
+
+    Future<String?> includeEventResource({
+      required String? sourcePath,
+      required String label,
+      required String prefix,
+      required Set<String> allowedExtensions,
+      required Map<String, Uint8List> target,
+      required Map<String, String> origins,
+      required int maxBytes,
+    }) async {
+      if (sourcePath == null || sourcePath.isEmpty) {
+        return null;
+      }
+      final fileName = _fileBaseName(sourcePath);
+      if (!_safeArchiveFilePattern.hasMatch(fileName) ||
+          !allowedExtensions.contains(_extensionOfFileName(fileName))) {
+        throw FullBackupException('$label文件名或格式无效，无法完整备份：$sourcePath');
+      }
+      final archivePath = '$prefix$fileName';
+      final normalizedSource = _normalizedPath(sourcePath);
+      final existingOrigin = origins[archivePath];
+      if (existingOrigin != null) {
+        if (existingOrigin != normalizedSource) {
+          throw FullBackupException('不同事件引用了同名但路径不同的$label文件：$fileName');
+        }
+        return archivePath;
+      }
+      final read = await readFile(
+        normalizedSource,
+        label: label,
+        maxBytes: maxBytes,
+      );
+      target[archivePath] = read.bytes;
+      origins[archivePath] = normalizedSource;
+      return archivePath;
+    }
+
+    final relativeEvents = <CountdownEvent>[];
+    final references = <FullBackupReference>[];
+    for (final event in events) {
+      final archiveCover = await includeEventResource(
+        sourcePath: event.coverImagePath,
+        label: '封面',
+        prefix: 'assets/covers/',
+        allowedExtensions: allowedCoverImageExtensions,
+        target: allCovers,
+        origins: allCoverOrigins,
+        maxBytes: maximumFullBackupCoverBytes,
+      );
+      final archiveSound = await includeEventResource(
+        sourcePath: event.soundPath,
+        label: '音频',
+        prefix: 'assets/audio/',
+        allowedExtensions: allowedAudioFileExtensions,
+        target: allAudio,
+        origins: audioOrigins,
+        maxBytes: maximumFullBackupAudioBytes,
+      );
+      if (archiveCover != null) {
+        references.add(
+          FullBackupReference(
+            from: 'event:${event.id}',
+            to: archiveCover,
+            type: 'event_cover',
+          ),
+        );
+      }
+      if (archiveSound != null) {
+        references.add(
+          FullBackupReference(
+            from: 'event:${event.id}',
+            to: archiveSound,
+            type: 'event_sound',
+          ),
+        );
+      }
+      relativeEvents.add(
+        event.copyWith(coverImagePath: archiveCover, soundPath: archiveSound),
+      );
+    }
+    if (backgroundArchivePath != null) {
+      references.add(
+        FullBackupReference(
+          from: 'settings',
+          to: backgroundArchivePath,
+          type: 'background',
+        ),
+      );
+    }
+
+    final normalizedSettings = Map<String, dynamic>.from(settingsMap);
+    normalizedSettings.putIfAbsent('schemaVersion', () => 2);
+    if (backgroundArchivePath != null) {
+      normalizedSettings['backgroundPath'] = backgroundArchivePath;
+    } else if (normalizedSettings.containsKey('backgroundPath')) {
+      normalizedSettings['backgroundPath'] = null;
+    }
+    final settingsBytes = Uint8List.fromList(
+      utf8.encode(jsonEncode(normalizedSettings)),
+    );
+    return _FullBackupSnapshot(
+      relativeEvents: relativeEvents,
+      covers: Map<String, Uint8List>.unmodifiable(allCovers),
+      audio: Map<String, Uint8List>.unmodifiable(allAudio),
+      petBytes: petBytes,
+      settingsBytes: settingsBytes,
+      backgroundBytes: backgroundBytes,
+      backgroundArchivePath: backgroundArchivePath,
+      references: List<FullBackupReference>.unmodifiable(references),
+      sources: List<_SnapshotSource>.unmodifiable(sources.values),
+      attempt: attempt,
+    );
+  }
+
+  Future<bool> _snapshotStillCurrent(List<_SnapshotSource> sources) async {
+    for (final source in sources) {
+      try {
+        final type = await FileSystemEntity.type(
+          source.path,
+          followLinks: false,
+        );
+        if (type != FileSystemEntityType.file) {
+          return false;
+        }
+        final stat = await File(source.path).stat();
+        if (_statSignature(stat) != source.signature) {
+          return false;
+        }
+        if (source.verifyDigestOnRecheck) {
+          final bytes = await File(source.path).readAsBytes();
+          if (_sha256Hex(bytes) != source.digest) {
+            return false;
+          }
+        }
+      } on Object {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static String _statSignature(FileStat stat) {
+    return '${stat.type}:${stat.size}:'
+        '${stat.modified.toUtc().microsecondsSinceEpoch}';
+  }
+
+  static void _validatePetBytes(List<int> bytes) {
+    try {
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('pet root is not an object');
+      }
+      final version = decoded['schemaVersion'];
+      if (version is int && (version < 1 || version > 2)) {
+        throw FormatException('unsupported pet schema version $version');
+      }
+      PetCompanion.fromJson(decoded);
+    } on Object catch (error) {
+      throw FullBackupException('宠物存档无法解析，无法生成完整备份：$error');
+    }
+  }
+
+  static FullBackupFileEntry _fileEntry(
+    String path,
+    String role,
+    bool required,
+    List<int> bytes,
+  ) {
+    return FullBackupFileEntry(
+      path: path,
+      role: role,
+      required: required,
+      byteSize: bytes.length,
+      sha256: _sha256Hex(bytes),
     );
   }
 
@@ -561,14 +1186,40 @@ class FullBackupService {
       throw const FullBackupException('所选文件不是有效的 .cdbak 完整备份压缩包或已损坏。');
     }
 
-    for (final requiredName in _requiredArchiveFiles) {
-      if (!files.containsKey(requiredName)) {
-        throw FullBackupException('完整备份缺少必要文件：$requiredName');
-      }
+    if (!files.containsKey('manifest.json') ||
+        !files.containsKey('countdowns.json')) {
+      throw const FullBackupException(
+        '完整备份缺少必要文件：manifest.json 或 countdowns.json',
+      );
     }
 
     final manifest = _parseManifest(files['manifest.json']!);
-    _verifyChecksums(files, manifest);
+    if (manifest.isV2) {
+      for (final requiredName in _requiredArchiveFilesV2) {
+        if (!files.containsKey(requiredName)) {
+          throw FullBackupException('完整备份缺少必要文件：$requiredName');
+        }
+      }
+      _verifyV2ManifestFiles(files, manifest);
+    } else {
+      for (final requiredName in _requiredArchiveFilesV1) {
+        if (!files.containsKey(requiredName)) {
+          throw FullBackupException('完整备份缺少必要文件：$requiredName');
+        }
+      }
+      _verifyChecksums(files, manifest);
+      for (final name in files.keys) {
+        final allowed =
+            name == 'manifest.json' ||
+            name == 'countdowns.json' ||
+            name == 'checksums.json' ||
+            name.startsWith('assets/covers/') ||
+            name.startsWith('assets/audio/');
+        if (!allowed) {
+          throw FullBackupException('旧版备份包包含意外的文件条目：$name');
+        }
+      }
+    }
 
     final String countdownsJson;
     try {
@@ -611,11 +1262,14 @@ class FullBackupService {
 
     final coverFiles = <String, Uint8List>{};
     final audioFiles = <String, Uint8List>{};
+    final backgroundFiles = <String, Uint8List>{};
     for (final entry in files.entries) {
       if (entry.key.startsWith('assets/covers/')) {
         coverFiles[entry.key] = entry.value;
       } else if (entry.key.startsWith('assets/audio/')) {
         audioFiles[entry.key] = entry.value;
+      } else if (entry.key.startsWith(_backgroundArchivePrefix)) {
+        backgroundFiles[entry.key] = entry.value;
       }
     }
     for (final event in preview.events) {
@@ -636,6 +1290,14 @@ class FullBackupService {
         );
       }
     }
+    if (manifest.isV2) {
+      _verifyV2References(
+        manifest: manifest,
+        events: preview.events,
+        backgroundFiles: backgroundFiles,
+        files: files,
+      );
+    }
 
     return FullBackupArchive(
       manifest: manifest,
@@ -643,6 +1305,9 @@ class FullBackupService {
       events: preview.events,
       coverFiles: coverFiles,
       audioFiles: audioFiles,
+      backgroundFiles: backgroundFiles,
+      petBytes: manifest.isV2 ? files[fullBackupPetFileName] : null,
+      settingsBytes: manifest.isV2 ? files[fullBackupSettingsFileName] : null,
     );
   }
 
@@ -655,10 +1320,25 @@ class FullBackupService {
       archive.countdownsJson,
       existing: existing,
     );
+    String? petSummary;
+    final petBytes = archive.petBytes;
+    if (petBytes != null) {
+      try {
+        final decoded =
+            jsonDecode(utf8.decode(petBytes)) as Map<String, dynamic>;
+        final pet = PetCompanion.fromJson(decoded);
+        petSummary = '${pet.name} · Lv.${pet.level} · 金币 ${pet.coins}';
+      } on Object {
+        petSummary = '宠物存档已包含';
+      }
+    }
     return FullBackupInspection(
       manifest: archive.manifest,
       preview: preview,
       archiveByteCount: bytes.length,
+      petSummary: petSummary,
+      backgroundIncluded: archive.backgroundFiles.isNotEmpty,
+      hasSettings: archive.settingsBytes != null,
     );
   }
 
@@ -685,6 +1365,13 @@ class FullBackupService {
         previous.isNotEmpty) {
       throw const FullBackupException('不能用空备份完整替换现有事件，本地数据未被修改。');
     }
+    if (archive.manifest.isV2 && mode == CountdownImportMode.replace) {
+      return _importFullArchiveV2(
+        repository: repository,
+        archive: archive,
+        previous: previous,
+      );
+    }
 
     final plan = CountdownExchange.buildPlan(
       existing: previous,
@@ -702,6 +1389,7 @@ class FullBackupService {
         restoredCoverCount: 0,
         restoredAudioCount: 0,
         cleanupWarnings: const <String>[],
+        formatVersion: archive.manifest.formatVersion,
       );
     }
     final eventsToImport = mode == CountdownImportMode.merge
@@ -961,6 +1649,7 @@ class FullBackupService {
         restoredCoverCount: savedCoverPaths.length,
         restoredAudioCount: savedAudioPaths.length,
         cleanupWarnings: List<String>.unmodifiable(cleanupWarnings),
+        formatVersion: archive.manifest.formatVersion,
       );
     } on FullBackupException {
       // Resource staging or commit failures are already handled above. Errors
@@ -988,6 +1677,7 @@ class FullBackupService {
           restoredCoverCount: savedCoverPaths.length,
           restoredAudioCount: savedAudioPaths.length,
           cleanupWarnings: List<String>.unmodifiable(cleanupWarnings),
+          formatVersion: archive.manifest.formatVersion,
         );
       }
       // Unexpected failure after the journal was written but before the JSON
@@ -1039,6 +1729,614 @@ class FullBackupService {
     }
   }
 
+  Future<FullBackupImportOutcome> _importFullArchiveV2({
+    required CountdownRepository repository,
+    required FullBackupArchive archive,
+    required List<CountdownEvent> previous,
+  }) async {
+    final workspace = await _workspaceDirectory(create: true);
+    final separator = Platform.pathSeparator;
+    final stagingRoot = Directory('${workspace.path}${separator}staging');
+    final backupDirectory = Directory('${workspace.path}${separator}backups');
+    final journalFile = File(
+      '${backupDirectory.path}${separator}full-import-journal.json',
+    );
+    if (await journalFile.exists()) {
+      throw const FullBackupException('检测到尚未恢复的完整备份导入事务，请重启应用完成自动恢复后再试。');
+    }
+
+    final cleanupWarnings = <String>[];
+    final createdPaths = <String>[];
+    final plannedPaths = <String>[];
+    _PreparedTransaction? transaction;
+    var moduleHookStarted = false;
+    var journalWritten = false;
+    var modulePlans = const <_RestoreModulePlan>[];
+    var journalResources = const <_JournalResource>[];
+
+    Future<void> releaseModuleHook() async {
+      if (!moduleHookStarted) {
+        return;
+      }
+      moduleHookStarted = false;
+      try {
+        await onModuleRestoreEnd?.call();
+      } on Object catch (error) {
+        cleanupWarnings.add('恢复后刷新模块状态失败：$error');
+      }
+    }
+
+    Future<void> cleanupStagingAndJournal() async {
+      final prepared = transaction;
+      if (prepared != null) {
+        await _cleanupStagingDirectory(
+          prepared.stagingDirectory,
+          stagingRootPath: stagingRoot.path,
+        );
+      }
+      await _deleteFileQuietly(journalFile);
+    }
+
+    try {
+      // 1. Stage every resource and every module payload before touching live
+      // data. Building the complete new state first is what lets replace mode
+      // commit event + pet + settings + background as one transaction.
+      final prepared = await _prepareTransaction(
+        workspace: workspace,
+        stagingRoot: stagingRoot,
+        archive: archive,
+        eventsToImport: archive.events,
+      );
+      transaction = prepared;
+      for (final resource in prepared.resources) {
+        plannedPaths.add(resource.expectedManagedPath);
+      }
+      journalResources = prepared.resources
+          .map(
+            (resource) => _JournalResource(
+              kind: resource.kind,
+              path: resource.expectedManagedPath,
+            ),
+          )
+          .toList(growable: false);
+
+      final modulesDirectory = Directory(
+        '${prepared.stagingDirectory.path}${separator}modules',
+      );
+      final previousDirectory = Directory(
+        '${prepared.stagingDirectory.path}${separator}previous',
+      );
+      await modulesDirectory.create(recursive: true);
+      await previousDirectory.create(recursive: true);
+
+      final backgroundArchivePath = archive.backgroundArchivePath;
+      final backgroundExtension = backgroundArchivePath == null
+          ? null
+          : _archiveExtension(backgroundArchivePath);
+      final backgroundTargetPath = backgroundExtension == null
+          ? null
+          : '${workspace.path}${separator}backgrounds$separator'
+                'custom-background.$backgroundExtension';
+
+      final Map<String, dynamic> settingsMap;
+      try {
+        final decoded = jsonDecode(utf8.decode(archive.settingsBytes!));
+        if (decoded is! Map<String, dynamic>) {
+          throw const FormatException('settings root is not an object');
+        }
+        settingsMap = Map<String, dynamic>.from(decoded);
+      } on Object catch (error) {
+        throw FullBackupException('备份包中的应用设置无法解析：$error');
+      }
+      settingsMap['backgroundPath'] = backgroundTargetPath;
+      final normalizedSettingsBytes = Uint8List.fromList(
+        utf8.encode(jsonEncode(settingsMap)),
+      );
+      final newModuleBytes = <String, Uint8List>{
+        'pet': archive.petBytes!,
+        'settings': normalizedSettingsBytes,
+      };
+      if (backgroundArchivePath != null) {
+        newModuleBytes['background'] = archive.backgroundBytes!;
+      }
+      final moduleTargets = <String, String>{
+        'pet': '${workspace.path}$separator$fullBackupPetFileName',
+        'settings': '${workspace.path}$separator$fullBackupSettingsFileName',
+      };
+      if (backgroundTargetPath != null) {
+        moduleTargets['background'] = backgroundTargetPath;
+      }
+      final newStagedPaths = <String, String>{};
+      for (final entry in newModuleBytes.entries) {
+        final stagedPath =
+            '${modulesDirectory.path}$separator${entry.key}.payload';
+        final file = File(stagedPath);
+        await file.writeAsBytes(entry.value, flush: true);
+        if (_sha256Hex(await file.readAsBytes()) != _sha256Hex(entry.value)) {
+          throw FullBackupException('写入${entry.key}模块暂存文件失败。');
+        }
+        newStagedPaths[entry.key] = stagedPath;
+      }
+
+      // 2. Pause independent module writers only for the short commit window,
+      // after potentially large resource staging has already completed.
+      if (onModuleRestoreStart != null) {
+        await onModuleRestoreStart!();
+        moduleHookStarted = true;
+      }
+
+      final plans = <_RestoreModulePlan>[];
+      for (final key in newModuleBytes.keys) {
+        final targetPath = moduleTargets[key]!;
+        final previousBytes = await _readOptionalRegularFile(
+          targetPath,
+          label: '现有$key数据',
+        );
+        String? previousStagedPath;
+        String? previousDigest;
+        if (previousBytes != null) {
+          previousStagedPath =
+              '${previousDirectory.path}$separator$key.previous';
+          final previousFile = File(previousStagedPath);
+          await previousFile.writeAsBytes(previousBytes, flush: true);
+          previousDigest = _sha256Hex(await previousFile.readAsBytes());
+        }
+        plans.add(
+          _RestoreModulePlan(
+            key: key,
+            targetPath: targetPath,
+            newStagedPath: newStagedPaths[key]!,
+            newDigest: _sha256Hex(newModuleBytes[key]!),
+            previousExisted: previousBytes != null,
+            previousStagedPath: previousStagedPath,
+            previousDigest: previousDigest,
+          ),
+        );
+      }
+      modulePlans = List<_RestoreModulePlan>.unmodifiable(plans);
+
+      // Remember the previously active managed background so a successful
+      // restore can remove the old file when the backup points elsewhere or
+      // has no background at all.
+      final backgroundsDirectory = '${workspace.path}${separator}backgrounds';
+      String? previousBackgroundPath;
+      final previousSettingsPlan = plans
+          .where((plan) => plan.key == 'settings')
+          .first;
+      if (previousSettingsPlan.previousExisted &&
+          previousSettingsPlan.previousStagedPath != null) {
+        try {
+          final previousSettings = jsonDecode(
+            utf8.decode(
+              await File(previousSettingsPlan.previousStagedPath!)
+                  .readAsBytes(),
+            ),
+          ) as Map<String, dynamic>;
+          final rawPreviousBackground = previousSettings['backgroundPath'];
+          if (rawPreviousBackground is String &&
+              rawPreviousBackground.trim().isNotEmpty) {
+            final normalizedPreviousBackground = _normalizedPath(
+              rawPreviousBackground.trim(),
+            );
+            if (_isPathWithin(
+                  normalizedPreviousBackground,
+                  backgroundsDirectory,
+                ) &&
+                RegExp(_backgroundArchiveNamePattern)
+                    .hasMatch(_fileBaseName(normalizedPreviousBackground))) {
+              previousBackgroundPath = normalizedPreviousBackground;
+            }
+          }
+        } on Object {
+          // Previous settings are opaque bytes for transactional rollback;
+          // failing to parse them only skips optional old-background cleanup.
+        }
+      }
+
+      String? backupPath;
+      try {
+        backupPath = await repository.createBackupSnapshot(
+          previous,
+          reason: 'pre-full-import',
+        );
+      } on Object {
+        throw const FullBackupException('完整备份导入前自动备份失败，未修改本地数据。');
+      }
+
+      try {
+        await _writeJournalV2(
+          journalFile,
+          _ImportJournalV2(
+            transactionId: prepared.transactionId,
+            stagingDirectory: prepared.stagingDirectory.path,
+            previousCountdowns: CountdownStoreCodec.encode(previous),
+            previousEvents: previous,
+            plannedResources: journalResources,
+            moduleFiles: modulePlans,
+            newEventsDigest: _sha256Hex(
+              utf8.encode(CountdownStoreCodec.encode(archive.events)),
+            ),
+            previousEventsDigest: _sha256Hex(
+              utf8.encode(CountdownStoreCodec.encode(previous)),
+            ),
+          ),
+        );
+        journalWritten = true;
+      } on Object {
+        throw const FullBackupException('无法写入完整备份事务日志，未修改本地数据。');
+      }
+
+      // 3. Commit resources, then events, then the remaining modules. Any
+      // failure before verification rolls all three groups back together.
+      final savedCoverPaths = <String, String>{};
+      final savedAudioPaths = <String, String>{};
+      final resourceDigests = <String, String>{};
+      for (final resource in prepared.resources) {
+        final stagedBytes = await File(resource.stagedPath).readAsBytes();
+        if (stagedBytes.isEmpty) {
+          throw FullBackupException('暂存资源为空：${resource.archivePath}');
+        }
+        resourceDigests[resource.archivePath] = _sha256Hex(stagedBytes);
+        final String savedPath;
+        if (resource.kind == _ArchiveEntryKind.cover) {
+          savedPath = await coverImageStore.save(
+            eventId: resource.storageId,
+            bytes: stagedBytes,
+            extension: resource.extension,
+          );
+          savedCoverPaths[resource.archivePath] = savedPath;
+        } else {
+          savedPath = await audioFileStore.save(
+            eventId: resource.storageId,
+            bytes: stagedBytes,
+            extension: resource.extension,
+          );
+          savedAudioPaths[resource.archivePath] = savedPath;
+        }
+        resource.savedPath = savedPath;
+        createdPaths.add(savedPath);
+      }
+
+      final resolvedEvents = archive.events
+          .map(
+            (event) =>
+                _resolveImportedEvent(event, savedCoverPaths, savedAudioPaths),
+          )
+          .toList(growable: false);
+      await repository.save(resolvedEvents);
+      final reloadedEvents = await repository.load();
+      if (reloadedEvents == null ||
+          CountdownStoreCodec.encode(reloadedEvents) !=
+              CountdownStoreCodec.encode(resolvedEvents)) {
+        throw const FullBackupException('提交结果校验失败：重新读取的事件数据与恢复结果不一致。');
+      }
+
+      for (final plan in modulePlans) {
+        final newBytes = await File(plan.newStagedPath).readAsBytes();
+        if (_sha256Hex(newBytes) != plan.newDigest) {
+          throw FullBackupException('模块暂存文件校验失败：${plan.key}');
+        }
+        await _atomicReplaceBytes(
+          File(plan.targetPath),
+          newBytes,
+          tempSuffix: '.restore-${prepared.transactionId}.tmp',
+        );
+        final writtenBytes = await File(plan.targetPath).readAsBytes();
+        if (_sha256Hex(writtenBytes) != plan.newDigest) {
+          throw FullBackupException('模块写入后校验失败：${plan.key}');
+        }
+      }
+
+      // 4. Re-verify every committed file before declaring success.
+      final finalEvents = await repository.load();
+      if (finalEvents == null ||
+          CountdownStoreCodec.encode(finalEvents) !=
+              CountdownStoreCodec.encode(resolvedEvents)) {
+        throw const FullBackupException('最终校验失败：事件数据与预期不一致。');
+      }
+      for (final plan in modulePlans) {
+        final bytes = await File(plan.targetPath).readAsBytes();
+        if (_sha256Hex(bytes) != plan.newDigest) {
+          throw FullBackupException('最终校验失败：${plan.key}数据摘要不一致。');
+        }
+      }
+      for (final resource in prepared.resources) {
+        final path = resource.savedPath;
+        if (path == null ||
+            resourceDigests[resource.archivePath] == null ||
+            !await File(path).exists()) {
+          throw FullBackupException('最终校验失败：资源文件缺失：${resource.archivePath}');
+        }
+        final savedBytes = await File(path).readAsBytes();
+        if (_sha256Hex(savedBytes) != resourceDigests[resource.archivePath]) {
+          throw FullBackupException('最终校验失败：资源文件摘要不一致：${resource.archivePath}');
+        }
+      }
+
+      final previousPaths = _collectReferencedPaths(previous);
+      final finalPaths = _collectReferencedPaths(resolvedEvents);
+      try {
+        for (final entry in previousPaths.covers.entries) {
+          if (finalPaths.covers.containsKey(entry.key)) {
+            continue;
+          }
+          try {
+            await coverImageStore.delete(entry.value);
+          } on Object {
+            cleanupWarnings.add('旧封面清理失败：${entry.value}');
+          }
+        }
+        for (final entry in previousPaths.sounds.entries) {
+          if (finalPaths.sounds.containsKey(entry.key)) {
+            continue;
+          }
+          try {
+            await audioFileStore.delete(entry.value);
+          } on Object {
+            cleanupWarnings.add('旧音频清理失败：${entry.value}');
+          }
+        }
+        if (previousBackgroundPath != null &&
+            !_samePath(previousBackgroundPath, backgroundTargetPath ?? '')) {
+          try {
+            final oldBackground = File(previousBackgroundPath);
+            if (await oldBackground.exists()) {
+              await oldBackground.delete();
+            }
+          } on Object {
+            cleanupWarnings.add('旧背景图片清理失败：$previousBackgroundPath');
+          }
+        }
+      } on Object catch (error) {
+        cleanupWarnings.add('恢复已提交，但旧资源清理阶段出现异常：$error');
+      }
+
+      try {
+        await cleanupStagingAndJournal();
+        await _cleanupAllStagingDirectories(stagingRoot);
+      } on Object catch (error) {
+        cleanupWarnings.add('恢复已提交，但暂存目录或事务日志清理失败：$error');
+      }
+      await releaseModuleHook();
+      return FullBackupImportOutcome(
+        events: List<CountdownEvent>.unmodifiable(resolvedEvents),
+        mode: CountdownImportMode.replace,
+        importedCount: resolvedEvents.length,
+        skippedDuplicateCount: 0,
+        totalCount: resolvedEvents.length,
+        backupPath: backupPath,
+        restoredCoverCount: savedCoverPaths.length,
+        restoredAudioCount: savedAudioPaths.length,
+        cleanupWarnings: List<String>.unmodifiable(cleanupWarnings),
+        formatVersion: archive.manifest.formatVersion,
+        restoredPet: true,
+        restoredSettings: true,
+        restoredBackground: backgroundArchivePath != null,
+      );
+    } on Object catch (error) {
+      if (!journalWritten) {
+        await cleanupStagingAndJournal();
+        await releaseModuleHook();
+        if (error is FullBackupException) {
+          rethrow;
+        }
+        throw FullBackupException(
+          '完整备份恢复准备失败，本地数据未被修改：${_describeError(error)}',
+        );
+      }
+      final rolledBack = await _rollbackV2FromStaging(
+        repository: repository,
+        previous: previous,
+        restorePlans: modulePlans,
+        plannedResources: journalResources,
+        extraResourcePaths: createdPaths,
+      );
+      if (rolledBack) {
+        await cleanupStagingAndJournal();
+        await _cleanupAllStagingDirectories(stagingRoot);
+        await releaseModuleHook();
+        throw FullBackupException(
+          '完整备份恢复失败，已回滚到恢复前的全部模块数据：${_describeError(error)}',
+          failureState: FullBackupFailureState.rolledBack,
+        );
+      }
+      await releaseModuleHook();
+      throw FullBackupException(
+        '完整备份恢复失败，自动回滚写入也失败，请使用恢复前快照或保留的恢复日志处理：${_describeError(error)}',
+        failureState: FullBackupFailureState.rollbackFailed,
+      );
+    }
+  }
+
+  static String _describeError(Object error) {
+    return error is FullBackupException ? error.message : '$error';
+  }
+
+  Future<void> _writeJournalV2(File file, _ImportJournalV2 journal) async {
+    await file.parent.create(recursive: true);
+    final payload = <String, Object>{
+      'journalVersion': 2,
+      'transactionId': journal.transactionId,
+      'stagingDirectory': journal.stagingDirectory,
+      'previousCountdowns': journal.previousCountdowns,
+      'newEventsDigest': journal.newEventsDigest,
+      'previousEventsDigest': journal.previousEventsDigest,
+      'plannedResources': journal.plannedResources
+          .map(
+            (resource) => <String, Object>{
+              'kind': resource.kind == _ArchiveEntryKind.cover
+                  ? 'cover'
+                  : 'sound',
+              'path': resource.path,
+            },
+          )
+          .toList(growable: false),
+      'moduleFiles': journal.moduleFiles
+          .map(
+            (plan) => <String, Object?>{
+              'key': plan.key,
+              'targetPath': plan.targetPath,
+              'newStagedPath': plan.newStagedPath,
+              'newDigest': plan.newDigest,
+              'previousExisted': plan.previousExisted,
+              'previousStagedPath': plan.previousStagedPath,
+              'previousDigest': plan.previousDigest,
+            },
+          )
+          .toList(growable: false),
+    };
+    final temporary = File('${file.path}.tmp');
+    try {
+      await temporary.writeAsString(jsonEncode(payload), flush: true);
+      if (await file.exists()) {
+        await file.delete();
+      }
+      await temporary.rename(file.path);
+    } on Object {
+      await deleteTemporaryArtifactQuietly(temporary);
+      rethrow;
+    }
+  }
+
+  Future<Uint8List?> _readOptionalRegularFile(
+    String path, {
+    required String label,
+  }) async {
+    final type = await FileSystemEntity.type(path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) {
+      return null;
+    }
+    if (type != FileSystemEntityType.file) {
+      throw FullBackupException('$label不是普通文件：$path');
+    }
+    try {
+      return await File(path).readAsBytes();
+    } on Object catch (error) {
+      throw FullBackupException('$label读取失败：$error');
+    }
+  }
+
+  Future<void> _atomicReplaceBytes(
+    File target,
+    List<int> bytes, {
+    required String tempSuffix,
+  }) async {
+    await target.parent.create(recursive: true);
+    final temporary = File('${target.path}$tempSuffix');
+    try {
+      await temporary.writeAsBytes(bytes, flush: true);
+      final persisted = await temporary.readAsBytes();
+      if (persisted.length != bytes.length ||
+          _sha256Hex(persisted) != _sha256Hex(bytes)) {
+        throw const FileSystemException('暂存模块文件回读校验失败。');
+      }
+      try {
+        await temporary.rename(target.path);
+      } on FileSystemException {
+        if (await target.exists()) {
+          await target.delete();
+        }
+        await temporary.rename(target.path);
+      }
+    } on Object {
+      await deleteTemporaryArtifactQuietly(temporary);
+      rethrow;
+    }
+  }
+
+  Future<bool> _rollbackV2FromStaging({
+    required CountdownRepository repository,
+    required List<CountdownEvent> previous,
+    required List<_RestoreModulePlan> restorePlans,
+    required List<_JournalResource> plannedResources,
+    Iterable<String> extraResourcePaths = const <String>[],
+  }) async {
+    var ok = true;
+    try {
+      for (final plan in restorePlans) {
+        try {
+          if (plan.previousExisted) {
+            final stagedPath = plan.previousStagedPath;
+            final previousDigest = plan.previousDigest;
+            if (previousDigest == null) {
+              ok = false;
+              continue;
+            }
+            // If startup recovery already restored (and cleaned) this module,
+            // the live target matches the previous digest and rollback can be
+            // idempotent even if the staged snapshot no longer exists.
+            if (await _moduleMatchesDigest(plan.targetPath, previousDigest)) {
+              continue;
+            }
+            if (stagedPath == null || !await File(stagedPath).exists()) {
+              ok = false;
+              continue;
+            }
+            final bytes = await File(stagedPath).readAsBytes();
+            if (_sha256Hex(bytes) != previousDigest) {
+              ok = false;
+              continue;
+            }
+            await _atomicReplaceBytes(
+              File(plan.targetPath),
+              bytes,
+              tempSuffix:
+                  '.rollback-${DateTime.now().microsecondsSinceEpoch}.tmp',
+            );
+            if (!await _moduleMatchesDigest(plan.targetPath, previousDigest)) {
+              ok = false;
+            }
+          } else if (await File(plan.targetPath).exists()) {
+            await File(plan.targetPath).delete();
+          }
+        } on Object {
+          ok = false;
+        }
+      }
+      for (final resource in plannedResources) {
+        if (resource.kind == _ArchiveEntryKind.cover) {
+          try {
+            await coverImageStore.delete(resource.path);
+          } on Object {
+            // Best effort; orphan resource scan can clean it up later.
+          }
+        } else {
+          try {
+            await audioFileStore.delete(resource.path);
+          } on Object {
+            // Best effort; orphan resource scan can clean it up later.
+          }
+        }
+      }
+      for (final path in extraResourcePaths) {
+        try {
+          await coverImageStore.delete(path);
+        } on Object {
+          // Try audio store as well; managed stores validate paths.
+        }
+        try {
+          await audioFileStore.delete(path);
+        } on Object {
+          // Best effort cleanup of a store-specific saved path.
+        }
+      }
+      try {
+        await repository.save(previous);
+        final reloaded = await repository.load();
+        if (reloaded == null ||
+            CountdownStoreCodec.encode(reloaded) !=
+                CountdownStoreCodec.encode(previous)) {
+          ok = false;
+        }
+      } on Object {
+        ok = false;
+      }
+    } on Object {
+      ok = false;
+    }
+    return ok;
+  }
+
   /// Recovers a full-backup import that was interrupted by an app crash or
   /// power loss. Called before the repository is loaded.
   Future<FullBackupRecoveryResult> recoverInterruptedImport({
@@ -1058,9 +2356,23 @@ class FullBackupService {
       return const FullBackupRecoveryResult();
     }
 
-    final _ImportJournal journal;
+    final _ImportJournal? journal;
     try {
       final raw = await journalFile.readAsString();
+      final probe = jsonDecode(raw);
+      if (probe is Map<String, dynamic> && probe['journalVersion'] == 2) {
+        final journalV2 = _parseJournalV2(
+          raw,
+          workspacePath: workspace.path,
+          stagingRootPath: stagingRoot.path,
+        );
+        return await _recoverInterruptedImportV2(
+          repository: repository,
+          journal: journalV2,
+          journalFile: journalFile,
+          stagingRoot: stagingRoot,
+        );
+      }
       journal = _parseJournal(
         raw,
         workspacePath: workspace.path,
@@ -1124,6 +2436,321 @@ class FullBackupService {
       throw const FullBackupException(
         '检测到未完成的完整备份导入，但自动回滚事件数据失败；恢复日志已保留，请勿删除备份。',
       );
+    }
+
+    await _deleteFileQuietly(journalFile);
+    await _cleanupStagingDirectory(
+      Directory(journal.stagingDirectory),
+      stagingRootPath: stagingRoot.path,
+    );
+    await _cleanupAllStagingDirectories(stagingRoot);
+    return FullBackupRecoveryResult(
+      handled: true,
+      rolledBack: true,
+      restoredEventCount: journal.previousEvents.length,
+      deletedResourceCount: deletedResources,
+    );
+  }
+
+  _ImportJournalV2 _parseJournalV2(
+    String raw, {
+    required String workspacePath,
+    required String stagingRootPath,
+  }) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      throw const FullBackupException('完整备份自动恢复日志不是有效的 JSON，未修改本地数据。');
+    }
+    if (decoded is! Map<String, dynamic> || decoded['journalVersion'] != 2) {
+      throw const FullBackupException('完整备份自动恢复日志版本无效，未修改本地数据。');
+    }
+    final transactionId = decoded['transactionId'];
+    final stagingDirectory = decoded['stagingDirectory'];
+    final previousCountdowns = decoded['previousCountdowns'];
+    final rawResources = decoded['plannedResources'];
+    final rawModuleFiles = decoded['moduleFiles'];
+    final newEventsDigest = decoded['newEventsDigest'];
+    final previousEventsDigest = decoded['previousEventsDigest'];
+    if (transactionId is! String ||
+        transactionId.isEmpty ||
+        !_safeTransactionIdPattern.hasMatch(transactionId) ||
+        stagingDirectory is! String ||
+        previousCountdowns is! String ||
+        rawResources is! List<Object?> ||
+        rawModuleFiles is! List<Object?> ||
+        newEventsDigest is! String ||
+        !_sha256Pattern.hasMatch(newEventsDigest) ||
+        previousEventsDigest is! String ||
+        !_sha256Pattern.hasMatch(previousEventsDigest)) {
+      throw const FullBackupException('完整备份自动恢复日志字段无效，未修改本地数据。');
+    }
+    if (!_isPathWithin(stagingDirectory, stagingRootPath) ||
+        _samePath(
+          _normalizedPath(stagingDirectory),
+          _normalizedPath(stagingRootPath),
+        )) {
+      throw const FullBackupException('完整备份自动恢复日志的暂存路径不合法，未修改本地数据。');
+    }
+    final List<CountdownEvent> previousEvents;
+    try {
+      previousEvents = CountdownStoreCodec.decode(previousCountdowns).events;
+    } on FormatException {
+      throw const FullBackupException('完整备份自动恢复日志中的事件快照无效，未修改本地数据。');
+    }
+
+    final coversDirectory = '$workspacePath${Platform.pathSeparator}covers';
+    final soundsDirectory = '$workspacePath${Platform.pathSeparator}sounds';
+    final resources = <_JournalResource>[];
+    for (final item in rawResources) {
+      if (item is! Map<String, dynamic>) {
+        throw const FullBackupException('完整备份自动恢复日志的资源条目无效，未修改本地数据。');
+      }
+      final kindName = item['kind'];
+      final path = item['path'];
+      if (path is! String) {
+        throw const FullBackupException('完整备份自动恢复日志的资源路径无效，未修改本地数据。');
+      }
+      final _ArchiveEntryKind kind;
+      final String managedDirectory;
+      final Set<String> allowedExtensions;
+      if (kindName == 'cover') {
+        kind = _ArchiveEntryKind.cover;
+        managedDirectory = coversDirectory;
+        allowedExtensions = allowedCoverImageExtensions;
+      } else if (kindName == 'sound') {
+        kind = _ArchiveEntryKind.audio;
+        managedDirectory = soundsDirectory;
+        allowedExtensions = allowedAudioFileExtensions;
+      } else {
+        throw const FullBackupException('完整备份自动恢复日志的资源类型无效，未修改本地数据。');
+      }
+      if (!_isPathWithin(path, managedDirectory) ||
+          _samePath(_normalizedPath(path), _normalizedPath(managedDirectory))) {
+        throw const FullBackupException('完整备份自动恢复日志的资源路径超出受管目录，未修改本地数据。');
+      }
+      final fileName = _fileBaseName(path);
+      final extension = _extensionOfFileName(fileName);
+      if (!_safeArchiveFilePattern.hasMatch(fileName) ||
+          !allowedExtensions.contains(extension)) {
+        throw const FullBackupException('完整备份自动恢复日志的资源文件名不合法，未修改本地数据。');
+      }
+      resources.add(_JournalResource(kind: kind, path: path));
+    }
+
+    final petTarget =
+        '$workspacePath${Platform.pathSeparator}$fullBackupPetFileName';
+    final settingsTarget =
+        '$workspacePath${Platform.pathSeparator}$fullBackupSettingsFileName';
+    final backgroundsDirectory =
+        '$workspacePath${Platform.pathSeparator}backgrounds';
+    final modules = <_RestoreModulePlan>[];
+    final seenKeys = <String>{};
+    for (final item in rawModuleFiles) {
+      if (item is! Map<String, dynamic>) {
+        throw const FullBackupException('完整备份自动恢复日志的模块条目无效，未修改本地数据。');
+      }
+      final key = item['key'];
+      final targetPath = item['targetPath'];
+      final newStagedPath = item['newStagedPath'];
+      final newDigest = item['newDigest'];
+      final previousExisted = item['previousExisted'];
+      final previousStagedPath = item['previousStagedPath'];
+      final previousDigest = item['previousDigest'];
+      if (key is! String ||
+          !const <String>{'pet', 'settings', 'background'}.contains(key) ||
+          !seenKeys.add(key) ||
+          targetPath is! String ||
+          newStagedPath is! String ||
+          newDigest is! String ||
+          !_sha256Pattern.hasMatch(newDigest) ||
+          previousExisted is! bool) {
+        throw const FullBackupException('完整备份自动恢复日志的模块字段无效，未修改本地数据。');
+      }
+      final targetValid = switch (key) {
+        'pet' => _samePath(
+          _normalizedPath(targetPath),
+          _normalizedPath(petTarget),
+        ),
+        'settings' => _samePath(
+          _normalizedPath(targetPath),
+          _normalizedPath(settingsTarget),
+        ),
+        'background' =>
+          _isPathWithin(targetPath, backgroundsDirectory) &&
+              RegExp(_backgroundArchiveNamePattern)
+                  .hasMatch(_fileBaseName(targetPath)),
+        _ => false,
+      };
+      if (!targetValid ||
+          !_isPathWithin(newStagedPath, stagingDirectory) ||
+          _samePath(
+            _normalizedPath(newStagedPath),
+            _normalizedPath(stagingDirectory),
+          )) {
+        throw const FullBackupException('完整备份自动恢复日志的模块路径不合法，未修改本地数据。');
+      }
+      if (previousExisted) {
+        if (previousStagedPath is! String ||
+            previousDigest is! String ||
+            !_sha256Pattern.hasMatch(previousDigest) ||
+            !_isPathWithin(previousStagedPath, stagingDirectory)) {
+          throw const FullBackupException('完整备份自动恢复日志的模块回滚快照无效，未修改本地数据。');
+        }
+      } else if (previousStagedPath != null || previousDigest != null) {
+        throw const FullBackupException('完整备份自动恢复日志的模块回滚快照无效，未修改本地数据。');
+      }
+      modules.add(
+        _RestoreModulePlan(
+          key: key,
+          targetPath: targetPath,
+          newStagedPath: newStagedPath,
+          newDigest: newDigest,
+          previousExisted: previousExisted,
+          previousStagedPath: previousStagedPath as String?,
+          previousDigest: previousDigest as String?,
+        ),
+      );
+    }
+    if (!seenKeys.containsAll(const <String>{'pet', 'settings'})) {
+      throw const FullBackupException('完整备份自动恢复日志缺少必需的模块恢复项，未修改本地数据。');
+    }
+    return _ImportJournalV2(
+      transactionId: transactionId,
+      stagingDirectory: stagingDirectory,
+      previousCountdowns: previousCountdowns,
+      previousEvents: previousEvents,
+      plannedResources: resources,
+      moduleFiles: modules,
+      newEventsDigest: newEventsDigest,
+      previousEventsDigest: previousEventsDigest,
+    );
+  }
+
+  Future<bool> _moduleMatchesDigest(String path, String digest) async {
+    try {
+      final type = await FileSystemEntity.type(path, followLinks: false);
+      if (type != FileSystemEntityType.file) {
+        return false;
+      }
+      return _sha256Hex(await File(path).readAsBytes()) == digest;
+    } on Object {
+      return false;
+    }
+  }
+
+  Future<bool> _moduleMatchesPrevious(_RestoreModulePlan plan) async {
+    if (!plan.previousExisted) {
+      return await FileSystemEntity.type(plan.targetPath, followLinks: false) ==
+          FileSystemEntityType.notFound;
+    }
+    final digest = plan.previousDigest;
+    return digest != null &&
+        await _moduleMatchesDigest(plan.targetPath, digest);
+  }
+
+  Future<FullBackupRecoveryResult> _recoverInterruptedImportV2({
+    required CountdownRepository repository,
+    required _ImportJournalV2 journal,
+    required File journalFile,
+    required Directory stagingRoot,
+  }) async {
+    final List<CountdownEvent>? current;
+    try {
+      current = await repository.load();
+    } on Object {
+      // Leave the journal in place so recovery can retry after storage recovers.
+      rethrow;
+    }
+    final previousEncoded = CountdownStoreCodec.encode(journal.previousEvents);
+    final currentIsPrevious =
+        current == null ||
+        CountdownStoreCodec.encode(current) == previousEncoded;
+
+    var allModulesNew = true;
+    var allModulesPrevious = true;
+    for (final plan in journal.moduleFiles) {
+      if (!await _moduleMatchesDigest(plan.targetPath, plan.newDigest)) {
+        allModulesNew = false;
+      }
+      if (!await _moduleMatchesPrevious(plan)) {
+        allModulesPrevious = false;
+      }
+    }
+
+    if (!currentIsPrevious && allModulesNew) {
+      await _deleteFileQuietly(journalFile);
+      await _cleanupStagingDirectory(
+        Directory(journal.stagingDirectory),
+        stagingRootPath: stagingRoot.path,
+      );
+      await _cleanupAllStagingDirectories(stagingRoot);
+      return FullBackupRecoveryResult(
+        handled: true,
+        rolledBack: false,
+        restoredEventCount: current.length,
+      );
+    }
+
+    // Partial or uncommitted restore: every module, including event JSON, is
+    // returned to the exact pre-restore snapshot before the journal is removed.
+    if (!currentIsPrevious) {
+      try {
+        await repository.save(journal.previousEvents);
+        final verified = await repository.load();
+        if (verified == null ||
+            CountdownStoreCodec.encode(verified) != previousEncoded) {
+          throw StateError('Restored event data verification failed.');
+        }
+      } on Object {
+        throw const FullBackupException(
+          '检测到未完成的完整备份恢复，但自动回滚事件数据失败；恢复日志已保留，请勿删除备份。',
+        );
+      }
+    }
+
+    var deletedResources = 0;
+    for (final resource in journal.plannedResources) {
+      try {
+        if (resource.kind == _ArchiveEntryKind.cover) {
+          await coverImageStore.delete(resource.path);
+        } else {
+          await audioFileStore.delete(resource.path);
+        }
+        deletedResources += 1;
+      } on Object {
+        // Best-effort cleanup; verification below handles remaining state.
+      }
+    }
+
+    for (final plan in journal.moduleFiles) {
+      try {
+        if (plan.previousExisted) {
+          final previousBytes = await File(plan.previousStagedPath!)
+              .readAsBytes();
+          if (_sha256Hex(previousBytes) != plan.previousDigest!) {
+            throw StateError('Previous module snapshot digest mismatch.');
+          }
+          await _atomicReplaceBytes(
+            File(plan.targetPath),
+            previousBytes,
+            tempSuffix: '.recover-${journal.transactionId}.tmp',
+          );
+        } else if (await File(plan.targetPath).exists()) {
+          await File(plan.targetPath).delete();
+        }
+        if (!await _moduleMatchesPrevious(plan)) {
+          throw StateError('Module rollback verification failed.');
+        }
+      } on Object {
+        throw const FullBackupException(
+          '检测到未完成的完整备份恢复，但自动回滚宠物、设置或背景失败；恢复日志已保留，请勿删除备份。',
+        );
+      }
+    }
+    if (allModulesPrevious && currentIsPrevious) {
+      // Already rolled back before a crash during recovery; cleanup only.
     }
 
     await _deleteFileQuietly(journalFile);
@@ -1355,8 +2982,23 @@ class FullBackupService {
           referencedAudioPaths.add(soundPath);
         }
       }
+      final archiveReferencedAudioPaths = <String>{};
+      for (final event in archive.events) {
+        final soundPath = event.soundPath;
+        if (soundPath != null && soundPath.isNotEmpty) {
+          archiveReferencedAudioPaths.add(soundPath);
+        }
+      }
+      final standaloneAudioPaths = archive.manifest.isV2
+          ? archive.audioFiles.keys
+                .where((path) => !archiveReferencedAudioPaths.contains(path))
+                .toSet()
+          : const <String>{};
       final sortedCoverRefs = referencedCoverPaths.toList()..sort();
-      final sortedAudioRefs = referencedAudioPaths.toList()..sort();
+      final sortedAudioRefs = (<String>{
+        ...referencedAudioPaths,
+        ...standaloneAudioPaths,
+      }.toList()..sort());
       final coversDirectory =
           '${workspace.path}${Platform.pathSeparator}covers';
       final soundsDirectory =
@@ -1424,59 +3066,6 @@ class FullBackupService {
     }
   }
 
-  Future<String> _readResourceForExport({
-    required String path,
-    required _ArchiveEntryKind kind,
-    required Map<String, Uint8List> archiveFiles,
-    required Map<String, String> origins,
-  }) async {
-    final label = kind == _ArchiveEntryKind.cover ? '封面' : '音频';
-    final fileName = _fileBaseName(path);
-    if (!_safeArchiveFilePattern.hasMatch(fileName)) {
-      throw FullBackupException('$label文件名无效，无法完整备份：$path');
-    }
-    final extension = _extensionOfFileName(fileName);
-    final allowed = kind == _ArchiveEntryKind.cover
-        ? allowedCoverImageExtensions
-        : allowedAudioFileExtensions;
-    if (!allowed.contains(extension)) {
-      throw FullBackupException('$label文件格式不受支持，无法完整备份：$path');
-    }
-    final prefix = kind == _ArchiveEntryKind.cover
-        ? 'assets/covers/'
-        : 'assets/audio/';
-    final archivePath = '$prefix$fileName';
-    final normalizedSource = _normalizedPath(path);
-    final existingOrigin = origins[archivePath];
-    if (existingOrigin != null) {
-      if (existingOrigin != normalizedSource) {
-        throw FullBackupException('不同事件引用了同名但路径不同的$label文件：$fileName');
-      }
-      return archivePath;
-    }
-    final file = File(path);
-    if (!await file.exists()) {
-      throw FullBackupException('$label文件不存在，无法完整备份：$path');
-    }
-    final length = await file.length();
-    final limit = kind == _ArchiveEntryKind.cover
-        ? maximumFullBackupCoverBytes
-        : maximumFullBackupAudioBytes;
-    if (length <= 0) {
-      throw FullBackupException('$label文件为空，无法完整备份：$path');
-    }
-    if (length > limit) {
-      throw FullBackupException('$label文件超过完整备份允许的大小：$path');
-    }
-    final bytes = await file.readAsBytes();
-    if (bytes.isEmpty || bytes.length > limit) {
-      throw FullBackupException('$label文件读取失败或超过大小限制：$path');
-    }
-    origins[archivePath] = normalizedSource;
-    archiveFiles[archivePath] = bytes;
-    return archivePath;
-  }
-
   static void _validateEventsForExport(List<CountdownEvent> events) {
     final ids = <String>{};
     for (final event in events) {
@@ -1526,9 +3115,11 @@ class FullBackupService {
     if (rawFormatVersion is! int) {
       throw const FullBackupException('manifest.json 缺少有效的 formatVersion 字段。');
     }
-    if (rawFormatVersion != fullBackupFormatVersion) {
+    if (rawFormatVersion != legacyFullBackupFormatVersion &&
+        rawFormatVersion != fullBackupFormatVersion) {
       throw FullBackupException(
-        '不支持的完整备份格式版本：$rawFormatVersion（当前仅支持 $fullBackupFormatVersion）。',
+        '不支持的完整备份格式版本：$rawFormatVersion'
+        '（当前支持 $legacyFullBackupFormatVersion 和 $fullBackupFormatVersion）。',
       );
     }
     final appName = json['appName'];
@@ -1542,14 +3133,348 @@ class FullBackupService {
     if (createdAt == null) {
       throw const FullBackupException('manifest.json 缺少有效的 createdAt 字段。');
     }
+    final eventCount = _requireCount(json, 'eventCount');
+    final coverCount = _requireCount(json, 'coverCount');
+    final audioCount = _requireCount(json, 'audioCount');
+    if (rawFormatVersion == legacyFullBackupFormatVersion) {
+      return FullBackupManifest(
+        formatVersion: rawFormatVersion,
+        appName: appName,
+        createdAt: createdAt.toUtc(),
+        eventCount: eventCount,
+        coverCount: coverCount,
+        audioCount: audioCount,
+      );
+    }
+
+    final appVersion = json['appVersion'];
+    if (appVersion is! String || appVersion.trim().isEmpty) {
+      throw const FullBackupException('manifest.json 缺少有效的 appVersion 字段。');
+    }
+    final dataFiles = _parseManifestFileEntries(
+      json['dataFiles'],
+      label: 'dataFiles',
+    );
+    final resourceFiles = _parseManifestFileEntries(
+      json['resourceFiles'],
+      label: 'resourceFiles',
+    );
+    final rawReferences = json['references'];
+    if (rawReferences is! List<Object?>) {
+      throw const FullBackupException('manifest.json 缺少有效的 references 列表。');
+    }
+    final references = <FullBackupReference>[];
+    for (final item in rawReferences) {
+      if (item is! Map<String, dynamic>) {
+        throw const FullBackupException('manifest.json 的引用关系条目无效。');
+      }
+      final from = item['from'];
+      final to = item['to'];
+      final type = item['type'];
+      if (from is! String ||
+          from.isEmpty ||
+          to is! String ||
+          to.isEmpty ||
+          type is! String ||
+          !const <String>{
+            'event_cover',
+            'event_sound',
+            'background',
+          }.contains(type)) {
+        throw const FullBackupException('manifest.json 的引用关系字段无效。');
+      }
+      references.add(FullBackupReference(from: from, to: to, type: type));
+    }
+    final rawRevisions = json['moduleRevisions'];
+    if (rawRevisions is! Map<String, dynamic>) {
+      throw const FullBackupException('manifest.json 缺少有效的 moduleRevisions。');
+    }
+    final revisions = <String, String>{};
+    for (final entry in rawRevisions.entries) {
+      final value = entry.value;
+      if (entry.key.isEmpty || value is! String) {
+        throw const FullBackupException(
+          'manifest.json 的 moduleRevisions 字段无效。',
+        );
+      }
+      revisions[entry.key] = value;
+    }
+    final snapshotAttempt = json['snapshotAttempt'];
+    if (snapshotAttempt is! int || snapshotAttempt < 1) {
+      throw const FullBackupException('manifest.json 的 snapshotAttempt 字段无效。');
+    }
     return FullBackupManifest(
       formatVersion: rawFormatVersion,
       appName: appName,
+      appVersion: appVersion,
       createdAt: createdAt.toUtc(),
-      eventCount: _requireCount(json, 'eventCount'),
-      coverCount: _requireCount(json, 'coverCount'),
-      audioCount: _requireCount(json, 'audioCount'),
+      eventCount: eventCount,
+      coverCount: coverCount,
+      audioCount: audioCount,
+      dataFiles: List<FullBackupFileEntry>.unmodifiable(dataFiles),
+      resourceFiles: List<FullBackupFileEntry>.unmodifiable(resourceFiles),
+      references: List<FullBackupReference>.unmodifiable(references),
+      moduleRevisions: Map<String, String>.unmodifiable(revisions),
+      snapshotAttempt: snapshotAttempt,
     );
+  }
+
+  static List<FullBackupFileEntry> _parseManifestFileEntries(
+    Object? raw, {
+    required String label,
+  }) {
+    if (raw is! List<Object?>) {
+      throw FullBackupException('manifest.json 缺少有效的 $label 列表。');
+    }
+    final entries = <FullBackupFileEntry>[];
+    for (final item in raw) {
+      if (item is! Map<String, dynamic>) {
+        throw FullBackupException('manifest.json 的 $label 条目无效。');
+      }
+      final path = item['path'];
+      final role = item['role'];
+      final required = item['required'];
+      final byteSize = item['byteSize'];
+      final sha256Value = item['sha256'];
+      if (path is! String ||
+          path.isEmpty ||
+          role is! String ||
+          required is! bool ||
+          byteSize is! int ||
+          byteSize < 0 ||
+          sha256Value is! String ||
+          !_sha256Pattern.hasMatch(sha256Value)) {
+        throw FullBackupException('manifest.json 的 $label 文件条目字段无效。');
+      }
+      final rolePathValid = switch (role) {
+        'events' => path == 'countdowns.json',
+        'pet' => path == fullBackupPetFileName,
+        'settings' => path == fullBackupSettingsFileName,
+        'cover' => _isAllowedResourceArchivePath(
+          path,
+          'assets/covers/',
+          allowedCoverImageExtensions,
+        ),
+        'audio' => _isAllowedResourceArchivePath(
+          path,
+          'assets/audio/',
+          allowedAudioFileExtensions,
+        ),
+        'background' => _isAllowedBackgroundArchivePath(path),
+        _ => false,
+      };
+      if (!rolePathValid) {
+        throw FullBackupException('manifest.json 的 $label 文件角色或路径无效：$path');
+      }
+      entries.add(
+        FullBackupFileEntry(
+          path: path,
+          role: role,
+          required: required,
+          byteSize: byteSize,
+          sha256: sha256Value,
+        ),
+      );
+    }
+    return entries;
+  }
+
+  static void _verifyV2ManifestFiles(
+    Map<String, Uint8List> files,
+    FullBackupManifest manifest,
+  ) {
+    final allEntries = <FullBackupFileEntry>[
+      ...manifest.dataFiles,
+      ...manifest.resourceFiles,
+    ];
+    final seenPaths = <String>{};
+    for (final entry in allEntries) {
+      if (!seenPaths.add(entry.path)) {
+        throw FullBackupException('manifest.json 包含重复的文件条目：${entry.path}');
+      }
+    }
+    final expectedDataRoles = <String, String>{
+      'events': 'countdowns.json',
+      'pet': fullBackupPetFileName,
+      'settings': fullBackupSettingsFileName,
+    };
+    for (final mapEntry in expectedDataRoles.entries) {
+      final matches = manifest.dataFiles
+          .where((entry) => entry.role == mapEntry.key)
+          .toList(growable: false);
+      if (matches.length != 1 ||
+          matches.single.path != mapEntry.value ||
+          !matches.single.required) {
+        throw FullBackupException('manifest.json 缺少必需的${mapEntry.key}数据文件定义。');
+      }
+    }
+    for (final entry in manifest.dataFiles) {
+      if (!entry.required || !expectedDataRoles.containsKey(entry.role)) {
+        throw FullBackupException(
+          'manifest.json 的 dataFiles 条目无效：${entry.path}',
+        );
+      }
+    }
+
+    var coverCount = 0;
+    var audioCount = 0;
+    var backgroundCount = 0;
+    for (final entry in manifest.resourceFiles) {
+      switch (entry.role) {
+        case 'cover':
+          coverCount += 1;
+          break;
+        case 'audio':
+          audioCount += 1;
+          if (!entry.required) {
+            throw FullBackupException('自定义音频资源必须标记为必需：${entry.path}');
+          }
+          break;
+        case 'background':
+          backgroundCount += 1;
+          if (!entry.required) {
+            throw FullBackupException('背景图片资源必须标记为必需：${entry.path}');
+          }
+          break;
+        default:
+          throw FullBackupException('manifest.json 的资源角色无效：${entry.role}');
+      }
+    }
+    if (backgroundCount > 1) {
+      throw const FullBackupException('manifest.json 包含多个背景图片资源。');
+    }
+    if (manifest.coverCount != coverCount) {
+      throw const FullBackupException('manifest.json 记录的封面数量与文件清单不一致。');
+    }
+    if (manifest.audioCount != audioCount) {
+      throw const FullBackupException('manifest.json 记录的音频数量与文件清单不一致。');
+    }
+
+    final actualPaths = files.keys
+        .where((path) => path != 'manifest.json')
+        .toSet();
+    if (actualPaths.length != allEntries.length ||
+        !actualPaths.containsAll(seenPaths)) {
+      final missing = seenPaths.difference(actualPaths);
+      if (missing.isNotEmpty) {
+        throw FullBackupException(
+          '完整备份缺少 manifest.json 列出的文件：${missing.join('、')}',
+        );
+      }
+      final unexpected = actualPaths.difference(seenPaths);
+      throw FullBackupException(
+        '备份包包含 manifest.json 未列出的文件：${unexpected.join('、')}',
+      );
+    }
+    for (final entry in allEntries) {
+      final bytes = files[entry.path];
+      if (bytes == null) {
+        throw FullBackupException('完整备份缺少 manifest.json 列出的文件：${entry.path}');
+      }
+      if (bytes.length != entry.byteSize) {
+        throw FullBackupException('文件大小与 manifest.json 不一致：${entry.path}');
+      }
+      if (_sha256Hex(bytes) != entry.sha256) {
+        throw FullBackupException(
+          '文件 SHA-256 与 manifest.json 不一致：${entry.path}',
+        );
+      }
+    }
+
+    final petBytes = files[fullBackupPetFileName]!;
+    try {
+      final decoded = jsonDecode(utf8.decode(petBytes));
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('pet root is not an object');
+      }
+      final version = decoded['schemaVersion'];
+      if (version is int && (version < 1 || version > 2)) {
+        throw FormatException('unsupported pet schema version $version');
+      }
+      PetCompanion.fromJson(decoded);
+    } on Object catch (error) {
+      throw FullBackupException('备份包中的宠物存档无效：$error');
+    }
+
+    final settings = _decodeJsonMap(
+      files[fullBackupSettingsFileName]!,
+      fullBackupSettingsFileName,
+    );
+    final schemaVersion = settings['schemaVersion'];
+    if (schemaVersion != null &&
+        (schemaVersion is! int || schemaVersion < 1 || schemaVersion > 2)) {
+      throw const FullBackupException('备份包中的应用设置版本不受支持。');
+    }
+    final backgroundPath = settings['backgroundPath'];
+    if (backgroundPath != null && backgroundPath is! String) {
+      throw const FullBackupException('备份包中的应用设置背景路径字段无效。');
+    }
+    final backgroundEntry = manifest.resourceFiles
+        .where((entry) => entry.role == 'background')
+        .firstOrNull;
+    if (backgroundEntry == null) {
+      if (backgroundPath != null && (backgroundPath as String).isNotEmpty) {
+        throw const FullBackupException(
+          '备份包中的应用设置引用了背景图片，但 manifest.json 未列出背景资源。',
+        );
+      }
+    } else if (backgroundPath != backgroundEntry.path) {
+      throw const FullBackupException('备份包中的应用设置背景路径与 manifest.json 资源清单不一致。');
+    }
+  }
+
+  static void _verifyV2References({
+    required FullBackupManifest manifest,
+    required List<CountdownEvent> events,
+    required Map<String, Uint8List> backgroundFiles,
+    required Map<String, Uint8List> files,
+  }) {
+    final allowedTargets = <String>{
+      ...manifest.resourceFiles.map((entry) => entry.path),
+    };
+    final expected = <String>{};
+    for (final event in events) {
+      final coverPath = event.coverImagePath;
+      if (coverPath != null && coverPath.isNotEmpty) {
+        expected.add('event:${event.id}|$coverPath|event_cover');
+      }
+      final soundPath = event.soundPath;
+      if (soundPath != null && soundPath.isNotEmpty) {
+        expected.add('event:${event.id}|$soundPath|event_sound');
+      }
+    }
+    final settings = _decodeJsonMap(
+      files[fullBackupSettingsFileName]!,
+      fullBackupSettingsFileName,
+    );
+    final settingsBackgroundPath = settings['backgroundPath'];
+    final backgroundPaths = backgroundFiles.keys.toSet();
+    if (backgroundPaths.isNotEmpty) {
+      if (backgroundPaths.length != 1 ||
+          settingsBackgroundPath != backgroundPaths.single) {
+        throw const FullBackupException('备份包的背景引用关系与文件清单不一致。');
+      }
+      expected.add('settings|${backgroundPaths.single}|background');
+    } else if (settingsBackgroundPath != null &&
+        (settingsBackgroundPath as String).isNotEmpty) {
+      throw const FullBackupException('备份包缺少设置引用的背景图片。');
+    }
+
+    final actual = <String>{};
+    for (final reference in manifest.references) {
+      if (!allowedTargets.contains(reference.to)) {
+        throw FullBackupException(
+          'manifest.json 的引用关系指向了未列出的文件：${reference.to}',
+        );
+      }
+      final key = '${reference.from}|${reference.to}|${reference.type}';
+      if (!actual.add(key)) {
+        throw FullBackupException('manifest.json 包含重复的引用关系：$key');
+      }
+    }
+    if (actual.length != expected.length || !actual.containsAll(expected)) {
+      throw const FullBackupException('manifest.json 的引用关系与事件及资源实际引用不一致。');
+    }
   }
 
   static void _verifyChecksums(
@@ -1702,7 +3627,9 @@ class FullBackupService {
   static _ArchiveEntryKind? _classifyArchiveFile(String name) {
     if (name == 'manifest.json' ||
         name == 'countdowns.json' ||
-        name == 'checksums.json') {
+        name == 'checksums.json' ||
+        name == fullBackupPetFileName ||
+        name == fullBackupSettingsFileName) {
       return _ArchiveEntryKind.jsonFile;
     }
     if (_isAllowedResourceArchivePath(
@@ -1719,7 +3646,18 @@ class FullBackupService {
     )) {
       return _ArchiveEntryKind.audio;
     }
+    if (_isAllowedBackgroundArchivePath(name)) {
+      return _ArchiveEntryKind.background;
+    }
     return null;
+  }
+
+  static bool _isAllowedBackgroundArchivePath(String path) {
+    if (!path.startsWith(_backgroundArchivePrefix)) {
+      return false;
+    }
+    final fileName = path.substring(_backgroundArchivePrefix.length);
+    return RegExp(_backgroundArchiveNamePattern).hasMatch(fileName);
   }
 
   static bool _isAllowedResourceArchivePath(
@@ -1742,6 +3680,7 @@ class FullBackupService {
       _ArchiveEntryKind.jsonFile => maximumFullBackupJsonBytes,
       _ArchiveEntryKind.cover => maximumFullBackupCoverBytes,
       _ArchiveEntryKind.audio => maximumFullBackupAudioBytes,
+      _ArchiveEntryKind.background => maximumFullBackupBackgroundBytes,
     };
   }
 

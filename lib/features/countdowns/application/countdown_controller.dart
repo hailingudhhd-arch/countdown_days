@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_exchange.dart';
@@ -26,12 +27,22 @@ class CountdownImportOutcome {
   final String? backupPath;
 }
 
+class CountdownDataChangedException implements Exception {
+  const CountdownDataChangedException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 class CountdownController extends ChangeNotifier {
   CountdownController({
     required this.repository,
     CoverImageStore? coverImageStore,
     AudioFileStore? audioFileStore,
     this.fullBackupService,
+    this.onFullBackupRestored,
     CountdownClock? clock,
   }) : coverImageStore = coverImageStore ?? FileCoverImageStore(),
        audioFileStore = audioFileStore ?? FileAudioFileStore(),
@@ -41,6 +52,8 @@ class CountdownController extends ChangeNotifier {
   final CoverImageStore coverImageStore;
   final AudioFileStore audioFileStore;
   final FullBackupService? fullBackupService;
+  final Future<void> Function(FullBackupImportOutcome outcome)?
+  onFullBackupRestored;
   final CountdownClock _clock;
   final List<CountdownEvent> _events = <CountdownEvent>[];
   List<CountdownEvent>? _sortedEventsCache;
@@ -54,7 +67,9 @@ class CountdownController extends ChangeNotifier {
   bool _isDisposed = false;
   String? _errorMessage;
   int _idSequence = 0;
+  final Random _idRandom = Random.secure();
   int _coverSequence = 0;
+  int _dataEpoch = 0;
 
   bool get isLoading => _isLoading;
   bool get hasReadError => _hasReadError;
@@ -62,6 +77,11 @@ class CountdownController extends ChangeNotifier {
   bool get supportsFullBackup => fullBackupService != null;
   String? get errorMessage => _errorMessage;
   DateTime get now => _clock();
+
+  /// Increments whenever events are replaced or restored from an external
+  /// snapshot. Editors capture this token before opening and reject stale
+  /// saves instead of overwriting newly restored data.
+  int get dataEpoch => _dataEpoch;
 
   List<CountdownEvent> get events {
     final currentTime = now;
@@ -162,6 +182,14 @@ class CountdownController extends ChangeNotifier {
     }
     _initializationFuture = _load();
     return _initializationFuture!;
+  }
+
+  /// Reloads persisted events after a confirmed data repair and invalidates
+  /// editors that were opened against the pre-repair data epoch.
+  Future<void> reloadAfterRepair() async {
+    await _load();
+    _dataEpoch += 1;
+    _notifySafely();
   }
 
   Future<void> _load() async {
@@ -277,12 +305,14 @@ class CountdownController extends ChangeNotifier {
     String? soundExtension,
     String? soundName,
     bool removeSound = false,
+    int? expectedDataEpoch,
   }) {
     String? oldCoverPath;
     String? newCoverPath;
     String? oldSoundPath;
     String? newSoundPath;
     return _mutate(
+      expectedDataEpoch: expectedDataEpoch,
       (events) async {
         _validateCoverInput(
           bytes: coverBytes,
@@ -347,11 +377,11 @@ class CountdownController extends ChangeNotifier {
       afterCommit: () async {
         if ((newCoverPath != null || removeCover) &&
             oldCoverPath != newCoverPath) {
-          await _deleteCoverIfPresent(oldCoverPath);
+          await _deleteCoverIfUnreferenced(oldCoverPath);
         }
         if ((newSoundPath != null || removeSound) &&
             oldSoundPath != newSoundPath) {
-          await _deleteSoundIfPresent(oldSoundPath);
+          await _deleteSoundIfUnreferenced(oldSoundPath);
         }
       },
     );
@@ -371,8 +401,8 @@ class CountdownController extends ChangeNotifier {
         events.removeAt(index);
       },
       afterCommit: () async {
-        await _deleteCoverIfPresent(removedCoverPath);
-        await _deleteSoundIfPresent(removedSoundPath);
+        await _deleteCoverIfUnreferenced(removedCoverPath);
+        await _deleteSoundIfUnreferenced(removedSoundPath);
       },
     );
   }
@@ -495,6 +525,7 @@ class CountdownController extends ChangeNotifier {
         Error.throwWithStackTrace(error, stackTrace);
       }
 
+      _dataEpoch += 1;
       return CountdownImportOutcome(
         mode: mode,
         importedCount: plan.addedCount,
@@ -555,6 +586,13 @@ class CountdownController extends ChangeNotifier {
           ..clear()
           ..addAll(outcome.events);
         _invalidateSortedEventsCache();
+        _dataEpoch += 1;
+        try {
+          await onFullBackupRestored?.call(outcome);
+        } on Object {
+          // Module reload is best effort; the verified disk transaction stays
+          // committed and settings will be reloaded on next app start too.
+        }
         _errorMessage = null;
         _notifySafely();
         return outcome;
@@ -646,11 +684,18 @@ class CountdownController extends ChangeNotifier {
     FutureOr<void> Function(List<CountdownEvent>) change, {
     FutureOr<void> Function()? rollback,
     FutureOr<void> Function()? afterCommit,
+    int? expectedDataEpoch,
   }) {
     final operation = _mutationQueue.then((_) async {
       await initialize();
       if (_hasReadError) {
         throw StateError('Countdown storage is in read-only recovery mode.');
+      }
+      if (expectedDataEpoch != null && expectedDataEpoch != _dataEpoch) {
+        const message = '数据已从备份恢复或导入，当前编辑内容已过期，请重新打开后再保存。';
+        _errorMessage = message;
+        _notifySafely();
+        throw const CountdownDataChangedException(message);
       }
       final previous = List<CountdownEvent>.of(_events);
       try {
@@ -694,8 +739,10 @@ class CountdownController extends ChangeNotifier {
     String candidate;
     do {
       _idSequence += 1;
+      final nonce = _idRandom.nextInt(1 << 32).toRadixString(36);
       candidate =
-          '${time.microsecondsSinceEpoch.toRadixString(36)}-$_idSequence';
+          '${time.microsecondsSinceEpoch.toRadixString(36)}-'
+          '$_idSequence-$nonce';
     } while (_events.any((event) => event.id == candidate));
     return candidate;
   }
@@ -754,6 +801,29 @@ class CountdownController extends ChangeNotifier {
     if (path != null) {
       await audioFileStore.delete(path);
     }
+  }
+
+  /// Deletes a managed cover only after the committed event list no longer
+  /// references it. Imported events may legitimately share one resource path,
+  /// so removing one event must never break another event's media.
+  Future<void> _deleteCoverIfUnreferenced(String? path) async {
+    if (path == null) {
+      return;
+    }
+    if (_events.any((event) => event.coverImagePath == path)) {
+      return;
+    }
+    await _deleteCoverIfPresent(path);
+  }
+
+  Future<void> _deleteSoundIfUnreferenced(String? path) async {
+    if (path == null) {
+      return;
+    }
+    if (_events.any((event) => event.soundPath == path)) {
+      return;
+    }
+    await _deleteSoundIfPresent(path);
   }
 
   static CountdownEvent _newYearSample(DateTime now) {

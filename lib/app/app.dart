@@ -15,6 +15,7 @@ import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
 import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
 import 'package:countdown_days/features/countdowns/data/data_health_check.dart';
+import 'package:countdown_days/features/countdowns/data/data_health_repair.dart';
 import 'package:countdown_days/features/countdowns/data/full_backup.dart';
 import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_audio_player.dart';
@@ -38,6 +39,7 @@ class App extends StatefulWidget {
     this.audioFileStore,
     this.fullBackupService,
     this.dataHealthChecker,
+    this.dataHealthRepairService,
     this.glassSettingsStore,
     this.launchAtStartupService,
     this.petRepository,
@@ -56,6 +58,7 @@ class App extends StatefulWidget {
   final AudioFileStore? audioFileStore;
   final FullBackupService? fullBackupService;
   final DataHealthChecker? dataHealthChecker;
+  final DataHealthRepairService? dataHealthRepairService;
   final GlassSettingsStore? glassSettingsStore;
   final LaunchAtStartupService? launchAtStartupService;
   final PetRepository? petRepository;
@@ -75,6 +78,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       GlobalKey<ScaffoldMessengerState>();
   late final CountdownController _controller;
   late final DataHealthChecker? _dataHealthChecker;
+  late final DataHealthRepairService? _dataHealthRepairService;
   late final GlassSettingsStore _glassSettingsStore;
   late final AppBackgroundStore _backgroundStore;
   late final LaunchAtStartupService _launchAtStartupService;
@@ -123,6 +127,14 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                 clock: clock,
               )
             : null);
+    _dataHealthRepairService =
+        widget.dataHealthRepairService ??
+        (widget.repository == null
+            ? DataHealthRepairService(
+                directoryProvider: getCountdownApplicationSupportDirectory,
+                clock: clock,
+              )
+            : null);
     _glassSettingsStore =
         widget.glassSettingsStore ??
         (widget.repository == null
@@ -154,6 +166,8 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                 coverImageStore: coverStore,
                 audioFileStore: audioStore,
                 clock: clock,
+                onModuleRestoreStart: _petController.beginExclusiveRestore,
+                onModuleRestoreEnd: _petController.resumeAfterRestore,
               )
             : null);
     _controller = CountdownController(
@@ -161,6 +175,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       coverImageStore: coverStore,
       audioFileStore: audioStore,
       fullBackupService: fullBackupService,
+      onFullBackupRestored: _handleFullBackupModulesRestored,
       clock: clock,
     );
     _audioSession = GlobalCountdownAudioSession(
@@ -180,9 +195,33 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     if (Platform.isWindows && widget.repository == null) {
       unawaited(_loadWindowsDwmState());
     }
-    unawaited(_initializeCountdowns());
-    unawaited(_petController.initialize());
-    unawaited(_loadGlassPreferences());
+    unawaited(_initializeApplicationData());
+  }
+
+  Future<void> _initializeApplicationData() async {
+    // Interrupted full-restore recovery runs inside controller initialization;
+    // wait for it before pet/settings modules read their files so they never
+    // load a half-restored or about-to-be-rolled-back snapshot.
+    await _controller.initialize();
+    if (!mounted) {
+      return;
+    }
+    await Future.wait<void>(<Future<void>>[
+      _initializeCountdowns(),
+      _petController.initialize(),
+      _loadGlassPreferences(),
+    ]);
+  }
+
+  Future<void> _handleFullBackupModulesRestored(
+    FullBackupImportOutcome outcome,
+  ) async {
+    if (!mounted || widget.repository != null) {
+      return;
+    }
+    if (outcome.restoredSettings || outcome.restoredBackground) {
+      await _loadGlassPreferences();
+    }
   }
 
   @override
@@ -369,6 +408,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       home: CountdownHomeScreen(
         controller: _controller,
         dataHealthChecker: _dataHealthChecker,
+        dataHealthRepairService: _dataHealthRepairService,
         coverPicker: widget.coverPicker,
         soundPicker: widget.soundPicker,
         audioPlayerFactory: widget.audioPlayerFactory,

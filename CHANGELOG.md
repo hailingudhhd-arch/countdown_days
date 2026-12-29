@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### 稳定维护（第六轮：备份—迁移—诊断—修复生命周期闭环）
+
+- 完整备份 v2：`.cdbak` 格式升级到 `formatVersion=2`，纳入事件、宠物存档、用户设置 + Liquid Glass 配置、背景图片、全部受管封面、全部受管音频（含未被事件引用的独立音频）及资源引用关系；`manifest.json` 独立记录应用版本、格式版本、时间、事件/资源计数、每文件 `path/role/required/byteSize/sha256`、引用关系、`moduleRevisions` 与 `snapshotAttempt`，导入时独立校验清单、字节大小、SHA-256、必需项、重复路径与引用目标；旧 `formatVersion=1` 备份继续可读可恢复，再导出升级为 v2。合并导入只新增事件与新引用资源并保留当前宠物/设置/背景；替换模式整体恢复全部模块并清理旧资源。
+- 一致性快照与失败恢复：导出记录各模块摘要，读取后复核来源文件状态与内容，期间发生变化则重试（最多 5 次），持续变化拒绝生成混合备份；恢复继续采用完整暂存、提交与回滚边界，宠物控制器提供 exclusive restore 门防止后台奖励覆盖恢复后的存档；v2 恢复异常退出可识别日志并回滚全部模块/资源。
+- 统一健康诊断与两阶段安全修复：`DataHealthIssue` 扩展 `diagnosticId/category/description/affectedFile/detectedAt/recoverable/recoverySource/suggestedAction` 与 `DataHealthCategory`，诊断文本/JSON 导出脱敏（不输出事件标题、备注、媒体文件名）；新增 `DataHealthRepairService`，先生成只读修复计划（展示来源、预计恢复文件、保留 `.corrupt`、可能丢失内容与失败处理），用户确认后执行，带进程内互斥 + `health-repair.lock` 文件锁、计划数据指纹防旧计划、损坏文件归档、复验后成功判定、失败回滚、外部覆盖保护、`health-repair-journal.json` 中断识别与 `health-repair-history.json` 修复历史（仅记录任务/文件摘要，不含隐私）。健康报告对话框改为预览→确认→执行→复验两阶段 UI，修复后重新加载数据并递增数据 epoch。
+- 跨模块一致性与事件 ID：首页跟踪在途奖励 ID，事件在奖励计算/提交期间删除时批次仍只提交一次且账本 `completedCountdownIds` 保留发放记录，失败按规则释放重试；删除事件改为共享封面/音频引用安全删除，仅移除最后一个引用；事件 ID 加 `Random.secure()` nonce 防止删除重建/固定时钟重启复用，导入冲突跳过或替换保留原 ID，完整备份恢复保留原 ID。
+- 性能基线、日历与资源：50k 事件隔离基准支持 `COUNTDOWN_BENCH_SAMPLES` 并记录 P50/P95/峰值 RSS、滚动帧 P50/P95、切月 P50/P95；新增 `tool/benchmarks/check_regression.dart` 与 `round5_baseline.json`/`round6_baseline.json`，最终 50k 回归门槛通过；优化日历月度映射按重复规则只检查候选日期，50k 连续切月 3480.2→950.7 ms、切换日历 1069.8→420.9 ms；新增 `tool/soak/soak_stability_test.dart` 加速 30/60 分钟 soak，监听器/播放器/页面/定时器回调稳定；音频资源外删/移动/同路径换内容/多事件共享路径回归补齐。
+- 兼容矩阵与异常注入：新增 `test/features/countdowns/data/data_compatibility_matrix_test.dart`（schema v2/v1、旧 v1 备份、损坏数据、未知未来版本）；补充健康修复 11 项、修复 UI 3 项、ID 生命周期 4 项、音频资源 4 项、跨模块奖励 2 项、兼容矩阵 5 项、完整备份 v2 5 项等；全量测试 436 项（435 通过、1 项仅 Windows 本地用例跳过）。
+- 验证：`dart format` 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；覆盖率门槛通过（核心 92.32%、存储 85.15%、导入导出 85.42%、全部 lib 85.98%）；50k 隔离基准门槛通过；30/60 分钟为 fake-clock 加速模拟（真实墙钟与真机验收未执行，Windows/Android/Linux 桌面验收状态保持未验证）。未修改事件存储 `schemaVersion=2`、核心事件/宠物字段或依赖；iOS/macOS 继续暂缓。
+- 文档：新增 `docs/MAINTENANCE_REPORT_2026-12-29_ROUND6.md`、`docs/DATA_LIFECYCLE_MATRIX.md`，并在 `docs/PLATFORM_ACCEPTANCE.md` 追加第六轮 Windows/Android/Linux 真实运行验收清单。
+
 ### 稳定维护（第五轮：批量业务处理、恢复边界与长期稳定性）
 
 - 宠物完成奖励批量事务：新增 `PetController.rewardForCountdownCompletions`，批量事件奖励按首次出现顺序去重后只执行一次 `_mutate` 与 `repository.save`；每条新完成事件仍奖励 50 积分、金币上限 999999，重复 ID 或已记录 ID 不重复发奖；保存失败时内存与磁盘均不产生部分提交，可按同一批 ID 安全重试。单事件 `rewardForCountdownCompletion` 复用该批量实现。移除 `PetCompanion.completedCountdownIds` 读取时最多 500 条的截断（保留 `schemaVersion` 与字段名，读取旧文件时去空、去重并保持原顺序），避免超过 500 条完成后旧事件被再次发奖。

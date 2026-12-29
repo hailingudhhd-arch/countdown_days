@@ -13,6 +13,7 @@ import 'package:countdown_days/app/memory_safe_image.dart';
 import 'package:countdown_days/app/platform_file_image.dart';
 import 'package:countdown_days/features/countdowns/application/countdown_controller.dart';
 import 'package:countdown_days/features/countdowns/data/data_health_check.dart';
+import 'package:countdown_days/features/countdowns/data/data_health_repair.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_audio_player.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_calendar.dart';
@@ -34,6 +35,7 @@ class CountdownHomeScreen extends StatefulWidget {
   const CountdownHomeScreen({
     required this.controller,
     this.dataHealthChecker,
+    this.dataHealthRepairService,
     required this.glassTransparency,
     required this.onGlassTransparencyChanged,
     required this.onGlassTransparencyChangeStart,
@@ -75,6 +77,7 @@ class CountdownHomeScreen extends StatefulWidget {
 
   final CountdownController controller;
   final DataHealthChecker? dataHealthChecker;
+  final DataHealthRepairService? dataHealthRepairService;
   final double glassTransparency;
   final ValueChanged<double> onGlassTransparencyChanged;
   final VoidCallback onGlassTransparencyChangeStart;
@@ -129,6 +132,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   late DateTime _lastCompletionCheckAt;
   final Set<String> _playedCompletionOccurrences = <String>{};
   final Set<String> _queuedCompletionRewardIds = <String>{};
+  final Set<String> _inFlightCompletionRewardIds = <String>{};
   bool _completionRewardSyncScheduled = false;
   int _heroLensIndex = 0;
   int _eventCount = 0;
@@ -209,12 +213,32 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
             label: '查看',
             onPressed: () {
               if (mounted) {
-                unawaited(showCountdownDataHealthReport(context, report));
+                unawaited(
+                  showCountdownDataHealthReport(
+                    context,
+                    report,
+                    repairService: widget.dataHealthRepairService,
+                    onRepairCompleted: _recheckAfterRepair,
+                  ),
+                );
               }
             },
           ),
         ),
       );
+  }
+
+  Future<DataHealthReport?> _recheckAfterRepair(
+    DataHealthRepairResult result,
+  ) async {
+    final checker = widget.dataHealthChecker;
+    if (checker == null) {
+      return result.postRepairReport;
+    }
+    return recheckCountdownDataHealthAfterRepair(
+      controller: widget.controller,
+      checker: checker,
+    );
   }
 
   void _showHealthCheckUnavailableSnackBar() {
@@ -679,6 +703,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                 key: const ValueKey('glass-settings-sheet'),
                 controller: widget.controller,
                 dataHealthChecker: widget.dataHealthChecker,
+                dataHealthRepairService: widget.dataHealthRepairService,
                 initialTransparency: widget.glassTransparency,
                 onChanged: widget.onGlassTransparencyChanged,
                 onChangeStart: widget.onGlassTransparencyChangeStart,
@@ -1289,18 +1314,45 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     final firstOccurrenceByEvent = <String, DateTime>{};
     final monthEvents = <CountdownEvent>[];
 
+    final monthStart = DateTime(year, monthNumber, 1);
     for (final event in filteredEvents) {
       DateTime? firstOccurrence;
-      for (var day = 1; day <= daysInMonth; day++) {
+      void addIfOccurs(int day) {
         final occurrence = event.occurrenceOn(DateTime(year, monthNumber, day));
         if (occurrence == null) {
-          continue;
+          return;
         }
         (eventsByDay[day] ??= <CountdownEvent>[]).add(event);
         firstOccurrence ??= occurrence;
       }
-      if (firstOccurrence != null) {
-        firstOccurrenceByEvent[event.id] = firstOccurrence;
+
+      // Check only candidate dates for each repeat rule instead of asking
+      // every event about all 28-31 days. At 50k events that removes roughly
+      // 1.5 million temporary DateTime allocations and wasted comparisons on
+      // every calendar rebuild while keeping occurrenceOn as the source of
+      // truth for month-end clamping and past-date filtering.
+      switch (event.repeatRule) {
+        case RepeatRule.none:
+          if (event.targetAt.year == year &&
+              event.targetAt.month == monthNumber) {
+            addIfOccurs(event.targetAt.day);
+          }
+        case RepeatRule.weekly:
+          final firstDay =
+              1 + (event.targetAt.weekday - monthStart.weekday + 7) % 7;
+          for (var day = firstDay; day <= daysInMonth; day += 7) {
+            addIfOccurs(day);
+          }
+        case RepeatRule.monthly:
+          addIfOccurs(event.targetAt.day.clamp(1, daysInMonth));
+        case RepeatRule.yearly:
+          if (event.targetAt.month == monthNumber) {
+            addIfOccurs(event.targetAt.day.clamp(1, daysInMonth));
+          }
+      }
+      final first = firstOccurrence;
+      if (first != null) {
+        firstOccurrenceByEvent[event.id] = first;
         monthEvents.add(event);
       }
     }
@@ -1617,12 +1669,19 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     final completedIds = widget.petController.companion.completedCountdownIds
         .toSet();
     final eventIds = events.map((event) => event.id).toSet();
-    _queuedCompletionRewardIds.removeWhere((id) => !eventIds.contains(id));
+    // Keep IDs that are already inside an in-flight pet transaction even if
+    // their event was deleted meanwhile; the ledger records the committed
+    // reward independently from the event's current existence.
+    _queuedCompletionRewardIds.removeWhere(
+      (id) =>
+          !eventIds.contains(id) && !_inFlightCompletionRewardIds.contains(id),
+    );
     final hasEligibleReward = events.any(
       (event) =>
           event.statusAt(now).isPast &&
           !completedIds.contains(event.id) &&
-          !_queuedCompletionRewardIds.contains(event.id),
+          !_queuedCompletionRewardIds.contains(event.id) &&
+          !_inFlightCompletionRewardIds.contains(event.id),
     );
     if (!hasEligibleReward) {
       return;
@@ -1653,7 +1712,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         continue;
       }
       // Keep each ID queued at most once while the batch save is in flight.
-      if (!_queuedCompletionRewardIds.add(event.id)) {
+      if (_inFlightCompletionRewardIds.contains(event.id) ||
+          !_queuedCompletionRewardIds.add(event.id)) {
         continue;
       }
       batchIds.add(event.id);
@@ -1669,11 +1729,13 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     List<String> eventIds,
     Map<String, String> titlesById,
   ) async {
+    _inFlightCompletionRewardIds.addAll(eventIds);
     try {
       final result = await widget.petController.rewardForCountdownCompletions(
         eventIds,
       );
       _queuedCompletionRewardIds.removeAll(eventIds);
+      _inFlightCompletionRewardIds.removeAll(eventIds);
       if (!mounted) {
         return;
       }
@@ -1682,6 +1744,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       // No pet state or ledger entry was committed. Releasing the IDs lets the
       // next scheduled refresh retry the same batch without partial rewards.
       _queuedCompletionRewardIds.removeAll(eventIds);
+      _inFlightCompletionRewardIds.removeAll(eventIds);
     }
   }
 
@@ -1739,6 +1802,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       return;
     }
     _isOpeningEditor = true;
+    final editEpoch = widget.controller.dataEpoch;
     CountdownEditorResult? result;
     try {
       result = await Navigator.of(context).push<CountdownEditorResult>(
@@ -1782,6 +1846,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         soundExtension: editorResult.soundExtension,
         soundName: editorResult.soundName,
         removeSound: editorResult.removeSound,
+        expectedDataEpoch: editEpoch,
       ),
       successMessage: '倒数日已更新',
     );
@@ -1934,6 +1999,12 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(content: Text(successMessage)));
+      }
+    } on CountdownDataChangedException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(error.message)));
       }
     } on Object {
       if (mounted) {
@@ -3891,6 +3962,7 @@ class _GlassSettingsSheet extends StatefulWidget {
   const _GlassSettingsSheet({
     required this.controller,
     this.dataHealthChecker,
+    this.dataHealthRepairService,
     required this.initialTransparency,
     required this.onChanged,
     required this.onChangeStart,
@@ -3927,6 +3999,7 @@ class _GlassSettingsSheet extends StatefulWidget {
 
   final CountdownController controller;
   final DataHealthChecker? dataHealthChecker;
+  final DataHealthRepairService? dataHealthRepairService;
   final double initialTransparency;
   final ValueChanged<double> onChanged;
   final VoidCallback onChangeStart;
@@ -4115,7 +4188,12 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
       if (!mounted) {
         return;
       }
-      await showCountdownDataHealthReport(context, report);
+      await showCountdownDataHealthReport(
+        context,
+        report,
+        repairService: widget.dataHealthRepairService,
+        onRepairCompleted: _recheckAfterRepair,
+      );
     } on Object catch (error) {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)
@@ -4127,6 +4205,19 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
         setState(() => _isDataTransferBusy = false);
       }
     }
+  }
+
+  Future<DataHealthReport?> _recheckAfterRepair(
+    DataHealthRepairResult result,
+  ) async {
+    final checker = widget.dataHealthChecker;
+    if (checker == null) {
+      return result.postRepairReport;
+    }
+    return recheckCountdownDataHealthAfterRepair(
+      controller: widget.controller,
+      checker: checker,
+    );
   }
 
   Future<void> _setLaunchAtStartup(bool enabled) async {

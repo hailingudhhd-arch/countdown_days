@@ -204,9 +204,13 @@ Future<Map<String, Object?>> _measureScale(
     await tester.pump(const Duration(milliseconds: 16));
   }
   final fastScrollWatch = Stopwatch()..start();
+  final scrollFrameSamples = <int>[];
   for (var index = 0; index < 5; index += 1) {
+    final frameWatch = Stopwatch()..start();
     await tester.drag(listFinder, const Offset(0, -400));
     await tester.pump(const Duration(milliseconds: 16));
+    frameWatch.stop();
+    scrollFrameSamples.add(frameWatch.elapsedMicroseconds);
   }
   fastScrollWatch.stop();
   final calendarWatch = Stopwatch()..start();
@@ -215,9 +219,13 @@ Future<Map<String, Object?>> _measureScale(
   calendarWatch.stop();
   expect(find.byTooltip('切换到列表视图'), findsOneWidget);
   final monthWatch = Stopwatch()..start();
+  final monthSwitchSamples = <int>[];
   for (var index = 0; index < 3; index += 1) {
+    final switchWatch = Stopwatch()..start();
     await tester.tap(find.byKey(const ValueKey('calendar-next-month')));
     await tester.pump(const Duration(milliseconds: 16));
+    switchWatch.stop();
+    monthSwitchSamples.add(switchWatch.elapsedMicroseconds);
   }
   monthWatch.stop();
   final backWatch = Stopwatch()..start();
@@ -274,8 +282,12 @@ Future<Map<String, Object?>> _measureScale(
     'homeFirstFrameMs': _elapsedMs(homeWatch),
     'listDragMs': _elapsedMs(dragWatch),
     'fastScrollMs': _elapsedMs(fastScrollWatch),
+    'scrollFrameP50Ms': _percentileMs(scrollFrameSamples, 0.50),
+    'scrollFrameP95Ms': _percentileMs(scrollFrameSamples, 0.95),
     'calendarToggleMs': _elapsedMs(calendarWatch),
     'monthSwitchMs': _elapsedMs(monthWatch),
+    'monthSwitchP50Ms': _percentileMs(monthSwitchSamples, 0.50),
+    'monthSwitchP95Ms': _percentileMs(monthSwitchSamples, 0.95),
     'backToListMs': _elapsedMs(backWatch),
     'sortSwitchMs': _elapsedMs(sortWatch),
     'searchMs': _elapsedMs(searchWatch),
@@ -320,6 +332,18 @@ CountdownEvent _benchmarkEvent(int index) {
 
 double _elapsedMs(Stopwatch watch) =>
     double.parse((watch.elapsedMicroseconds / 1000).toStringAsFixed(3));
+
+double _percentileMs(List<int> samples, double percentile) {
+  if (samples.isEmpty) {
+    return 0;
+  }
+  final sorted = List<int>.of(samples)..sort();
+  final index = ((sorted.length - 1) * percentile).ceil().clamp(
+    0,
+    sorted.length - 1,
+  );
+  return double.parse((sorted[index] / 1000).toStringAsFixed(3));
+}
 
 double _mb(int bytes) =>
     double.parse((bytes / (1024 * 1024)).toStringAsFixed(1));

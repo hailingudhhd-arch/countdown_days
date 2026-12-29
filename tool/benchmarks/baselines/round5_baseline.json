@@ -1,0 +1,49 @@
+{
+  "baselineName": "round5-2026-12-28",
+  "sourceGeneratedAt": "2026-12-28T14:19:25.604399Z",
+  "sourceEnvironment": {
+    "platform": "linux",
+    "osVersion": "Linux 6.6.95.bck.4-rc6-amd64 #rc6 SMP Debian 6.6.95.bck.4-rc6 Thu Nov 19 15:10:04 UTC 2026",
+    "dartVersion": "3.13.1 (stable) (Tue Aug 18 01:00:59 2026 -0700) on \"linux_x64\"",
+    "isolatedProcessPerTier": true,
+    "execution": "flutter test (host-side microbenchmark); one process per tier"
+  },
+  "note": "Round 5 isolated-process 50000-event benchmark rows. Round 6 gate compares P50/current metrics and records new P50/P95/scroll metrics for subsequent rounds.",
+  "event50000": {
+    "eventCount": 50000,
+    "jsonBytes": 11250964,
+    "encodeMs": 748.087,
+    "decodeMs": 793.338,
+    "repositorySaveMs": 1060.871,
+    "repositoryLoadMs": 995.035,
+    "controllerInitializeMs": 982.919,
+    "sortColdMs": 69.337,
+    "sortWarmMs": 0.02,
+    "statusDeriveMs": 14.791,
+    "rssBeforeControllerBytes": 473329664,
+    "rssAfterLoadBytes": 527388672,
+    "rssAfterLoadMb": 503.0,
+    "rssDeltaMb": 51.6,
+    "isolatedProcessPerTier": true
+  },
+  "widget50000": {
+    "eventCount": 50000,
+    "isolatedProcessPerTier": true,
+    "coldHomeFirstFrameMs": 1565.758,
+    "hotHomeFirstFrameMs": 832.763,
+    "listDragMs": 230.208,
+    "fastScrollMs": 1265.848,
+    "calendarToggleMs": 1069.756,
+    "monthSwitchMs": 3480.2,
+    "backToListMs": 180.005,
+    "sortSwitchMs": 1159.858,
+    "searchMs": 551.036,
+    "searchRebuildCount": 2056,
+    "tickRefreshMs": 353.963,
+    "editorOpenCloseMs": 1118.844,
+    "rssAfterColdHomeMb": 325.6,
+    "rssAfterHotHomeMb": 352.2,
+    "rssColdDeltaMb": 98.9,
+    "rssHotDeltaMb": 36.2
+  }
+}

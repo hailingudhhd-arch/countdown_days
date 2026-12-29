@@ -624,13 +624,18 @@ void main() {
     );
 
     await tester.tap(find.byKey(const ValueKey('start-full-export')));
-    await tester.pumpAndSettle();
+    await _pumpUntilFound(tester, find.text('完整备份导出成功'));
 
     expect(savedName, 'countdown-days-full-backup-20261227-103000.cdbak');
     expect(savedBytes, isNotNull);
     expect(savedBytes!.take(2), <int>[0x50, 0x4B]);
     expect(find.text('完整备份导出成功'), findsOneWidget);
-    expect(find.textContaining('已导出 1 条事件、0 个封面、0 个音频。'), findsOneWidget);
+    expect(
+      find.textContaining(
+        '已导出 1 条事件、宠物存档、应用设置与 Liquid Glass 配置、0 个封面、0 个自定义音频',
+      ),
+      findsOneWidget,
+    );
     expect(
       find.textContaining(
         '/exports/countdown-days-full-backup-20261227-103000.cdbak',
@@ -805,6 +810,100 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets(
+    'full backup v2 preview reports manifest modules and replace semantics',
+    (tester) async {
+      await _setTallTestSurface(tester);
+      final root = Directory.systemTemp.createTempSync('countdown_v2_ui_');
+      addTearDown(() {
+        if (root.existsSync()) {
+          root.deleteSync(recursive: true);
+        }
+      });
+      final workspace = Directory(
+        '${root.path}${Platform.pathSeparator}countdown_days',
+      )..createSync(recursive: true);
+      final backgrounds = Directory(
+        '${workspace.path}${Platform.pathSeparator}backgrounds',
+      )..createSync(recursive: true);
+      final background = File(
+        '${backgrounds.path}${Platform.pathSeparator}custom-background.jpg',
+      )..writeAsBytesSync(const <int>[0xFF, 0xD8, 0xFF, 0xE0]);
+      File(
+        '${workspace.path}${Platform.pathSeparator}$fullBackupSettingsFileName',
+      ).writeAsStringSync(
+        jsonEncode(<String, Object>{
+          'schemaVersion': 2,
+          'themeMode': 'dark',
+          'backgroundPath': background.path,
+        }),
+      );
+      final service = FullBackupService(
+        directoryProvider: () async => root,
+        coverImageStore: MemoryCoverImageStore(),
+        audioFileStore: MemoryAudioFileStore(),
+        clock: () => DateTime(2026, 12, 29, 10),
+      );
+      final inspection = (await tester.runAsync(() async {
+        final bytes = (await service.exportBackup(<CountdownEvent>[
+          _event(id: 'new', title: '新事件', targetAt: DateTime(2027, 6, 1)),
+        ])).bytes;
+        return service.inspectBackup(bytes, existing: const <CountdownEvent>[]);
+      }))!;
+      CountdownImportMode? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: FilledButton(
+                  key: const ValueKey('open-v2-preview'),
+                  onPressed: () async {
+                    result = await showDialog<CountdownImportMode>(
+                      context: context,
+                      builder: (_) => CountdownFullBackupImportPreviewDialog(
+                        fileName: 'v2.cdbak',
+                        inspection: inspection,
+                      ),
+                    );
+                  },
+                  child: const Text('打开'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('open-v2-preview')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('完整备份 formatVersion 2'), findsOneWidget);
+      expect(find.text('Manifest 已校验全部数据与资源'), findsOneWidget);
+      expect(find.textContaining('宠物存档 '), findsOneWidget);
+      expect(find.text('设置/玻璃配置 已包含'), findsOneWidget);
+      expect(find.text('背景图片 已包含'), findsOneWidget);
+
+      final replaceTile = find.byKey(
+        const ValueKey('full-backup-import-mode-replace'),
+      );
+      await tester.ensureVisible(replaceTile);
+      await tester.tap(replaceTile);
+      await tester.pump();
+      expect(
+        find.textContaining('同时恢复宠物存档、应用设置、Liquid Glass 配置、背景图片'),
+        findsOneWidget,
+      );
+      final confirm = find.byKey(
+        const ValueKey('confirm-full-backup-import-button'),
+      );
+      await tester.ensureVisible(confirm);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(result, CountdownImportMode.replace);
+    },
+  );
+
   group('full backup file decoding', () {
     test('rejects empty and oversized input and copies bytes', () {
       expect(
@@ -895,7 +994,7 @@ Uint8List _buildFullBackupBytes({
   final sortedAudio = audioFiles.keys.toList()..sort();
   final manifest = <String, Object>{
     'format': fullBackupFormat,
-    'formatVersion': fullBackupFormatVersion,
+    'formatVersion': legacyFullBackupFormatVersion,
     'appName': fullBackupAppName,
     'createdAt': DateTime.utc(2026, 12, 27, 2, 30).toIso8601String(),
     'eventCount': events.length,

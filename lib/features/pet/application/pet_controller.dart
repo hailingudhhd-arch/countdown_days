@@ -15,6 +15,7 @@ class PetController extends ChangeNotifier {
   final PetClock _clock;
   Future<void> _writeQueue = Future<void>.value();
   Future<void>? _initialization;
+  Completer<void>? _restoreGate;
   bool _isLoading = true;
   bool _isDisposed = false;
   String? _loadError;
@@ -190,8 +191,62 @@ class PetController extends ChangeNotifier {
     return _mutate((pet) => pet.copyWith(name: name));
   }
 
+  /// Pauses new pet mutations and waits for already queued saves to settle
+  /// before an external full-restore transaction replaces the pet file.
+  Future<void> beginExclusiveRestore() async {
+    if (_restoreGate != null) {
+      throw StateError('Pet restore lock is already held.');
+    }
+    final gate = Completer<void>();
+    _restoreGate = gate;
+    final pending = _writeQueue;
+    try {
+      await pending;
+    } on Object {
+      // Previous mutation failures have already been reported to callers.
+    }
+    final initialization = _initialization;
+    if (initialization != null) {
+      try {
+        await initialization;
+      } on Object {
+        // Initialization errors are captured in _loadError.
+      }
+    }
+  }
+
+  /// Reloads pet state from the restored repository and releases the gate.
+  /// Mutations queued during the restore wait on the gate and then operate on
+  /// the restored companion rather than their stale pre-restore snapshot.
+  Future<void> resumeAfterRestore() async {
+    final gate = _restoreGate;
+    if (gate == null) {
+      return;
+    }
+    try {
+      try {
+        _companion = await repository.load() ?? PetCompanion.starter(_clock());
+        _loadError = null;
+      } on Object {
+        _loadError = '宠物数据读取失败，已暂停保存以保护原文件。';
+      }
+    } finally {
+      _restoreGate = null;
+      if (!gate.isCompleted) {
+        gate.complete();
+      }
+      _notifySafely();
+    }
+  }
+
   Future<void> _mutate(PetCompanion Function(PetCompanion) mutation) {
+    // Capture the gate at call time: operations requested before a restore
+    // began must finish first, while new requests wait for the restored state.
+    final restoreGate = _restoreGate;
     final operation = _writeQueue.then((_) async {
+      if (restoreGate != null) {
+        await restoreGate.future;
+      }
       final pending = _initialization;
       if (pending != null) {
         await pending;

@@ -468,6 +468,44 @@ void main() {
       expect(repository.attemptedSaves, 1);
     },
   );
+
+  test('exclusive restore drains prior writes and queues later mutations on restored state', () async {
+    final now = DateTime(2026, 8, 21, 9);
+    final repository = MemoryPetRepository(
+      initialCompanion: PetCompanion.starter(now).copyWith(coins: 100),
+    );
+    final controller = PetController(repository: repository, clock: () => now);
+    await controller.initialize();
+
+    // A mutation requested before the restore gate starts must complete on
+    // the pre-restore snapshot before the gate returns.
+    final preRestore = controller.careFor(PetAction.play);
+    final restoreStart = controller.beginExclusiveRestore();
+    await restoreStart;
+    expect(controller.companion.coins, 97);
+
+    // Simulate the backup restore replacing the persisted pet payload.
+    await repository.save(
+      PetCompanion.starter(now)
+          .copyWith(coins: 500, happiness: 100, energy: 100, lastCaredAt: now),
+    );
+
+    // A mutation requested during the restore must wait for the restored
+    // companion instead of overwriting it from its stale local snapshot.
+    final queuedDuringRestore = controller.careFor(PetAction.play);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(controller.companion.coins, 97);
+
+    await controller.resumeAfterRestore();
+    await queuedDuringRestore;
+    expect(controller.companion.coins, 497);
+    expect((await repository.load())!.coins, 497);
+    await preRestore;
+
+    // The gate is released and normal mutations continue to work.
+    await controller.careFor(PetAction.play);
+    expect(controller.companion.coins, 494);
+  });
 }
 
 class _CountingPetRepository implements PetRepository {

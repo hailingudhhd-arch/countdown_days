@@ -16,19 +16,27 @@ Future<void> main() async {
     'benchmarks${Platform.pathSeparator}isolated',
   )..createSync(recursive: true);
   final includeStress = Platform.environment['COUNTDOWN_INCLUDE_STRESS'] == '1';
-  final scales = <int>[
-    100,
-    1000,
-    2000,
-    5000,
-    10000,
-    if (includeStress) ...<int>[20000, 50000],
-  ];
+  final scaleOverride = Platform.environment['COUNTDOWN_BENCH_SCALES'];
+  final scales = scaleOverride != null && scaleOverride.trim().isNotEmpty
+      ? scaleOverride
+            .split(',')
+            .map((value) => int.parse(value.trim()))
+            .toList(growable: false)
+      : <int>[
+          100,
+          1000,
+          2000,
+          5000,
+          10000,
+          if (includeStress) ...<int>[20000, 50000],
+        ];
   final eventRows = <Map<String, Object?>>[];
   final widgetRows = <Map<String, Object?>>[];
 
   for (final count in scales) {
-    stdout.writeln('Isolated benchmark tier $count / 10000 ...');
+    stdout.writeln(
+      'Isolated benchmark tier $count (${scales.length} requested) ...',
+    );
     final eventFile = File(
       '${outputDirectory.path}${Platform.pathSeparator}event_$count.json',
     );
@@ -75,8 +83,12 @@ Future<void> main() async {
       'hotHomeFirstFrameMs': hot['homeFirstFrameMs'],
       'listDragMs': hot['listDragMs'],
       'fastScrollMs': hot['fastScrollMs'],
+      'scrollFrameP50Ms': hot['scrollFrameP50Ms'],
+      'scrollFrameP95Ms': hot['scrollFrameP95Ms'],
       'calendarToggleMs': hot['calendarToggleMs'],
       'monthSwitchMs': hot['monthSwitchMs'],
+      'monthSwitchP50Ms': hot['monthSwitchP50Ms'],
+      'monthSwitchP95Ms': hot['monthSwitchP95Ms'],
       'backToListMs': hot['backToListMs'],
       'sortSwitchMs': hot['sortSwitchMs'],
       'searchMs': hot['searchMs'],

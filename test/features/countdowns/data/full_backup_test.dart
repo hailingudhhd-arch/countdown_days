@@ -10,6 +10,7 @@ import 'package:countdown_days/features/countdowns/data/countdown_repository.dar
 import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
 import 'package:countdown_days/features/countdowns/data/full_backup.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
+import 'package:countdown_days/features/pet/domain/pet_companion.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -67,10 +68,42 @@ void main() {
       exported.fileName,
       matches(RegExp(r'^countdown-days-full-backup-\d{8}-\d{6}\.cdbak$')),
     );
-    expect(exported.manifest.formatVersion, 1);
+    expect(exported.manifest.formatVersion, fullBackupFormatVersion);
+    expect(exported.manifest.formatVersion, 2);
+    expect(exported.manifest.appVersion, isNotEmpty);
     expect(exported.manifest.eventCount, 1);
     expect(exported.manifest.coverCount, 1);
     expect(exported.manifest.audioCount, 1);
+    expect(
+      exported.manifest.dataFiles.map((entry) => entry.role).toSet(),
+      <String>{'events', 'pet', 'settings'},
+    );
+    expect(
+      exported.manifest.resourceFiles.map((entry) => entry.role).toSet(),
+      <String>{'cover', 'audio'},
+    );
+    expect(
+      exported.manifest.dataFiles.every(
+        (entry) =>
+            entry.required &&
+            entry.byteSize > 0 &&
+            RegExp(r'^[0-9a-f]{64}$').hasMatch(entry.sha256),
+      ),
+      isTrue,
+    );
+    expect(
+      exported.manifest.references.any(
+        (ref) => ref.from == 'event:event-a' && ref.type == 'event_cover',
+      ),
+      isTrue,
+    );
+    expect(
+      exported.manifest.references.any(
+        (ref) => ref.from == 'event:event-a' && ref.type == 'event_sound',
+      ),
+      isTrue,
+    );
+    expect(exported.manifest.moduleRevisions.keys, contains('events'));
 
     final archive = source.service.parseArchive(exported.bytes);
     expect(archive.events.single.coverImagePath, startsWith('assets/covers/'));
@@ -92,6 +125,10 @@ void main() {
     expect(outcome.restoredAudioCount, 1);
     expect(outcome.backupPath, isNotNull);
     expect(outcome.cleanupWarnings, isEmpty);
+    expect(outcome.formatVersion, fullBackupFormatVersion);
+    expect(outcome.restoredPet, isTrue);
+    expect(outcome.restoredSettings, isTrue);
+    expect(outcome.restoredBackground, isFalse);
 
     final restored = (await target.repository.load())!.single;
     expect(restored.id, 'event-a');
@@ -362,33 +399,59 @@ void main() {
       utf8.encode(
         utf8
             .decode(files['countdowns.json']!)
-            .replaceFirst('digest-event', 'tampered'),
+            // 保持相同字节长度，只破坏 SHA-256 摘要。
+            .replaceFirst('digest-event', 'tampered-evt'),
       ),
+    );
+    expect(
+      tamperedCountdowns['countdowns.json']!.length,
+      files['countdowns.json']!.length,
     );
     final eventError = await _captureBackupError(
       () => env.service.parseArchive(_zipFiles(tamperedCountdowns)),
     );
-    expect(eventError.message, contains('事件数据文件的 SHA-256 校验失败'));
+    expect(
+      eventError.message,
+      contains('文件 SHA-256 与 manifest.json 不一致：countdowns.json'),
+    );
 
     final tamperedCover = Map<String, Uint8List>.of(files);
     final coverName = tamperedCover.keys.firstWhere(
       (name) => name.startsWith('assets/covers/'),
     );
-    tamperedCover[coverName] = Uint8List.fromList(<int>[1, 2, 3]);
+    tamperedCover[coverName] = Uint8List.fromList(<int>[1, 2, 3, 4, 5, 6]);
     final coverError = await _captureBackupError(
       () => env.service.parseArchive(_zipFiles(tamperedCover)),
     );
-    expect(coverError.message, contains('封面资源 SHA-256 校验失败'));
+    expect(
+      coverError.message,
+      contains('文件 SHA-256 与 manifest.json 不一致：$coverName'),
+    );
 
     final tamperedAudio = Map<String, Uint8List>.of(files);
     final audioName = tamperedAudio.keys.firstWhere(
       (name) => name.startsWith('assets/audio/'),
     );
-    tamperedAudio[audioName] = Uint8List.fromList(<int>[9, 9, 9]);
+    tamperedAudio[audioName] = Uint8List.fromList(<int>[9, 9, 9, 9, 9]);
     final audioError = await _captureBackupError(
       () => env.service.parseArchive(_zipFiles(tamperedAudio)),
     );
-    expect(audioError.message, contains('音频资源 SHA-256 校验失败'));
+    expect(
+      audioError.message,
+      contains('文件 SHA-256 与 manifest.json 不一致：$audioName'),
+    );
+
+    final tamperedSize = Map<String, Uint8List>.of(files);
+    tamperedSize[fullBackupPetFileName] = Uint8List.fromList(
+      utf8.encode('${utf8.decode(files[fullBackupPetFileName]!)} '),
+    );
+    final sizeError = await _captureBackupError(
+      () => env.service.parseArchive(_zipFiles(tamperedSize)),
+    );
+    expect(
+      sizeError.message,
+      contains('文件大小与 manifest.json 不一致：$fullBackupPetFileName'),
+    );
 
     final innerTampered = Map<String, Uint8List>.of(files);
     final json = jsonDecode(
@@ -399,7 +462,7 @@ void main() {
     innerTampered['countdowns.json'] = Uint8List.fromList(
       utf8.encode(jsonEncode(json)),
     );
-    _updateChecksums(innerTampered);
+    _updateManifestV2(innerTampered);
     final innerError = await _captureBackupError(
       () => env.service.parseArchive(_zipFiles(innerTampered)),
     );
@@ -415,7 +478,7 @@ void main() {
     badCountdowns['countdowns.json'] = Uint8List.fromList(
       utf8.encode('{not valid json'),
     );
-    _updateChecksums(badCountdowns);
+    _updateManifestV2(badCountdowns);
     final countdownError = await _captureBackupError(
       () => env.service.parseArchive(_zipFiles(badCountdowns)),
     );
@@ -428,12 +491,33 @@ void main() {
     );
     expect(manifestError.message, contains('manifest.json 顶层必须是 JSON 对象'));
 
-    final badChecksums = Map<String, Uint8List>.of(files);
-    badChecksums['checksums.json'] = Uint8List.fromList(utf8.encode('{broken'));
-    final checksumError = await _captureBackupError(
-      () => env.service.parseArchive(_zipFiles(badChecksums)),
+    final badPet = Map<String, Uint8List>.of(files);
+    badPet[fullBackupPetFileName] = Uint8List.fromList(utf8.encode('{broken'));
+    _updateManifestV2(badPet);
+    final petError = await _captureBackupError(
+      () => env.service.parseArchive(_zipFiles(badPet)),
     );
-    expect(checksumError.message, contains('checksums.json 不是有效的 JSON'));
+    expect(petError.message, contains('宠物存档无效'));
+
+    final badSettings = Map<String, Uint8List>.of(files);
+    badSettings[fullBackupSettingsFileName] = Uint8List.fromList(
+      utf8.encode('{broken'),
+    );
+    _updateManifestV2(badSettings);
+    final settingsError = await _captureBackupError(
+      () => env.service.parseArchive(_zipFiles(badSettings)),
+    );
+    expect(
+      settingsError.message,
+      contains('$fullBackupSettingsFileName 不是有效的 JSON'),
+    );
+
+    final missingListedFile = Map<String, Uint8List>.of(files);
+    missingListedFile.remove(fullBackupPetFileName);
+    final missingError = await _captureBackupError(
+      () => env.service.parseArchive(_zipFiles(missingListedFile)),
+    );
+    expect(missingError.message, contains('完整备份缺少必要文件'));
 
     final nonZipError = await _captureBackupError(
       () => env.service.parseArchive(
@@ -450,14 +534,15 @@ void main() {
     final manifest = jsonDecode(
       utf8.decode(files['manifest.json']!),
     ) as Map<String, dynamic>;
-    manifest['formatVersion'] = 2;
+    manifest['formatVersion'] = 3;
     files['manifest.json'] = Uint8List.fromList(
       utf8.encode(jsonEncode(manifest)),
     );
     final error = await _captureBackupError(
       () => env.service.parseArchive(_zipFiles(files)),
     );
-    expect(error.message, contains('不支持的完整备份格式版本：2'));
+    expect(error.message, contains('不支持的完整备份格式版本：3'));
+    expect(error.message, contains('当前支持 1 和 2'));
   });
 
   test('ZIP 路径穿越会被拒绝', () async {
@@ -864,6 +949,586 @@ void main() {
     expect(stored, hasLength(1));
     expect(stored!.single.id, 'existing');
   });
+
+  test('v2 完整备份包含宠物、设置、背景与未引用音频并整体恢复', () async {
+    DateTime clock() => DateTime.utc(2026, 12, 27, 10, 20, 30);
+    final source = createEnvironment('v2-source', clock: clock);
+    final coverPath = await source.coverStore.save(
+      eventId: 'event-a',
+      bytes: _pngBytes,
+      extension: 'png',
+    );
+    final soundPath = await source.audioStore.save(
+      eventId: 'event-a',
+      bytes: _mp3Bytes,
+      extension: 'mp3',
+    );
+    await source.audioStore.save(
+      eventId: 'standalone-music',
+      bytes: const <int>[0x49, 0x44, 0x33, 0x04, 0x00, 0x7F],
+      extension: 'mp3',
+    );
+    final sourceWorkspace = Directory(source.workspacePath)
+      ..createSync(recursive: true);
+    final sourceBackgrounds = Directory(
+      '${sourceWorkspace.path}${Platform.pathSeparator}backgrounds',
+    )..createSync(recursive: true);
+    final sourceBackground = File(
+      '${sourceBackgrounds.path}${Platform.pathSeparator}'
+      'custom-background.png',
+    )..writeAsBytesSync(const <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 1, 2]);
+    final sourcePet = <String, Object>{
+      ...PetCompanion.starter(DateTime.utc(2026, 12, 27)).toJson(),
+      'coins': 4321,
+      'name': '团团',
+    };
+    File(
+      '${sourceWorkspace.path}${Platform.pathSeparator}'
+      '$fullBackupPetFileName',
+    ).writeAsStringSync(jsonEncode(sourcePet));
+    File(
+      '${sourceWorkspace.path}${Platform.pathSeparator}'
+      '$fullBackupSettingsFileName',
+    ).writeAsStringSync(
+      jsonEncode(<String, Object>{
+        'schemaVersion': 2,
+        'themeMode': 'dark',
+        'glassEnabled': true,
+        'backgroundPath': sourceBackground.path,
+      }),
+    );
+
+    final exported = await source.service.exportBackup(<CountdownEvent>[
+      _event(
+        'event-a',
+        title: '完整备份事件',
+        coverImagePath: coverPath,
+        soundPath: soundPath,
+        soundName: '礼花.mp3',
+      ),
+    ]);
+    final manifest = exported.manifest;
+    expect(manifest.formatVersion, fullBackupFormatVersion);
+    expect(manifest.dataFiles.map((entry) => entry.role), <String>[
+      'events',
+      'pet',
+      'settings',
+    ]);
+    expect(manifest.coverCount, 1);
+    expect(manifest.audioCount, 2);
+    final backgroundEntries = manifest.resourceFiles
+        .where((entry) => entry.role == 'background')
+        .toList();
+    expect(backgroundEntries, hasLength(1));
+    expect(backgroundEntries.single.required, isTrue);
+    expect(
+      backgroundEntries.single.path,
+      'assets/backgrounds/custom-background.png',
+    );
+    final standaloneEntries = manifest.resourceFiles.where(
+      (entry) => entry.role == 'audio' && entry.required,
+    );
+    expect(standaloneEntries, hasLength(2));
+    expect(manifest.references.map((ref) => ref.type).toSet(), <String>{
+      'event_cover',
+      'event_sound',
+      'background',
+    });
+    expect(manifest.moduleRevisions['background'], isNot('none'));
+    expect(manifest.snapshotAttempt, 1);
+
+    final archive = source.service.parseArchive(exported.bytes);
+    expect(archive.backgroundFiles, hasLength(1));
+    expect(archive.audioFiles, hasLength(2));
+    expect(archive.petBytes, isNotNull);
+    expect(archive.settingsBytes, isNotNull);
+    final inspection = source.service.inspectBackup(
+      exported.bytes,
+      existing: const <CountdownEvent>[],
+    );
+    expect(inspection.petSummary, isNotNull);
+    expect(inspection.hasSettings, isTrue);
+    expect(inspection.backgroundIncluded, isTrue);
+
+    final target = createEnvironment('v2-target', clock: clock);
+    final oldCover = await target.coverStore.save(
+      eventId: 'old',
+      bytes: const <int>[0x89, 0x50, 0x4E, 0x47],
+      extension: 'png',
+    );
+    final oldSound = await target.audioStore.save(
+      eventId: 'old',
+      bytes: const <int>[0x49, 0x44, 0x33],
+      extension: 'mp3',
+    );
+    final oldEvent = _event(
+      'old',
+      title: '旧事件',
+      coverImagePath: oldCover,
+      soundPath: oldSound,
+    );
+    await target.repository.save(<CountdownEvent>[oldEvent]);
+    final targetWorkspace = Directory(target.workspacePath)
+      ..createSync(recursive: true);
+    final targetBackgrounds = Directory(
+      '${targetWorkspace.path}${Platform.pathSeparator}backgrounds',
+    )..createSync(recursive: true);
+    final oldBackground = File(
+      '${targetBackgrounds.path}${Platform.pathSeparator}'
+      'custom-background.jpg',
+    )..writeAsBytesSync(const <int>[0xFF, 0xD8, 0xFF]);
+    File(
+      '${targetWorkspace.path}${Platform.pathSeparator}'
+      '$fullBackupPetFileName',
+    ).writeAsStringSync(
+      jsonEncode(<String, Object>{
+        ...PetCompanion.starter(DateTime.utc(2026, 12, 20)).toJson(),
+        'coins': 1,
+      }),
+    );
+    File(
+      '${targetWorkspace.path}${Platform.pathSeparator}'
+      '$fullBackupSettingsFileName',
+    ).writeAsStringSync(
+      jsonEncode(<String, Object>{
+        'schemaVersion': 2,
+        'themeMode': 'light',
+        'backgroundPath': oldBackground.path,
+      }),
+    );
+
+    final outcome = await target.service.importArchive(
+      repository: target.repository,
+      bytes: exported.bytes,
+      existing: <CountdownEvent>[oldEvent],
+      mode: CountdownImportMode.replace,
+    );
+    expect(outcome.importedCount, 1);
+    expect(outcome.restoredCoverCount, 1);
+    expect(outcome.restoredAudioCount, 2);
+    expect(outcome.restoredPet, isTrue);
+    expect(outcome.restoredSettings, isTrue);
+    expect(outcome.restoredBackground, isTrue);
+    expect(outcome.cleanupWarnings, isEmpty);
+
+    final restoredEvents = (await target.repository.load())!;
+    expect(restoredEvents.single.id, 'event-a');
+    expect(restoredEvents.single.title, '完整备份事件');
+    expect(
+      await File(restoredEvents.single.coverImagePath!).readAsBytes(),
+      _pngBytes,
+    );
+    expect(
+      await File(restoredEvents.single.soundPath!).readAsBytes(),
+      _mp3Bytes,
+    );
+    final restoredFiles = await _fileNames(
+      Directory('${target.workspacePath}${Platform.pathSeparator}sounds'),
+    );
+    expect(restoredFiles, hasLength(2));
+    expect(
+      restoredFiles.any(
+        (name) => File(
+          '${target.workspacePath}${Platform.pathSeparator}sounds'
+          '${Platform.pathSeparator}$name',
+        ).readAsBytesSync().contains(0x7F),
+      ),
+      isTrue,
+    );
+
+    final restoredPet = jsonDecode(
+      File(
+        '${target.workspacePath}${Platform.pathSeparator}'
+        '$fullBackupPetFileName',
+      ).readAsStringSync(),
+    ) as Map<String, dynamic>;
+    expect(restoredPet['coins'], 4321);
+    expect(restoredPet['name'], '团团');
+
+    final settingsFile = File(
+      '${target.workspacePath}${Platform.pathSeparator}'
+      '$fullBackupSettingsFileName',
+    );
+    final restoredSettings =
+        jsonDecode(settingsFile.readAsStringSync()) as Map<String, dynamic>;
+    expect(restoredSettings['themeMode'], 'dark');
+    expect(restoredSettings['glassEnabled'], isTrue);
+    final restoredBackgroundPath = restoredSettings['backgroundPath'] as String;
+    expect(restoredBackgroundPath, isNot(sourceBackground.path));
+    expect(restoredBackgroundPath, contains('custom-background.png'));
+    expect(File(restoredBackgroundPath).readAsBytesSync(), const <int>[
+      0x89,
+      0x50,
+      0x4E,
+      0x47,
+      0x0D,
+      0x0A,
+      1,
+      2,
+    ]);
+    expect(oldBackground.existsSync(), isFalse);
+    expect(File(oldCover).existsSync(), isFalse);
+    expect(File(oldSound).existsSync(), isFalse);
+    expect(target.journalFile.existsSync(), isFalse);
+    expect(await _stagingEntries(target), isEmpty);
+
+    // A backup taken from the restored state remains self-consistent.
+    final secondExport = await target.service.exportBackup(restoredEvents);
+    final secondInspection = target.service.inspectBackup(
+      secondExport.bytes,
+      existing: restoredEvents,
+    );
+    expect(secondInspection.backgroundIncluded, isTrue);
+    expect(secondInspection.manifest.audioCount, 2);
+    expect(secondInspection.manifest.coverCount, 1);
+  });
+
+  test('v2 一致性快照在文件变化后重试并记录尝试次数', () async {
+    final env = createEnvironment('snapshot-retry');
+    final petFile = File(
+      '${env.workspacePath}${Platform.pathSeparator}$fullBackupPetFileName',
+    );
+    petFile.parent.createSync(recursive: true);
+    final initialPet = Map<String, Object>.from(
+      PetCompanion.starter(DateTime.utc(2026, 12, 27)).toJson(),
+    );
+    petFile.writeAsStringSync(jsonEncode(initialPet));
+    var hookCalls = 0;
+    final service = FullBackupService(
+      directoryProvider: () async => env.root,
+      coverImageStore: env.coverStore,
+      audioFileStore: env.audioStore,
+      clock: () => DateTime.utc(2026, 12, 27, 12),
+      snapshotConsistencyHook: () async {
+        hookCalls += 1;
+        if (hookCalls == 1) {
+          petFile.writeAsStringSync(
+            jsonEncode(<String, Object>{...initialPet, 'coins': 777}),
+          );
+        }
+      },
+    );
+    final exported = await service.exportBackup(const <CountdownEvent>[]);
+    expect(hookCalls, 2);
+    expect(exported.manifest.snapshotAttempt, 2);
+    final archive = service.parseArchive(exported.bytes);
+    final archivedPet =
+        jsonDecode(utf8.decode(archive.petBytes!)) as Map<String, dynamic>;
+    expect(archivedPet['coins'], 777);
+
+    var persistentCalls = 0;
+    final changingService = FullBackupService(
+      directoryProvider: () async => env.root,
+      coverImageStore: env.coverStore,
+      audioFileStore: env.audioStore,
+      clock: () => DateTime.utc(2026, 12, 27, 12),
+      snapshotConsistencyHook: () async {
+        persistentCalls += 1;
+        petFile.writeAsStringSync(
+          jsonEncode(<String, Object>{
+            ...initialPet,
+            'coins': 1000 + persistentCalls,
+          }),
+        );
+      },
+    );
+    final error = await _captureBackupError(
+      () => changingService.exportBackup(const <CountdownEvent>[]),
+    );
+    expect(error.message, contains('备份期间本地数据持续发生变化'));
+    expect(persistentCalls, maximumSnapshotAttempts);
+  });
+
+  test('v2 导出在宠物或背景损坏、音频缺失时拒绝生成备份', () async {
+    final petEnv = createEnvironment('bad-pet-export');
+    final petFile = File(
+      '${petEnv.workspacePath}${Platform.pathSeparator}$fullBackupPetFileName',
+    );
+    petFile.parent.createSync(recursive: true);
+    petFile.writeAsStringSync('{broken pet');
+    final petError = await _captureBackupError(
+      () => petEnv.service.exportBackup(const <CountdownEvent>[]),
+    );
+    expect(petError.message, contains('宠物存档无法解析'));
+
+    final backgroundEnv = createEnvironment('bad-background-export');
+    final workspace = Directory(backgroundEnv.workspacePath)
+      ..createSync(recursive: true);
+    final missingBackground =
+        '${workspace.path}${Platform.pathSeparator}backgrounds'
+        '${Platform.pathSeparator}custom-background.png';
+    File(
+      '${workspace.path}${Platform.pathSeparator}$fullBackupSettingsFileName',
+    ).writeAsStringSync(
+      jsonEncode(<String, Object>{
+        'schemaVersion': 2,
+        'backgroundPath': missingBackground,
+      }),
+    );
+    final backgroundError = await _captureBackupError(
+      () => backgroundEnv.service.exportBackup(const <CountdownEvent>[]),
+    );
+    expect(backgroundError.message, contains('背景图片文件不存在'));
+
+    final audioEnv = createEnvironment('bad-audio-export');
+    final missingSound =
+        '${audioEnv.workspacePath}${Platform.pathSeparator}sounds'
+        '${Platform.pathSeparator}missing.mp3';
+    final audioError = await _captureBackupError(
+      () => audioEnv.service.exportBackup(<CountdownEvent>[
+        _event('missing-audio', soundPath: missingSound),
+      ]),
+    );
+    expect(audioError.message, contains('音频文件不存在'));
+
+    final badSettingsEnv = createEnvironment('bad-settings-export');
+    final badSettingsFile = File(
+      '${badSettingsEnv.workspacePath}${Platform.pathSeparator}'
+      '$fullBackupSettingsFileName',
+    );
+    badSettingsFile.parent.createSync(recursive: true);
+    badSettingsFile.writeAsStringSync('{broken settings');
+    final settingsError = await _captureBackupError(
+      () => badSettingsEnv.service.exportBackup(const <CountdownEvent>[]),
+    );
+    expect(settingsError.message, contains('应用设置文件无法解析'));
+  });
+
+  test('v2 Manifest 独立校验文件清单、必需项与引用关系', () async {
+    final env = createEnvironment('manifest-independent');
+    final coverPath = await env.coverStore.save(
+      eventId: 'event-a',
+      bytes: _pngBytes,
+      extension: 'png',
+    );
+    final soundPath = await env.audioStore.save(
+      eventId: 'event-a',
+      bytes: _mp3Bytes,
+      extension: 'mp3',
+    );
+    final exported = await env.service.exportBackup(<CountdownEvent>[
+      _event('event-a', coverImagePath: coverPath, soundPath: soundPath),
+    ]);
+    final files = _unzip(exported.bytes);
+    final coverName = files.keys.firstWhere(
+      (name) => name.startsWith('assets/covers/'),
+    );
+
+    final missingCover = Map<String, Uint8List>.of(files);
+    missingCover.remove(coverName);
+    final missingError = await _captureBackupError(
+      () => env.service.parseArchive(_zipFiles(missingCover)),
+    );
+    expect(missingError.message, contains('完整备份缺少 manifest.json 列出的文件'));
+
+    final missingReference = Map<String, Uint8List>.of(files);
+    final manifest = jsonDecode(
+      utf8.decode(files['manifest.json']!),
+    ) as Map<String, dynamic>;
+    (manifest['references'] as List<dynamic>).removeAt(0);
+    missingReference['manifest.json'] = Uint8List.fromList(
+      utf8.encode(jsonEncode(manifest)),
+    );
+    final referenceError = await _captureBackupError(
+      () => env.service.parseArchive(_zipFiles(missingReference)),
+    );
+    expect(referenceError.message, contains('引用关系与事件及资源实际引用不一致'));
+
+    final optionalPet = Map<String, Uint8List>.of(files);
+    final optionalManifest = jsonDecode(
+      utf8.decode(files['manifest.json']!),
+    ) as Map<String, dynamic>;
+    for (final entry in optionalManifest['dataFiles'] as List<dynamic>) {
+      final map = entry as Map<String, dynamic>;
+      if (map['role'] == 'pet') {
+        map['required'] = false;
+      }
+    }
+    optionalPet['manifest.json'] = Uint8List.fromList(
+      utf8.encode(jsonEncode(optionalManifest)),
+    );
+    final optionalError = await _captureBackupError(
+      () => env.service.parseArchive(_zipFiles(optionalPet)),
+    );
+    expect(optionalError.message, contains('缺少必需的pet数据文件定义'));
+
+    final unexpectedFile = Map<String, Uint8List>.of(files);
+    unexpectedFile['assets/audio/extra.mp3'] = Uint8List.fromList(_mp3Bytes);
+    final unexpectedError = await _captureBackupError(
+      () => env.service.parseArchive(_zipFiles(unexpectedFile)),
+    );
+    expect(unexpectedError.message, contains('备份包包含 manifest.json 未列出的文件'));
+  });
+
+  test('v2 完整恢复异常退出后会回滚宠物、设置、背景与全部资源', () async {
+    DateTime clock() => DateTime.utc(2026, 12, 27, 14);
+    final target = createEnvironment('v2-crash-target', clock: clock);
+    final oldCover = await target.coverStore.save(
+      eventId: 'old',
+      bytes: const <int>[0x89, 0x50, 0x4E, 0x47, 7],
+      extension: 'png',
+    );
+    final oldSound = await target.audioStore.save(
+      eventId: 'old',
+      bytes: const <int>[0x49, 0x44, 0x33, 7],
+      extension: 'mp3',
+    );
+    final oldEvent = _event(
+      'old',
+      title: '恢复前事件',
+      coverImagePath: oldCover,
+      soundPath: oldSound,
+    );
+    await target.repository.save(<CountdownEvent>[oldEvent]);
+    final targetWorkspace = Directory(target.workspacePath)
+      ..createSync(recursive: true);
+    final targetBackgrounds = Directory(
+      '${targetWorkspace.path}${Platform.pathSeparator}backgrounds',
+    )..createSync(recursive: true);
+    final oldBackground = File(
+      '${targetBackgrounds.path}${Platform.pathSeparator}'
+      'custom-background.jpg',
+    )..writeAsBytesSync(const <int>[0xFF, 0xD8, 0x01]);
+    final petFile =
+        File(
+          '${targetWorkspace.path}${Platform.pathSeparator}'
+          '$fullBackupPetFileName',
+        )..writeAsStringSync(
+          jsonEncode(<String, Object>{
+            ...PetCompanion.starter(DateTime.utc(2026, 12, 1)).toJson(),
+            'coins': 55,
+          }),
+        );
+    final settingsFile =
+        File(
+          '${targetWorkspace.path}${Platform.pathSeparator}'
+          '$fullBackupSettingsFileName',
+        )..writeAsStringSync(
+          jsonEncode(<String, Object>{
+            'schemaVersion': 2,
+            'themeMode': 'light',
+            'backgroundPath': oldBackground.path,
+          }),
+        );
+    final oldPetBytes = petFile.readAsBytesSync();
+    final oldSettingsBytes = settingsFile.readAsBytesSync();
+
+    final source = createEnvironment('v2-crash-source', clock: clock);
+    final newCover = await source.coverStore.save(
+      eventId: 'new',
+      bytes: _pngBytes,
+      extension: 'jpg',
+    );
+    final newSound = await source.audioStore.save(
+      eventId: 'new',
+      bytes: _mp3Bytes,
+      extension: 'mp3',
+    );
+    await source.audioStore.save(
+      eventId: 'standalone',
+      bytes: const <int>[0x49, 0x44, 0x33, 0x04, 0x00, 0x55],
+      extension: 'mp3',
+    );
+    final sourceWorkspace = Directory(source.workspacePath)
+      ..createSync(recursive: true);
+    final sourceBackgrounds = Directory(
+      '${sourceWorkspace.path}${Platform.pathSeparator}backgrounds',
+    )..createSync(recursive: true);
+    final newBackground = File(
+      '${sourceBackgrounds.path}${Platform.pathSeparator}'
+      'custom-background.png',
+    )..writeAsBytesSync(const <int>[0x89, 0x50, 0x4E, 0x47, 9]);
+    File(
+      '${sourceWorkspace.path}${Platform.pathSeparator}'
+      '$fullBackupPetFileName',
+    ).writeAsStringSync(
+      jsonEncode(<String, Object>{
+        ...PetCompanion.starter(DateTime.utc(2026, 12, 27)).toJson(),
+        'coins': 999,
+      }),
+    );
+    File(
+      '${sourceWorkspace.path}${Platform.pathSeparator}'
+      '$fullBackupSettingsFileName',
+    ).writeAsStringSync(
+      jsonEncode(<String, Object>{
+        'schemaVersion': 2,
+        'themeMode': 'dark',
+        'backgroundPath': newBackground.path,
+      }),
+    );
+    final exported = await source.service.exportBackup(<CountdownEvent>[
+      _event(
+        'new',
+        title: '恢复中新事件',
+        coverImagePath: newCover,
+        soundPath: newSound,
+      ),
+    ]);
+
+    final blockingRepository = _BlockingSaveRepository(target.repository);
+    final importFuture = target.service.importArchive(
+      repository: blockingRepository,
+      bytes: exported.bytes,
+      existing: <CountdownEvent>[oldEvent],
+      mode: CountdownImportMode.replace,
+    );
+    final importExpectation = expectLater(
+      importFuture,
+      throwsA(
+        isA<FullBackupException>().having(
+          (error) => error.failureState,
+          'failureState',
+          FullBackupFailureState.rolledBack,
+        ),
+      ),
+    );
+    await blockingRepository.saveStarted.future.timeout(
+      const Duration(seconds: 5),
+    );
+
+    expect(target.journalFile.existsSync(), isTrue);
+    final journal = jsonDecode(
+      target.journalFile.readAsStringSync(),
+    ) as Map<String, dynamic>;
+    expect(journal['journalVersion'], 2);
+    final plannedPaths = (journal['plannedResources']! as List<dynamic>)
+        .map((item) => (item as Map<String, dynamic>)['path']! as String)
+        .toList(growable: false);
+    expect(plannedPaths, hasLength(3));
+    for (final path in plannedPaths) {
+      expect(File(path).existsSync(), isTrue);
+    }
+    expect((await target.repository.load())!.single.id, 'old');
+
+    final recovery = await target.service.recoverInterruptedImport(
+      repository: target.repository,
+    );
+    expect(recovery.handled, isTrue);
+    expect(recovery.rolledBack, isTrue);
+    expect(recovery.restoredEventCount, 1);
+    expect(target.journalFile.existsSync(), isFalse);
+    expect(await _stagingEntries(target), isEmpty);
+    for (final path in plannedPaths) {
+      expect(File(path).existsSync(), isFalse);
+    }
+    final restored = (await target.repository.load())!.single;
+    expect(restored.id, 'old');
+    expect(restored.title, '恢复前事件');
+    expect(petFile.readAsBytesSync(), oldPetBytes);
+    expect(settingsFile.readAsBytesSync(), oldSettingsBytes);
+    expect(oldBackground.existsSync(), isTrue);
+    expect(File(oldCover).existsSync(), isTrue);
+    expect(File(oldSound).existsSync(), isTrue);
+
+    blockingRepository.failBlockedSave();
+    await importExpectation;
+    expect((await target.repository.load())!.single.id, 'old');
+    expect(petFile.readAsBytesSync(), oldPetBytes);
+    expect(settingsFile.readAsBytesSync(), oldSettingsBytes);
+    expect(target.journalFile.existsSync(), isFalse);
+    expect(await _stagingEntries(target), isEmpty);
+  });
 }
 
 class _FullBackupTestEnvironment {
@@ -1239,21 +1904,21 @@ Uint8List _zipFiles(Map<String, Uint8List> files) {
   return ZipEncoder().encodeBytes(archive);
 }
 
-void _updateChecksums(Map<String, Uint8List> files) {
-  final checksums =
-      jsonDecode(utf8.decode(files['checksums.json']!)) as Map<String, dynamic>;
-  final eventData = checksums['eventData']! as Map<String, dynamic>;
-  eventData['digest'] = _sha256Hex(files['countdowns.json']!);
-  for (final key in <String>['covers', 'audio']) {
-    final items = checksums[key]! as List<dynamic>;
-    for (final item in items) {
-      final map = item as Map<String, dynamic>;
+void _updateManifestV2(Map<String, Uint8List> files) {
+  final manifest =
+      jsonDecode(utf8.decode(files['manifest.json']!)) as Map<String, dynamic>;
+  for (final key in <String>['dataFiles', 'resourceFiles']) {
+    final entries = manifest[key]! as List<dynamic>;
+    for (final entry in entries) {
+      final map = entry as Map<String, dynamic>;
       final path = map['path']! as String;
-      map['digest'] = _sha256Hex(files[path]!);
+      final bytes = files[path]!;
+      map['byteSize'] = bytes.length;
+      map['sha256'] = _sha256Hex(bytes);
     }
   }
-  files['checksums.json'] = Uint8List.fromList(
-    utf8.encode(jsonEncode(checksums)),
+  files['manifest.json'] = Uint8List.fromList(
+    utf8.encode(jsonEncode(manifest)),
   );
 }
 

@@ -10,8 +10,43 @@ import 'package:countdown_days/platform/platform_io.dart';
 /// memory on startup.
 const int maximumHealthCheckBackupBytes = 20 * 1024 * 1024;
 const String countdownAppVersion = '0.1.2+3';
+const String dataHealthRepairJournalFileName = 'health-repair-journal.json';
+const String dataHealthRepairHistoryFileName = 'health-repair-history.json';
+const String dataHealthRepairLockFileName = 'health-repair.lock';
 
 enum DataHealthSeverity { warning, error }
+
+/// Unified diagnostic categories shared by health checks, repair planning and
+/// support reports.
+enum DataHealthCategory {
+  primaryData,
+  backupData,
+  jsonFormat,
+  digestVerification,
+  resourceMissing,
+  resourceReferenceInvalid,
+  temporaryResidue,
+  dataVersionCompatibility,
+  storagePermission,
+  transactionRecovery,
+  other,
+}
+
+extension DataHealthCategoryLabel on DataHealthCategory {
+  String get label => switch (this) {
+    DataHealthCategory.primaryData => '主数据异常',
+    DataHealthCategory.backupData => '备份数据异常',
+    DataHealthCategory.jsonFormat => 'JSON 格式异常',
+    DataHealthCategory.digestVerification => 'SHA-256 校验异常',
+    DataHealthCategory.resourceMissing => '资源缺失',
+    DataHealthCategory.resourceReferenceInvalid => '资源引用失效',
+    DataHealthCategory.temporaryResidue => '临时文件残留',
+    DataHealthCategory.dataVersionCompatibility => '数据版本兼容问题',
+    DataHealthCategory.storagePermission => '存储权限异常',
+    DataHealthCategory.transactionRecovery => '事务恢复未完成',
+    DataHealthCategory.other => '其他异常',
+  };
+}
 
 enum DataHealthStatus { normal, warning, error }
 
@@ -28,7 +63,13 @@ class DataHealthIssue {
     this.hasValidTemporary,
     this.impact,
     this.recoveryPath,
-  });
+    this.detectedAt,
+    DataHealthCategory? category,
+    bool? recoverable,
+    String? recoverySource,
+  }) : _categoryOverride = category,
+       _recoverableOverride = recoverable,
+       _recoverySourceOverride = recoverySource;
 
   final String code;
   final DataHealthSeverity severity;
@@ -44,6 +85,111 @@ class DataHealthIssue {
   final bool? hasValidTemporary;
   final String? impact;
   final String? recoveryPath;
+  final DateTime? detectedAt;
+  final DataHealthCategory? _categoryOverride;
+  final bool? _recoverableOverride;
+  final String? _recoverySourceOverride;
+
+  String get diagnosticId => code;
+  String get description => detail;
+
+  /// Shareable description used by diagnostic exports. Some internal detail
+  /// strings intentionally name affected event titles or managed media files
+  /// for the in-app report; those must never leave the device through copied
+  /// diagnostics.
+  String get diagnosticDescription {
+    if (code.startsWith('missing_') && code.endsWith('_references')) {
+      return '$title。涉及的事件名称与媒体文件名已省略，请在应用内查看详情。';
+    }
+    if (code == 'orphan_resources') {
+      return '发现未被事件引用的受管资源；文件明细已省略，请在应用内运行资源清理预览。';
+    }
+    return detail;
+  }
+
+  String? get affectedFile => filePath;
+  String get suggestedAction => recommendation;
+  DataHealthCategory get category =>
+      _categoryOverride ?? DataHealthDiagnostics.categoryForCode(code);
+  bool get recoverable =>
+      _recoverableOverride ?? DataHealthDiagnostics.defaultRecoverable(code);
+  String get recoverySource =>
+      _recoverySourceOverride ??
+      DataHealthDiagnostics.defaultRecoverySource(code);
+
+  DataHealthIssue stamped(DateTime time) => DataHealthIssue(
+    code: code,
+    severity: severity,
+    title: title,
+    detail: detail,
+    recommendation: recommendation,
+    filePath: filePath,
+    fileState: fileState,
+    hasUsableBackup: hasUsableBackup,
+    hasValidTemporary: hasValidTemporary,
+    impact: impact,
+    recoveryPath: recoveryPath,
+    detectedAt: detectedAt ?? time,
+    category: _categoryOverride,
+    recoverable: _recoverableOverride,
+    recoverySource: _recoverySourceOverride,
+  );
+}
+
+class DataHealthDiagnostics {
+  const DataHealthDiagnostics._();
+
+  static DataHealthCategory categoryForCode(String code) {
+    if (code.startsWith('missing_')) {
+      return DataHealthCategory.resourceMissing;
+    }
+    if (code == 'orphan_resources' ||
+        code == 'resource_check_skipped' ||
+        code == 'resource_scan_failed') {
+      return DataHealthCategory.resourceReferenceInvalid;
+    }
+    if (code.startsWith('primary_') || code == 'event_file_missing') {
+      return DataHealthCategory.primaryData;
+    }
+    if (code.startsWith('backup_') ||
+        code.startsWith('preserved_') ||
+        code == 'corrupt_archive_scan_failed') {
+      return DataHealthCategory.backupData;
+    }
+    if (code.startsWith('temporary_') || code == 'staging_leftover') {
+      return DataHealthCategory.temporaryResidue;
+    }
+    if (code == 'health_check_unavailable') {
+      return DataHealthCategory.storagePermission;
+    }
+    if (code == 'import_journal_pending' || code == 'repair_journal_pending') {
+      return DataHealthCategory.transactionRecovery;
+    }
+    return DataHealthCategory.other;
+  }
+
+  static bool defaultRecoverable(String code) {
+    return const <String>{
+      'primary_corrupt',
+      'primary_missing_backup_available',
+      'backup_corrupt',
+      'temporary_valid_pending',
+    }.contains(code);
+  }
+
+  static String defaultRecoverySource(String code) {
+    return switch (code) {
+      'primary_corrupt' => '有效 .bak 备份或有效 .tmp 临时文件',
+      'primary_missing_backup_available' => '有效 .bak 备份',
+      'backup_corrupt' => '当前有效主文件',
+      'temporary_valid_pending' => '当前有效 .tmp 临时文件',
+      'primary_unreadable' ||
+      'backup_unreadable' ||
+      'temporary_unreadable' => '需要先恢复文件读取权限，自动修复不可用',
+      'import_journal_pending' || 'repair_journal_pending' => '重新启动应用执行未完成事务恢复',
+      _ => '无自动修复来源，需人工处理或使用完整备份恢复',
+    };
+  }
 }
 
 class DataHealthReport {
@@ -103,9 +249,20 @@ class DataHealthReport {
       'issues': <Map<String, Object>>[
         for (final issue in issues)
           <String, Object>{
+            'diagnosticId': issue.diagnosticId,
             'code': issue.code,
             'severity': issue.severity.name,
+            'category': issue.category.name,
+            'categoryLabel': issue.category.label,
             'title': issue.title,
+            'description': issue.diagnosticDescription,
+            'affectedFile': issue.affectedFile ?? 'managed storage',
+            'detectedAt': (issue.detectedAt ?? checkedAt)
+                .toUtc()
+                .toIso8601String(),
+            'recoverable': issue.recoverable,
+            'recoverySource': issue.recoverySource,
+            'suggestedAction': issue.suggestedAction,
             'location': issue.filePath ?? 'managed storage',
             'state': issue.fileState ?? 'inspected',
             if (issue.hasUsableBackup != null)
@@ -232,7 +389,8 @@ class DataHealthCheckService implements DataHealthChecker {
             title: '无法定位应用数据目录',
             detail: '数据健康检查未能解析本地存储目录：${_brief(error)}',
             recommendation: '请确认应用具有本地存储访问权限后重新检查；本检查未修改任何文件。',
-          ),
+            category: DataHealthCategory.storagePermission,
+          ).stamped(checkedAt),
         ],
       );
     }
@@ -250,7 +408,10 @@ class DataHealthCheckService implements DataHealthChecker {
       issues.add(
         DataHealthIssue(
           code: 'primary_corrupt',
+          filePath: primary.path,
           severity: DataHealthSeverity.error,
+          category:
+              primaryState.failureCategory ?? DataHealthCategory.primaryData,
           title: '主事件文件无法通过完整性校验',
           detail:
               '$_storeFileName 无法按 schemaVersion 1/2 或 SHA-256 校验解析'
@@ -263,7 +424,9 @@ class DataHealthCheckService implements DataHealthChecker {
       issues.add(
         DataHealthIssue(
           code: 'primary_unreadable',
+          filePath: primary.path,
           severity: DataHealthSeverity.error,
+          category: DataHealthCategory.storagePermission,
           title: '主事件文件无法读取',
           detail: '读取 $_storeFileName 失败：${primaryState.reason}',
           recommendation: '检查文件权限、磁盘状态或是否被其他程序占用后重新启动应用；不要删除原文件。',
@@ -274,7 +437,9 @@ class DataHealthCheckService implements DataHealthChecker {
         issues.add(
           DataHealthIssue(
             code: 'primary_missing_backup_available',
+            filePath: primary.path,
             severity: DataHealthSeverity.warning,
+            category: DataHealthCategory.primaryData,
             title: '主事件文件缺失，备份文件可用',
             detail:
                 '未找到 $_storeFileName，但 .bak 可通过校验，应用会优先使用备份内容。'
@@ -287,6 +452,7 @@ class DataHealthCheckService implements DataHealthChecker {
           const DataHealthIssue(
             code: 'event_file_missing',
             severity: DataHealthSeverity.error,
+            category: DataHealthCategory.primaryData,
             title: '内存中的事件尚未落盘',
             detail: '当前已读取到事件，但磁盘上既没有主事件文件，也没有可用备份。',
             recommendation: '请先导出 JSON 或完整备份保存当前事件，再排查存储目录权限或磁盘空间。',
@@ -299,6 +465,9 @@ class DataHealthCheckService implements DataHealthChecker {
       issues.add(
         DataHealthIssue(
           code: 'backup_corrupt',
+          filePath: backup.path,
+          category:
+              backupState.failureCategory ?? DataHealthCategory.backupData,
           severity: primaryState.state == _StoreFileState.valid
               ? DataHealthSeverity.warning
               : DataHealthSeverity.error,
@@ -313,7 +482,9 @@ class DataHealthCheckService implements DataHealthChecker {
       issues.add(
         DataHealthIssue(
           code: 'backup_unreadable',
+          filePath: backup.path,
           severity: DataHealthSeverity.warning,
+          category: DataHealthCategory.storagePermission,
           title: '.bak 备份文件无法读取',
           detail: '读取 .bak 失败：${backupState.reason}',
           recommendation: '检查文件权限或磁盘状态；先保留该文件，不要直接覆盖。',
@@ -333,7 +504,9 @@ class DataHealthCheckService implements DataHealthChecker {
       issues.add(
         DataHealthIssue(
           code: 'temporary_unreadable',
+          filePath: temporary.path,
           severity: DataHealthSeverity.warning,
+          category: DataHealthCategory.storagePermission,
           title: '遗留临时文件无法读取',
           detail: '读取 $_storeFileName.tmp 状态失败：${_brief(error.message)}',
           recommendation: '检查文件占用与权限；检查器不会自动删除该文件。',
@@ -347,6 +520,7 @@ class DataHealthCheckService implements DataHealthChecker {
         DataHealthIssue(
           code: 'temporary_unexpected_entry',
           severity: DataHealthSeverity.warning,
+          category: DataHealthCategory.temporaryResidue,
           title: '临时路径不是普通文件',
           detail:
               '$_storeFileName.tmp 是目录或符号链接，不是普通临时文件；'
@@ -361,7 +535,9 @@ class DataHealthCheckService implements DataHealthChecker {
         issues.add(
           DataHealthIssue(
             code: 'temporary_valid_pending',
+            filePath: temporary.path,
             severity: DataHealthSeverity.warning,
+            category: DataHealthCategory.temporaryResidue,
             title: '检测到有效的未完成写入临时文件',
             detail:
                 '$_storeFileName.tmp 内容有效（${temporaryState.eventCount} 条事件），'
@@ -373,7 +549,10 @@ class DataHealthCheckService implements DataHealthChecker {
         issues.add(
           DataHealthIssue(
             code: 'temporary_invalid_leftover',
+            filePath: temporary.path,
             severity: DataHealthSeverity.warning,
+            category:
+                temporaryState.failureCategory ?? DataHealthCategory.jsonFormat,
             title: '存在损坏的遗留临时文件',
             detail:
                 '$_storeFileName.tmp 无法通过校验（${temporaryState.reason}），不会覆盖主文件或备份。',
@@ -417,6 +596,7 @@ class DataHealthCheckService implements DataHealthChecker {
         DataHealthIssue(
           code: 'corrupt_archive_scan_failed',
           severity: DataHealthSeverity.warning,
+          category: DataHealthCategory.storagePermission,
           title: '损坏归档文件扫描失败',
           detail: '无法列出数据目录中的 .corrupt 归档：${_brief(error.message)}',
           recommendation: '检查数据目录权限；该情况不影响当前主文件与备份的独立校验。',
@@ -430,6 +610,7 @@ class DataHealthCheckService implements DataHealthChecker {
         DataHealthIssue(
           code: 'preserved_corrupt_archives',
           severity: DataHealthSeverity.warning,
+          category: DataHealthCategory.backupData,
           title: '存在已保留的损坏文件归档',
           detail:
               '检测到 $preservedArchiveCount 个历史损坏归档'
@@ -454,6 +635,7 @@ class DataHealthCheckService implements DataHealthChecker {
     var checkedBackupFileCount = 0;
     final staleBackupNames = <String>[];
     var hasImportJournal = false;
+    var hasRepairJournal = false;
     final backupsDirectory = Directory(
       '${workspace.path}${Platform.pathSeparator}backups',
     );
@@ -466,6 +648,10 @@ class DataHealthCheckService implements DataHealthChecker {
           final name = _baseName(entity.path);
           if (name == _journalFileName) {
             hasImportJournal = true;
+            continue;
+          }
+          if (name == dataHealthRepairJournalFileName) {
+            hasRepairJournal = true;
             continue;
           }
           if (name.endsWith('.tmp')) {
@@ -485,6 +671,7 @@ class DataHealthCheckService implements DataHealthChecker {
               DataHealthIssue(
                 code: 'backup_unreadable',
                 severity: DataHealthSeverity.warning,
+                category: DataHealthCategory.storagePermission,
                 title: '备份快照无法读取',
                 detail: '$name 无法读取状态：${error.message}',
                 recommendation: '检查文件权限或磁盘状态；先保留该文件，不要直接覆盖。',
@@ -496,7 +683,9 @@ class DataHealthCheckService implements DataHealthChecker {
             issues.add(
               DataHealthIssue(
                 code: 'backup_unchecked_too_large',
+                filePath: backup.path,
                 severity: DataHealthSeverity.warning,
+                category: DataHealthCategory.backupData,
                 title: '备份快照超过检查大小上限',
                 detail: '$name 超过 20 MB，本次未加载校验。',
                 recommendation: '可手动确认该备份是否仍需要；检查器不会自动删除或修改它。',
@@ -511,7 +700,10 @@ class DataHealthCheckService implements DataHealthChecker {
             issues.add(
               DataHealthIssue(
                 code: 'backup_file_corrupt',
+                filePath: backup.path,
                 severity: DataHealthSeverity.warning,
+                category:
+                    state.failureCategory ?? DataHealthCategory.backupData,
                 title: '备份快照无法通过完整性校验',
                 detail:
                     '$name 校验失败：${state.reason.isEmpty ? '文件无法解析' : state.reason}',
@@ -525,6 +717,7 @@ class DataHealthCheckService implements DataHealthChecker {
           DataHealthIssue(
             code: 'backups_scan_failed',
             severity: DataHealthSeverity.warning,
+            category: DataHealthCategory.storagePermission,
             title: '备份目录扫描失败',
             detail: '无法列出 backups 目录：${error.message}',
             recommendation: '检查数据目录权限或磁盘状态后重新检查。',
@@ -533,11 +726,24 @@ class DataHealthCheckService implements DataHealthChecker {
       }
     }
 
+    if (hasRepairJournal) {
+      issues.add(
+        const DataHealthIssue(
+          code: 'repair_journal_pending',
+          severity: DataHealthSeverity.error,
+          category: DataHealthCategory.transactionRecovery,
+          title: '检测到未完成的数据修复任务',
+          detail: '检测到 $dataHealthRepairJournalFileName，说明上次健康修复在完成前中断。',
+          recommendation: '请重新启动应用以识别并结束未完成的修复任务；不会自动更改数据文件，请保留现场并检查健康报告。',
+        ),
+      );
+    }
     if (hasImportJournal) {
       issues.add(
         const DataHealthIssue(
           code: 'import_journal_pending',
           severity: DataHealthSeverity.error,
+          category: DataHealthCategory.transactionRecovery,
           title: '存在未完成的完整备份导入恢复日志',
           detail: '检测到 $_journalFileName，说明上次完整备份导入中断或自动恢复尚未完成。',
           recommendation: '请勿删除日志、暂存目录或备份文件；重新启动应用触发自动恢复。若持续存在，先保留现场并检查存储权限。',
@@ -549,6 +755,7 @@ class DataHealthCheckService implements DataHealthChecker {
         DataHealthIssue(
           code: 'backup_temporary_leftover',
           severity: DataHealthSeverity.warning,
+          category: DataHealthCategory.temporaryResidue,
           title: '备份目录存在遗留临时文件',
           detail:
               'backups 目录中有 ${staleBackupNames.length} 个 .tmp 文件'
@@ -574,6 +781,7 @@ class DataHealthCheckService implements DataHealthChecker {
           DataHealthIssue(
             code: 'staging_scan_failed',
             severity: DataHealthSeverity.warning,
+            category: DataHealthCategory.storagePermission,
             title: '导入暂存目录扫描失败',
             detail: '无法列出 staging 目录：${error.message}',
             recommendation: '检查数据目录权限或磁盘状态后重新检查。',
@@ -586,6 +794,7 @@ class DataHealthCheckService implements DataHealthChecker {
         DataHealthIssue(
           code: 'staging_leftover',
           severity: DataHealthSeverity.warning,
+          category: DataHealthCategory.temporaryResidue,
           title: '存在遗留的导入暂存目录',
           detail: 'staging 目录中有 $stagingDirectoryCount 个未清理的暂存子目录。',
           recommendation: '重新启动应用会尝试自动清理；若持续累积，请检查目录权限。检查器不会自动删除。',
@@ -603,6 +812,7 @@ class DataHealthCheckService implements DataHealthChecker {
         DataHealthIssue(
           code: 'resource_check_skipped',
           severity: DataHealthSeverity.warning,
+          category: DataHealthCategory.resourceReferenceInvalid,
           title: '资源引用检查已跳过',
           detail:
               '事件数据当前未能成功读取，无法可靠判断封面/音频引用与孤儿资源，'
@@ -652,6 +862,7 @@ class DataHealthCheckService implements DataHealthChecker {
             DataHealthIssue(
               code: 'resource_scan_failed',
               severity: DataHealthSeverity.warning,
+              category: DataHealthCategory.storagePermission,
               title: '资源目录扫描失败',
               detail: error,
               recommendation: '检查数据目录权限或磁盘状态后重新检查。',
@@ -668,6 +879,7 @@ class DataHealthCheckService implements DataHealthChecker {
           DataHealthIssue(
             code: 'orphan_resources',
             severity: DataHealthSeverity.warning,
+            category: DataHealthCategory.resourceReferenceInvalid,
             title: '发现未被事件引用的受管资源',
             detail:
                 '共发现 $orphanResourceCount 个无引用文件'
@@ -690,7 +902,9 @@ class DataHealthCheckService implements DataHealthChecker {
       missingResourceCount: missingResourceCount,
       temporaryFileCount: temporaryFileCount,
       stagingDirectoryCount: stagingDirectoryCount,
-      issues: List<DataHealthIssue>.unmodifiable(issues),
+      issues: List<DataHealthIssue>.unmodifiable(
+        issues.map((issue) => issue.stamped(checkedAt)),
+      ),
       preservedArchiveCount: preservedArchiveCount,
     );
   }
@@ -706,19 +920,28 @@ class DataHealthCheckService implements DataHealthChecker {
         eventCount: decoded.events.length,
       );
     } on FormatException catch (error) {
+      final message = error.message;
+      final category = message == CountdownStoreCodec.integrityFailedMessage
+          ? DataHealthCategory.digestVerification
+          : message.startsWith('Unsupported countdown schema version')
+          ? DataHealthCategory.dataVersionCompatibility
+          : DataHealthCategory.jsonFormat;
       return _StoreFileInspection(
         _StoreFileState.corrupt,
-        reason: _brief(error.message),
+        reason: _brief(message),
+        failureCategory: category,
       );
     } on FileSystemException catch (error) {
       return _StoreFileInspection(
         _StoreFileState.unreadable,
         reason: _brief(error.message),
+        failureCategory: DataHealthCategory.storagePermission,
       );
     } on Object catch (error) {
       return _StoreFileInspection(
         _StoreFileState.corrupt,
         reason: _brief(error),
+        failureCategory: DataHealthCategory.jsonFormat,
       );
     }
   }
@@ -771,6 +994,7 @@ class DataHealthCheckService implements DataHealthChecker {
         DataHealthIssue(
           code: issueCode,
           severity: DataHealthSeverity.warning,
+          category: DataHealthCategory.resourceMissing,
           title: '有事件的$kindLabel资源缺失或为空',
           detail:
               '$missing 个被引用的$kindLabel文件不存在或为空（涉及事件：${_samples(samples)}）。',
@@ -890,11 +1114,13 @@ class _StoreFileInspection {
     this.state, {
     this.eventCount = 0,
     this.reason = '',
+    this.failureCategory,
   });
 
   final _StoreFileState state;
   final int eventCount;
   final String reason;
+  final DataHealthCategory? failureCategory;
 }
 
 class _MediaReference {

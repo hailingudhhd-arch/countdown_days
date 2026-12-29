@@ -42,6 +42,26 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
   _PendingPlaybackRequest? _pendingPlaybackRequest;
   bool _isDisposed = false;
   int _generation = 0;
+  int _debugListenerCount = 0;
+
+  /// Test-only listener gauge used by long-running leak checks. Production
+  /// code must not branch on this value.
+  @visibleForTesting
+  int get debugListenerCount => _debugListenerCount;
+
+  @override
+  void addListener(VoidCallback listener) {
+    super.addListener(listener);
+    _debugListenerCount += 1;
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (_debugListenerCount > 0) {
+      _debugListenerCount -= 1;
+    }
+  }
 
   /// Position/progress updates are high-frequency playback telemetry. They are
   /// published here so only the waveform painters repaint; [ChangeNotifier]
