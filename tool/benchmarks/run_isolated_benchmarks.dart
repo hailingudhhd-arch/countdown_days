@@ -170,7 +170,9 @@ Future<void> _runTier({
 }) async {
   final result = await Process.run(
     flutter,
-    <String>['test', '--no-pub', script],
+    // 50k stress rows legitimately take longer than package:test's default
+    // 30-second per-test timeout on shared CI hosts.
+    <String>['test', '--no-pub', '--timeout', '5m', script],
     workingDirectory: root.path,
     environment: <String, String>{...Platform.environment, ...environment},
   );

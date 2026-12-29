@@ -11,6 +11,7 @@ import 'package:countdown_days/app/liquid_glass_controls.dart';
 import 'package:countdown_days/app/liquid_glass_design.dart';
 import 'package:countdown_days/app/memory_safe_image.dart';
 import 'package:countdown_days/app/platform_file_image.dart';
+import 'package:countdown_days/app/responsive_layout.dart';
 import 'package:countdown_days/features/countdowns/application/countdown_controller.dart';
 import 'package:countdown_days/features/countdowns/data/data_health_check.dart';
 import 'package:countdown_days/features/countdowns/data/data_health_repair.dart';
@@ -124,6 +125,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   static const _estimatedCountdownCardExtent = 264.0;
 
   final _listScrollController = ScrollController();
+  final _calendarScrollController = ScrollController();
   final _searchController = TextEditingController();
   final _searchFocusNode = FocusNode();
   Timer? _refreshTimer;
@@ -141,6 +143,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   bool _petCompanionOpen = false;
   bool _isOpeningEditor = false;
   bool _isDeleteFlowActive = false;
+  bool _detailSheetOpen = false;
+  String? _selectedEventId;
   final Set<String> _busyEventActionIds = <String>{};
   String _searchQuery = '';
   _CountdownFilter _filter = _CountdownFilter.all;
@@ -315,6 +319,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     _listScrollController
       ..removeListener(_trackHeroLens)
       ..dispose();
+    _calendarScrollController.dispose();
     _searchController.dispose();
     _searchFocusNode.dispose();
     widget.controller.removeListener(_scheduleRefresh);
@@ -326,214 +331,439 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     super.dispose();
   }
 
+  static const _adaptiveDestinations = <AdaptiveDestination>[
+    AdaptiveDestination(
+      icon: Icons.home_outlined,
+      selectedIcon: Icons.home_rounded,
+      label: '首页',
+      iconKey: ValueKey('adaptive-nav-home'),
+    ),
+    AdaptiveDestination(
+      icon: Icons.calendar_view_month_outlined,
+      selectedIcon: Icons.calendar_view_month_rounded,
+      label: '日历',
+      iconKey: ValueKey('toggle-countdown-view'),
+    ),
+    AdaptiveDestination(
+      icon: Icons.pets_outlined,
+      selectedIcon: Icons.pets_rounded,
+      label: '宠物',
+      iconKey: ValueKey('pet-companion'),
+    ),
+    AdaptiveDestination(
+      icon: Icons.blur_on_outlined,
+      selectedIcon: Icons.blur_on_rounded,
+      label: '设置',
+      iconKey: ValueKey('liquid-glass-settings'),
+    ),
+  ];
+
+  void _handleAdaptiveDestination(int index) {
+    switch (index) {
+      case 0:
+        _showCountdownView(_CountdownView.list);
+      case 1:
+        _showCountdownView(_CountdownView.calendar);
+      case 2:
+        unawaited(_showPetCompanion());
+      case 3:
+        unawaited(_showGlassSettings());
+    }
+  }
+
+  Widget _buildOverviewAction() {
+    return JellyButton(
+      child: LiquidGlassCapsule(
+        child: IconButton(
+          key: const ValueKey('countdown-overview'),
+          tooltip: '数据概览',
+          onPressed: _showOverview,
+          icon: const Icon(Icons.insights_rounded),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final contentWidth = math.min(
-              constraints.maxWidth,
-              GlassDesign.pageMaxWidth,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final media = MediaQuery.of(context);
+        final layout = ResponsiveLayout.fromConstraints(
+          constraints,
+          textScaler: media.textScaler,
+          padding: media.padding,
+        );
+        return AnimatedBuilder(
+          animation: widget.controller,
+          builder: (context, _) {
+            final isLoading = widget.controller.isLoading;
+            final events = widget.controller.events;
+            _eventCount = events.length;
+            final filteredEvents = isLoading
+                ? const <CountdownEvent>[]
+                : _filteredEvents(events);
+            final selectedEvent = _selectedEventId == null
+                ? null
+                : _eventById(events, _selectedEventId!);
+            return AdaptiveScaffold(
+              layout: layout,
+              body: _buildAdaptiveBody(
+                context,
+                layout,
+                isLoading: isLoading,
+                events: events,
+                filteredEvents: filteredEvents,
+                selectedEvent: selectedEvent,
+              ),
+              destinations: _adaptiveDestinations,
+              selectedIndex: _view == _CountdownView.calendar ? 1 : 0,
+              onDestinationSelected: _handleAdaptiveDestination,
+              floatingActionButton: _buildCreateAction(),
+              floatingActionButtonLocation: layout.usesBottomNavigation
+                  ? FloatingActionButtonLocation.centerFloat
+                  : FloatingActionButtonLocation.endFloat,
             );
-            final compactHeader = contentWidth < 360;
-            return Center(
-              child: SizedBox(
-                width: contentWidth,
-                child: Column(
-                  children: [
-                    _HomeHeader(
-                      visualTheme: widget.visualTheme,
-                      compact: compactHeader,
-                      eventCount: _eventCount,
-                      actions: [
-                        JellyButton(
-                          child: LiquidGlassCapsule(
-                            child: IconButton(
-                              key: const ValueKey('toggle-countdown-view'),
-                              tooltip: _view == _CountdownView.list
-                                  ? '切换到日历视图'
-                                  : '切换到列表视图',
-                              onPressed: _toggleCountdownView,
-                              icon: Icon(
-                                _view == _CountdownView.list
-                                    ? Icons.calendar_view_month_rounded
-                                    : Icons.view_agenda_rounded,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        JellyButton(
-                          child: LiquidGlassCapsule(
-                            child: IconButton(
-                              key: const ValueKey('countdown-overview'),
-                              tooltip: '数据概览',
-                              onPressed: _showOverview,
-                              icon: const Icon(Icons.insights_rounded),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        JellyButton(
-                          child: LiquidGlassCapsule(
-                            child: IconButton(
-                              key: const ValueKey('pet-companion'),
-                              tooltip: '电子宠物',
-                              onPressed: _showPetCompanion,
-                              icon: const Icon(Icons.pets_rounded),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        JellyButton(
-                          child: LiquidGlassCapsule(
-                            child: IconButton(
-                              key: const ValueKey('liquid-glass-settings'),
-                              tooltip: '液态玻璃设置',
-                              onPressed: _showGlassSettings,
-                              icon: const Icon(Icons.blur_on_rounded),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    AnimatedBuilder(
-                      animation: widget.controller,
-                      builder: (context, _) {
-                        if (widget.controller.isLoading) {
-                          return const Expanded(
-                            child: Center(child: CircularProgressIndicator()),
-                          );
-                        }
+          },
+        );
+      },
+    );
+  }
 
-                        final events = widget.controller.events;
-                        _eventCount = events.length;
-                        final filteredEvents = _filteredEvents(events);
-                        return Expanded(
-                          child: Column(
-                            children: [
-                              if (events.isNotEmpty)
-                                _CountdownToolbar(
-                                  searchController: _searchController,
-                                  searchFocusNode: _searchFocusNode,
-                                  query: _searchQuery,
-                                  selectedFilter: _filter,
-                                  counts: _filterCounts(events),
-                                  sort: _sort,
-                                  onQueryChanged: _onSearchChanged,
-                                  onClearQuery: _clearSearch,
-                                  onFilterChanged: _selectFilter,
-                                  onSortChanged: _selectSort,
-                                ),
-                              if (widget.controller.errorMessage
-                                  case final message?)
-                                _ErrorNotice(
-                                  message: message,
-                                  onDismiss: widget.controller.hasReadError
-                                      ? null
-                                      : widget.controller.clearError,
-                                  onRetry: widget.controller.hasReadError
-                                      ? widget.controller.retryLoad
-                                      : null,
-                                ),
-                              Expanded(
-                                child: events.isEmpty
-                                    ? _EmptyState(
-                                        visualTheme: widget.visualTheme,
-                                        onCreate: widget.controller.canMutate
-                                            ? _create
-                                            : null,
-                                      )
-                                    : _view == _CountdownView.calendar
-                                    ? _buildCalendarView(
-                                        context,
-                                        filteredEvents,
-                                      )
-                                    : _buildListView(context, filteredEvents),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
+  CountdownEvent? _eventById(List<CountdownEvent> events, String id) {
+    for (final event in events) {
+      if (event.id == id) {
+        return event;
+      }
+    }
+    return null;
+  }
+
+  Widget _buildAdaptiveBody(
+    BuildContext context,
+    ResponsiveLayout layout, {
+    required bool isLoading,
+    required List<CountdownEvent> events,
+    required List<CountdownEvent> filteredEvents,
+    required CountdownEvent? selectedEvent,
+  }) {
+    final compactHeader = layout.isMobile
+        ? layout.width < 360
+        : layout.width < 340;
+    final showPersistentDetail =
+        layout.showPersistentDetailPane && _view == _CountdownView.list;
+    final header = _HomeHeader(
+      visualTheme: widget.visualTheme,
+      compact: compactHeader,
+      eventCount: _eventCount,
+      actions: [_buildOverviewAction()],
+    );
+    final mainColumn = Column(
+      children: [
+        header,
+        if (!isLoading && !showPersistentDetail && !_petCompanionOpen)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: _PetHomeWidget(
+              controller: widget.petController,
+              onOpen: _showPetCompanion,
+            ),
+          ),
+        Expanded(
+          child: _buildMainContent(
+            context,
+            layout,
+            isLoading: isLoading,
+            events: events,
+            filteredEvents: filteredEvents,
+          ),
+        ),
+      ],
+    );
+
+    final Widget content;
+    if (showPersistentDetail) {
+      content = Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: mainColumn),
+          VerticalDivider(
+            width: 1,
+            thickness: 1,
+            color: Theme.of(context).colorScheme.outlineVariant
+                .withValues(alpha: 0.28),
+          ),
+          SizedBox(
+            width: layout.detailPaneWidth,
+            child: _buildPersistentDetailPane(
+              context,
+              layout,
+              events: events,
+              selectedEvent: selectedEvent,
+            ),
+          ),
+        ],
+      );
+    } else {
+      content = mainColumn;
+    }
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: layout.contentMaxWidth),
+        child: content,
+      ),
+    );
+  }
+
+  Widget _buildMainContent(
+    BuildContext context,
+    ResponsiveLayout layout, {
+    required bool isLoading,
+    required List<CountdownEvent> events,
+    required List<CountdownEvent> filteredEvents,
+  }) {
+    if (isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return Column(
+      children: [
+        if (events.isNotEmpty)
+          _CountdownToolbar(
+            searchController: _searchController,
+            searchFocusNode: _searchFocusNode,
+            query: _searchQuery,
+            selectedFilter: _filter,
+            counts: _filterCounts(events),
+            sort: _sort,
+            onQueryChanged: _onSearchChanged,
+            onClearQuery: _clearSearch,
+            onFilterChanged: _selectFilter,
+            onSortChanged: _selectSort,
+          ),
+        if (widget.controller.errorMessage case final message?)
+          _ErrorNotice(
+            message: message,
+            onDismiss: widget.controller.hasReadError
+                ? null
+                : widget.controller.clearError,
+            onRetry: widget.controller.hasReadError
+                ? widget.controller.retryLoad
+                : null,
+          ),
+        Expanded(
+          child: events.isEmpty
+              ? _EmptyState(
+                  visualTheme: widget.visualTheme,
+                  onCreate: widget.controller.canMutate ? _create : null,
+                )
+              : _view == _CountdownView.calendar
+              ? _buildCalendarView(context, layout, filteredEvents)
+              : _buildListView(
+                  context,
+                  filteredEvents,
+                  columns:
+                      layout.useEventGrid && layout.showPersistentDetailPane
+                      ? layout.eventGridColumns
+                      : 1,
+                  gridExtent: layout.eventGridExtent,
+                  persistentDetails: layout.showPersistentDetailPane,
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPersistentDetailPane(
+    BuildContext context,
+    ResponsiveLayout layout, {
+    required List<CountdownEvent> events,
+    required CountdownEvent? selectedEvent,
+  }) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        10,
+        16,
+        layout.floatingActionButtonBottomInset,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!widget.petController.isLoading && !_petCompanionOpen) ...[
+            _PetHomeWidget(
+              controller: widget.petController,
+              onOpen: _showPetCompanion,
+            ),
+            const SizedBox(height: 12),
+          ],
+          Expanded(
+            child: KeyedSubtree(
+              key: const ValueKey('countdown-detail-pane'),
+              child: _CountdownDetailCard(
+                key: ValueKey(
+                  selectedEvent == null
+                      ? 'countdown-detail-empty'
+                      : 'countdown-detail-${selectedEvent.id}',
+                ),
+                event: selectedEvent,
+                nowListenable: _nowTicker,
+                events: events,
+                onEdit: selectedEvent == null
+                    ? null
+                    : () => _edit(selectedEvent),
+                onDuplicate: selectedEvent == null
+                    ? null
+                    : () => _duplicate(selectedEvent),
+                onCopySummary: selectedEvent == null
+                    ? null
+                    : () => _copySummary(selectedEvent),
+                onTogglePinned: selectedEvent == null
+                    ? null
+                    : () => _togglePinned(selectedEvent),
+                onDelete: selectedEvent == null
+                    ? null
+                    : () => _confirmDelete(selectedEvent),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showEventDetails(CountdownEvent event, {required bool persistent}) {
+    if (persistent) {
+      setState(() => _selectedEventId = event.id);
+      return;
+    }
+    unawaited(_openEventDetailSheet(event));
+  }
+
+  Future<void> _openEventDetailSheet(CountdownEvent event) async {
+    if (_detailSheetOpen || !mounted) {
+      return;
+    }
+    _detailSheetOpen = true;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        isDismissible: true,
+        enableDrag: true,
+        barrierColor: Colors.black.withValues(alpha: 0.2),
+        backgroundColor: Colors.transparent,
+        constraints: const BoxConstraints(maxWidth: 600),
+        builder: (sheetContext) {
+          void closeThen(VoidCallback action) {
+            Navigator.of(sheetContext).pop();
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) {
+                action();
+              }
+            });
+          }
+
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.62,
+            minChildSize: 0.4,
+            maxChildSize: 0.92,
+            builder: (context, scrollController) => Padding(
+              padding: const EdgeInsets.all(12),
+              child: LiquidGlassSurface(
+                key: const ValueKey('event-detail-sheet'),
+                borderRadius: BorderRadius.circular(30),
+                elevation: 1.05,
+                isolateBackdropGroup: true,
+                child: _CountdownDetailCard(
+                  event: event,
+                  nowListenable: _nowTicker,
+                  events: widget.controller.events,
+                  scrollController: scrollController,
+                  onEdit: () => closeThen(() => _edit(event)),
+                  onDuplicate: () => closeThen(() => _duplicate(event)),
+                  onCopySummary: () => closeThen(() => _copySummary(event)),
+                  onTogglePinned: () => closeThen(() => _togglePinned(event)),
+                  onDelete: () => closeThen(() => _confirmDelete(event)),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    } finally {
+      _detailSheetOpen = false;
+    }
+  }
+
+  Widget _buildCreateAction() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        if (widget.musicVisualizerEnabled && widget.audioSession.isPlaying)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _buildGlobalMusicWaveform(context),
+          ),
+        MagneticPointer(
+          maxTranslation: 5,
+          maxPressTranslation: 4,
+          child: TapBurst(
+            color: widget.visualTheme.seedColor,
+            enabled: widget.controller.canMutate,
+            maxReach: 30,
+            particleCount: 11,
+            child: JellyButton(
+              pressedScale: 0.94,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: widget.visualTheme.gradient,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.42),
+                    width: 0.9,
+                  ),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: widget.visualTheme.seedColor.withValues(
+                        alpha: 0.38,
+                      ),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
+                    ),
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.16),
+                      blurRadius: 5,
+                      offset: const Offset(0, 2),
                     ),
                   ],
                 ),
-              ),
-            );
-          },
-        ),
-      ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButton: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          if (widget.musicVisualizerEnabled && widget.audioSession.isPlaying)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _buildGlobalMusicWaveform(context),
-            ),
-          AnimatedBuilder(
-            animation: widget.controller,
-            builder: (context, _) => MagneticPointer(
-              maxTranslation: 5,
-              maxPressTranslation: 4,
-              child: TapBurst(
-                color: widget.visualTheme.seedColor,
-                enabled: widget.controller.canMutate,
-                maxReach: 30,
-                particleCount: 11,
-                child: JellyButton(
-                  pressedScale: 0.94,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(999),
-                      gradient: widget.visualTheme.gradient,
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.42),
-                        width: 0.9,
-                      ),
-                      boxShadow: <BoxShadow>[
-                        BoxShadow(
-                          color: widget.visualTheme.seedColor.withValues(
-                            alpha: 0.38,
-                          ),
-                          blurRadius: 24,
-                          offset: const Offset(0, 10),
-                        ),
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.16),
-                          blurRadius: 5,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: FloatingActionButton.extended(
-                      key: const ValueKey('create-countdown'),
-                      heroTag: 'create-countdown',
-                      elevation: 0,
-                      highlightElevation: 0,
-                      disabledElevation: 0,
-                      backgroundColor: Colors.transparent,
-                      foregroundColor: Colors.white,
-                      onPressed: widget.controller.canMutate ? _create : null,
-                      icon: const Icon(Icons.add_rounded),
-                      label: const Text(
-                        '新建倒数日',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.2,
-                        ),
-                      ),
+                child: FloatingActionButton.extended(
+                  key: const ValueKey('create-countdown'),
+                  heroTag: 'create-countdown',
+                  elevation: 0,
+                  highlightElevation: 0,
+                  disabledElevation: 0,
+                  backgroundColor: Colors.transparent,
+                  foregroundColor: Colors.white,
+                  onPressed: widget.controller.canMutate ? _create : null,
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text(
+                    '新建倒数日',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.2,
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -773,7 +1003,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     if (_petCompanionOpen) {
       return;
     }
-    _petCompanionOpen = true;
+    setState(() => _petCompanionOpen = true);
     try {
       if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
         await showGeneralDialog<void>(
@@ -808,7 +1038,11 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         ),
       );
     } finally {
-      _petCompanionOpen = false;
+      if (mounted) {
+        setState(() => _petCompanionOpen = false);
+      } else {
+        _petCompanionOpen = false;
+      }
     }
   }
 
@@ -1022,9 +1256,15 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     _scrollListToTop();
   }
 
+  ScrollController get _activeScrollController =>
+      _view == _CountdownView.calendar
+      ? _calendarScrollController
+      : _listScrollController;
+
   void _scrollListToTop() {
-    if (_listScrollController.hasClients) {
-      _listScrollController.jumpTo(0);
+    final controller = _activeScrollController;
+    if (controller.hasClients) {
+      controller.jumpTo(0);
     }
   }
 
@@ -1131,20 +1371,14 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     _scrollListToTop();
   }
 
-  void _toggleCountdownView() {
-    final next = _view == _CountdownView.list
-        ? _CountdownView.calendar
-        : _CountdownView.list;
-    setState(() {
-      _view = next;
-      if (next == _CountdownView.calendar) {
-        final now = widget.controller.now;
-        _calendarMonth = DateTime(now.year, now.month);
-        _selectedCalendarDay = null;
-      }
-      _heroLensIndex = 0;
-    });
-    _scrollListToTop();
+  void _showCountdownView(_CountdownView next) {
+    if (_view == next) {
+      return;
+    }
+    // Keep each tab's scroll position and calendar selection alive. The two
+    // lists own separate controllers and PageStorageKeys, so switching tabs
+    // never copies the home offset onto the calendar list (or vice versa).
+    setState(() => _view = next);
   }
 
   void _shiftCalendarMonth(int delta) {
@@ -1196,8 +1430,11 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
 
   Widget _buildListView(
     BuildContext context,
-    List<CountdownEvent> filteredEvents,
-  ) {
+    List<CountdownEvent> filteredEvents, {
+    int columns = 1,
+    double gridExtent = 336,
+    bool persistentDetails = false,
+  }) {
     final visibleEvents = _sortEvents(filteredEvents);
     if (visibleEvents.isEmpty) {
       return _FilteredEmptyState(
@@ -1209,25 +1446,68 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     return _buildEventList(
       visibleEvents,
       key: const ValueKey('countdown-list'),
+      columns: columns,
+      gridExtent: gridExtent,
+      persistentDetails: persistentDetails,
     );
   }
 
-  Widget _buildEventList(List<CountdownEvent> events, {Key? key}) {
+  Widget _buildEventList(
+    List<CountdownEvent> events, {
+    Key? key,
+    Key? storageKey,
+    ScrollController? controller,
+    int columns = 1,
+    double gridExtent = 336,
+    bool persistentDetails = false,
+  }) {
     final densityGap = widget.cardDensity == GlassCardDensity.compact
         ? 10.0
         : 14.0;
-    return ListView.separated(
-      key: key,
-      controller: _listScrollController,
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 124),
-      itemBuilder: (context, index) =>
-          _buildCountdownCard(events[index], index),
-      itemCount: events.length,
-      separatorBuilder: (_, _) => SizedBox(height: densityGap),
-    );
+    final scrollStorageKey =
+        storageKey ?? const PageStorageKey<String>('countdown-event-scroll');
+    final scrollController = controller ?? _listScrollController;
+    final Widget scrollable;
+    if (columns > 1) {
+      scrollable = GridView.builder(
+        key: scrollStorageKey,
+        controller: scrollController,
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 124),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          mainAxisSpacing: densityGap,
+          crossAxisSpacing: densityGap,
+          mainAxisExtent: gridExtent,
+        ),
+        itemCount: events.length,
+        itemBuilder: (context, index) => _buildCountdownCard(
+          events[index],
+          index,
+          persistentDetails: persistentDetails,
+        ),
+      );
+    } else {
+      scrollable = ListView.separated(
+        key: scrollStorageKey,
+        controller: scrollController,
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 124),
+        itemBuilder: (context, index) => _buildCountdownCard(
+          events[index],
+          index,
+          persistentDetails: persistentDetails,
+        ),
+        itemCount: events.length,
+        separatorBuilder: (_, _) => SizedBox(height: densityGap),
+      );
+    }
+    return KeyedSubtree(key: key, child: scrollable);
   }
 
-  Widget _buildCountdownCard(CountdownEvent event, int index) {
+  Widget _buildCountdownCard(
+    CountdownEvent event,
+    int index, {
+    bool persistentDetails = false,
+  }) {
     return MouseRegion(
       key: ValueKey('countdown-hover-${event.id}'),
       // 只在进入另一张卡片时切换预算，移动鼠标不重建列表。
@@ -1288,6 +1568,8 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
               onDuplicate: () => _duplicate(event),
               onCopySummary: () => _copySummary(event),
               onTogglePinned: () => _togglePinned(event),
+              onShowDetails: () =>
+                  _showEventDetails(event, persistent: persistentDetails),
               onPlaySound: event.soundPath == null
                   ? null
                   : () => _playSound(event),
@@ -1304,6 +1586,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
 
   Widget _buildCalendarView(
     BuildContext context,
+    ResponsiveLayout layout,
     List<CountdownEvent> filteredEvents,
   ) {
     final month = _calendarMonth;
@@ -1381,52 +1664,98 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     final hasActiveFilters =
         _searchQuery.trim().isNotEmpty || _filter != _CountdownFilter.all;
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
-          child: CountdownCalendarCard(
-            month: month,
-            eventsByDay: eventsByDay,
-            today: now,
-            selectedDay: selectedDay,
-            onSelectDay: _selectCalendarDay,
-            onPreviousMonth: () => _shiftCalendarMonth(-1),
-            onNextMonth: () => _shiftCalendarMonth(1),
-            onToday: _goToCalendarToday,
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 0, 16, 6),
-          child: _buildCalendarSummaryRow(
-            selectedDay,
-            eventsByDay,
-            hasActiveFilters,
-          ),
-        ),
-        Expanded(
-          child: displayEvents.isNotEmpty
-              ? _buildEventList(
-                  displayEvents,
-                  key: const ValueKey('countdown-calendar-list'),
-                )
-              : hasActiveFilters
-              ? _FilteredEmptyState(
-                  query: _searchQuery,
-                  filter: _filter,
-                  onReset: _resetListFilters,
-                )
-              : _CalendarEmptyArea(
-                  key: selectedDay == null
-                      ? const ValueKey('calendar-month-empty')
-                      : const ValueKey('calendar-day-empty'),
-                  title: selectedDay == null ? '这个月还没有安排倒数日' : '这一天没有倒数日',
-                  message: selectedDay == null
-                      ? '点击日历上的任意日期，就可以在那一天新建倒数日。'
-                      : '${selectedDay.month}月${selectedDay.day}日 ${countdownWeekdayLabel(selectedDay)} 还没有安排，点上方「在这天新建」试试。',
+    final calendarCard = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+      child: CountdownCalendarCard(
+        month: month,
+        eventsByDay: eventsByDay,
+        today: now,
+        selectedDay: selectedDay,
+        onSelectDay: _selectCalendarDay,
+        onPreviousMonth: () => _shiftCalendarMonth(-1),
+        onNextMonth: () => _shiftCalendarMonth(1),
+        onToday: _goToCalendarToday,
+      ),
+    );
+    final summary = Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 16, 6),
+      child: _buildCalendarSummaryRow(
+        selectedDay,
+        eventsByDay,
+        hasActiveFilters,
+      ),
+    );
+    final eventsPane = displayEvents.isNotEmpty
+        ? _buildEventList(
+            displayEvents,
+            key: const ValueKey('countdown-calendar-list'),
+            storageKey: const PageStorageKey<String>(
+              'countdown-calendar-list-scroll',
+            ),
+            controller: _calendarScrollController,
+            persistentDetails: layout.showPersistentDetailPane,
+          )
+        : hasActiveFilters
+        ? _FilteredEmptyState(
+            query: _searchQuery,
+            filter: _filter,
+            onReset: _resetListFilters,
+          )
+        : _CalendarEmptyArea(
+            key: selectedDay == null
+                ? const ValueKey('calendar-month-empty')
+                : const ValueKey('calendar-day-empty'),
+            title: selectedDay == null ? '这个月还没有安排倒数日' : '这一天没有倒数日',
+            message: selectedDay == null
+                ? '点击日历上的任意日期，就可以在那一天新建倒数日。'
+                : '${selectedDay.month}月${selectedDay.day}日 ${countdownWeekdayLabel(selectedDay)} 还没有安排，点上方「在这天新建」试试。',
+          );
+
+    if (!layout.splitCalendarLayout) {
+      return Column(
+        children: [
+          calendarCard,
+          summary,
+          Expanded(child: eventsPane),
+        ],
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final calendarWidth = (constraints.maxWidth * 0.54)
+            .clamp(300.0, 460.0)
+            .toDouble();
+        return Row(
+          key: const ValueKey('calendar-split-layout'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: calendarWidth,
+              child: SingleChildScrollView(
+                key: const PageStorageKey<String>('calendar-month-pane-scroll'),
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [calendarCard, summary],
                 ),
-        ),
-      ],
+              ),
+            ),
+            VerticalDivider(
+              width: 1,
+              thickness: 1,
+              color: Theme.of(context).colorScheme.outlineVariant
+                  .withValues(alpha: 0.28),
+            ),
+            Expanded(
+              child: KeyedSubtree(
+                key: const ValueKey('calendar-events-pane'),
+                child: eventsPane,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1582,6 +1911,73 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     }
   }
 
+  Future<CountdownEditorResult?> _openCountdownEditor({
+    CountdownEvent? event,
+    DateTime? presetDate,
+  }) {
+    final layout = ResponsiveLayout.fromMediaQuery(MediaQuery.of(context));
+    final editor = CountdownEditorScreen(
+      event: event,
+      initialDate: widget.controller.now,
+      presetDate: presetDate,
+      coverPicker: widget.coverPicker,
+      soundPicker: widget.soundPicker,
+      audioPlayerFactory: widget.audioPlayerFactory,
+      audioSession: widget.audioSession,
+      musicVisualizerEnabled: widget.musicVisualizerEnabled,
+    );
+    if (!layout.usesTabletPresentation) {
+      return Navigator.of(context).push<CountdownEditorResult>(
+        MaterialPageRoute<CountdownEditorResult>(builder: (_) => editor),
+      );
+    }
+    final panelWidth = layout.editorPanelWidth;
+    return Navigator.of(context).push<CountdownEditorResult>(
+      PageRouteBuilder<CountdownEditorResult>(
+        opaque: true,
+        transitionDuration: const Duration(milliseconds: 220),
+        reverseTransitionDuration: const Duration(milliseconds: 180),
+        pageBuilder: (routeContext, _, _) => Stack(
+          fit: StackFit.expand,
+          children: [
+            const ColoredBox(color: Color(0x38000000)),
+            SafeArea(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 10, 10, 10),
+                  child: SizedBox(
+                    width: panelWidth,
+                    child: Material(
+                      key: const ValueKey('countdown-editor-side-panel'),
+                      elevation: 18,
+                      shadowColor: Colors.black54,
+                      borderRadius: BorderRadius.circular(28),
+                      clipBehavior: Clip.antiAlias,
+                      color: Theme.of(routeContext).colorScheme.surface,
+                      child: editor,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        transitionsBuilder: (_, animation, _, child) => SlideTransition(
+          position: Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero)
+              .animate(
+                CurvedAnimation(
+                  parent: animation,
+                  curve: Curves.easeOutCubic,
+                  reverseCurve: Curves.easeInCubic,
+                ),
+              ),
+          child: child,
+        ),
+      ),
+    );
+  }
+
   Future<void> _create({DateTime? presetDate}) async {
     if (_isOpeningEditor || !mounted) {
       return;
@@ -1589,19 +1985,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     _isOpeningEditor = true;
     CountdownEditorResult? result;
     try {
-      result = await Navigator.of(context).push<CountdownEditorResult>(
-        MaterialPageRoute<CountdownEditorResult>(
-          builder: (_) => CountdownEditorScreen(
-            initialDate: widget.controller.now,
-            presetDate: presetDate,
-            coverPicker: widget.coverPicker,
-            soundPicker: widget.soundPicker,
-            audioPlayerFactory: widget.audioPlayerFactory,
-            audioSession: widget.audioSession,
-            musicVisualizerEnabled: widget.musicVisualizerEnabled,
-          ),
-        ),
-      );
+      result = await _openCountdownEditor(presetDate: presetDate);
     } finally {
       // Only the route itself owns the open-editor lock. Persistence is
       // serialized by the controller, so a slow save must not swallow a tap
@@ -1805,19 +2189,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     final editEpoch = widget.controller.dataEpoch;
     CountdownEditorResult? result;
     try {
-      result = await Navigator.of(context).push<CountdownEditorResult>(
-        MaterialPageRoute<CountdownEditorResult>(
-          builder: (_) => CountdownEditorScreen(
-            event: event,
-            initialDate: widget.controller.now,
-            coverPicker: widget.coverPicker,
-            soundPicker: widget.soundPicker,
-            audioPlayerFactory: widget.audioPlayerFactory,
-            audioSession: widget.audioSession,
-            musicVisualizerEnabled: widget.musicVisualizerEnabled,
-          ),
-        ),
-      );
+      result = await _openCountdownEditor(event: event);
     } finally {
       _isOpeningEditor = false;
     }
@@ -1925,10 +2297,13 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
       if (confirmed != true || !mounted) {
         return;
       }
-      await _runMutation(
+      final deleted = await _runMutation(
         () => widget.controller.delete(event.id),
         successMessage: '倒数日已删除',
       );
+      if (deleted && mounted && _selectedEventId == event.id) {
+        setState(() => _selectedEventId = null);
+      }
     } finally {
       _isDeleteFlowActive = false;
     }
@@ -1989,7 +2364,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     }
   }
 
-  Future<void> _runMutation(
+  Future<bool> _runMutation(
     Future<void> Function() mutation, {
     required String successMessage,
   }) async {
@@ -2000,18 +2375,21 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(content: Text(successMessage)));
       }
+      return true;
     } on CountdownDataChangedException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(content: Text(error.message)));
       }
+      return false;
     } on Object {
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(const SnackBar(content: Text('操作失败，请重试')));
       }
+      return false;
     }
   }
 }
@@ -2083,6 +2461,497 @@ class _HomeHeader extends StatelessWidget {
           const SizedBox(width: 8),
           ...actions,
         ],
+      ),
+    );
+  }
+}
+
+/// Compact, independent home widget for the pet companion.
+///
+/// It deliberately stays separate from countdown cards and the search toolbar
+/// so it never competes with the primary event information. Tapping it opens
+/// the existing companion sheet/overlay; all reward and persistence logic lives
+/// in [PetController].
+class _PetHomeWidget extends StatelessWidget {
+  const _PetHomeWidget({required this.controller, required this.onOpen});
+
+  final PetController controller;
+  final Future<void> Function() onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final pet = controller.companion;
+        final loading = controller.isLoading;
+        return LiquidGlassSurface(
+          key: const ValueKey('home-pet-widget'),
+          borderRadius: BorderRadius.circular(22),
+          elevation: 0.4,
+          interactive: true,
+          child: InkWell(
+            key: const ValueKey('home-pet-widget-open'),
+            borderRadius: BorderRadius.circular(22),
+            onTap: loading ? null : () => unawaited(onOpen()),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+              child: Row(
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: colors.primary.withValues(alpha: 0.14),
+                    ),
+                    child: SizedBox.square(
+                      dimension: 38,
+                      child: Icon(
+                        Icons.pets_rounded,
+                        size: 20,
+                        color: colors.primary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          loading ? '宠物伙伴' : '${pet.name} · Lv.${pet.level}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: colors.onSurface,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          loading
+                              ? '正在醒来…'
+                              : '${pet.coins} 金币 · 快乐 ${pet.happiness} · 精力 ${pet.energy}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Read-only detail presentation shared by the tablet detail column and the
+/// phone draggable sheet. It renders the same event snapshot and dispatches
+/// every mutation back to the single home State.
+class _CountdownDetailCard extends StatelessWidget {
+  const _CountdownDetailCard({
+    required this.event,
+    required this.nowListenable,
+    required this.events,
+    this.onEdit,
+    this.onDuplicate,
+    this.onCopySummary,
+    this.onTogglePinned,
+    this.onDelete,
+    this.scrollController,
+    super.key,
+  });
+
+  final CountdownEvent? event;
+  final ValueListenable<DateTime> nowListenable;
+  final List<CountdownEvent> events;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDuplicate;
+  final VoidCallback? onCopySummary;
+  final VoidCallback? onTogglePinned;
+  final VoidCallback? onDelete;
+  final ScrollController? scrollController;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = event;
+    if (selected == null) {
+      return _buildEmptyState(context);
+    }
+    return ValueListenableBuilder<DateTime>(
+      valueListenable: nowListenable,
+      builder: (context, now, _) {
+        final theme = Theme.of(context);
+        final colors = theme.colorScheme;
+        final color = Color(selected.colorValue);
+        final status = selected.statusAt(now);
+        final countdownLine = selected.allDay
+            ? '${status.prefix} ${status.value} ${status.unit}'
+            : '${status.prefix} ${_formatClockStatus(status)}';
+        return LiquidGlassSurface(
+          key: const ValueKey('countdown-detail-surface'),
+          borderRadius: BorderRadius.circular(26),
+          elevation: 0.62,
+          interactive: false,
+          child: SingleChildScrollView(
+            controller: scrollController,
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _EventEmojiBadge(
+                      emoji: selected.emoji,
+                      color: color,
+                      size: 46,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            selected.title.trim().isEmpty
+                                ? '未命名倒数日'
+                                : selected.title.trim(),
+                            key: ValueKey(
+                              'countdown-detail-title-${selected.id}',
+                            ),
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              color: colors.onSurface,
+                              fontWeight: FontWeight.w800,
+                              height: 1.18,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '目标 ${_formatTarget(status.target, selected.allDay)}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 7,
+                  runSpacing: 7,
+                  children: [
+                    _DetailPill(
+                      icon: Icons.hourglass_bottom_rounded,
+                      label: countdownLine,
+                      color: colors.primary,
+                      key: ValueKey('countdown-detail-status-${selected.id}'),
+                    ),
+                    if (selected.isPinned)
+                      const _DetailPill(
+                        icon: Icons.push_pin_rounded,
+                        label: '已置顶',
+                        color: Color(0xFF8B5000),
+                      ),
+                    if (selected.repeatRule != RepeatRule.none)
+                      _DetailPill(
+                        icon: Icons.repeat_rounded,
+                        label: repeatRuleLabel(selected.repeatRule),
+                        color: colors.primary,
+                      ),
+                  ],
+                ),
+                if (selected.note.trim().isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    '备注',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    selected.note.trim(),
+                    key: ValueKey('countdown-detail-note-${selected.id}'),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurface,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+                if (selected.milestones.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    '里程碑',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  for (final milestone in selected.milestones.take(4))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 5),
+                      child: Row(
+                        children: [
+                          Icon(Icons.flag_outlined, size: 15, color: color),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${milestone.label} · ${_formatTarget(milestone.targetAt, true)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+                const SizedBox(height: 16),
+                Divider(
+                  height: 1,
+                  color: colors.outlineVariant.withValues(alpha: 0.35),
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (onEdit != null)
+                      _DetailActionButton(
+                        key: ValueKey('detail-edit-${selected.id}'),
+                        icon: Icons.edit_outlined,
+                        label: '编辑',
+                        onPressed: onEdit!,
+                      ),
+                    if (onDuplicate != null)
+                      _DetailActionButton(
+                        key: ValueKey('detail-duplicate-${selected.id}'),
+                        icon: Icons.copy_all_rounded,
+                        label: '复制',
+                        onPressed: onDuplicate!,
+                      ),
+                    if (onTogglePinned != null)
+                      _DetailActionButton(
+                        key: ValueKey('detail-pin-${selected.id}'),
+                        icon: selected.isPinned
+                            ? Icons.push_pin_outlined
+                            : Icons.push_pin_rounded,
+                        label: selected.isPinned ? '取消置顶' : '置顶',
+                        onPressed: onTogglePinned!,
+                      ),
+                    if (onCopySummary != null)
+                      _DetailActionButton(
+                        key: ValueKey('detail-copy-${selected.id}'),
+                        icon: Icons.content_copy_rounded,
+                        label: '复制摘要',
+                        onPressed: onCopySummary!,
+                      ),
+                    if (onDelete != null)
+                      _DetailActionButton(
+                        key: ValueKey('detail-delete-${selected.id}'),
+                        icon: Icons.delete_outline_rounded,
+                        label: '删除',
+                        foreground: colors.error,
+                        onPressed: onDelete!,
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildEmptyState(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final now = nowListenable.value;
+    var today = 0;
+    var upcoming = 0;
+    var pinned = 0;
+    for (final item in events) {
+      final status = item.statusAt(now);
+      if (status.isToday) {
+        today += 1;
+      }
+      if (!status.isPast) {
+        upcoming += 1;
+      }
+      if (item.isPinned) {
+        pinned += 1;
+      }
+    }
+    return LiquidGlassSurface(
+      borderRadius: BorderRadius.circular(26),
+      elevation: 0.46,
+      interactive: false,
+      child: SingleChildScrollView(
+        controller: scrollController,
+        padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: colors.primary.withValues(alpha: 0.12),
+              ),
+              child: SizedBox.square(
+                dimension: 46,
+                child: Icon(
+                  Icons.article_outlined,
+                  color: colors.primary,
+                  size: 23,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              '选择一个倒数日',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: colors.onSurface,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '点击倒数日卡片上的详情按钮，在这里查看目标日期、备注和里程碑。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _DetailPill(
+                  icon: Icons.today_rounded,
+                  label: '今天 $today',
+                  color: colors.primary,
+                ),
+                _DetailPill(
+                  icon: Icons.upcoming_rounded,
+                  label: '进行中 $upcoming',
+                  color: const Color(0xFF006C4C),
+                ),
+                _DetailPill(
+                  icon: Icons.push_pin_rounded,
+                  label: '置顶 $pinned',
+                  color: const Color(0xFF8B5000),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailPill extends StatelessWidget {
+  const _DetailPill({
+    required this.icon,
+    required this.label,
+    required this.color,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurface,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailActionButton extends StatelessWidget {
+  const _DetailActionButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.foreground,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+  final Color? foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final color = foreground ?? colors.onSurface;
+    return JellyButton(
+      child: LiquidGlassCapsule(
+        elevation: 0.14,
+        tintColor: foreground == null
+            ? null
+            : colors.error.withValues(alpha: 0.2),
+        child: TextButton.icon(
+          onPressed: onPressed,
+          style: TextButton.styleFrom(
+            foregroundColor: color,
+            minimumSize: const Size(0, 38),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          icon: Icon(icon, size: 17),
+          label: Text(label),
+        ),
       ),
     );
   }
@@ -2623,6 +3492,7 @@ class CountdownCard extends StatelessWidget {
     this.onCopySummary,
     required this.onDelete,
     required this.onTogglePinned,
+    this.onShowDetails,
     required this.onPlaySound,
     required this.isSoundPlaying,
     this.audioProgress = 0,
@@ -2642,6 +3512,7 @@ class CountdownCard extends StatelessWidget {
   final VoidCallback? onCopySummary;
   final VoidCallback onDelete;
   final VoidCallback onTogglePinned;
+  final VoidCallback? onShowDetails;
   final VoidCallback? onPlaySound;
   final bool isSoundPlaying;
   final double audioProgress;
@@ -3035,6 +3906,20 @@ class CountdownCard extends StatelessWidget {
                       : Icons.volume_up_outlined,
                   color: accent,
                 ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
+        if (onShowDetails != null) ...[
+          JellyButton(
+            child: LiquidGlassCapsule(
+              elevation: 0.18,
+              child: IconButton(
+                key: ValueKey('countdown-details-${event.id}'),
+                tooltip: '查看详情',
+                onPressed: onShowDetails,
+                icon: Icon(Icons.article_outlined, color: foreground),
               ),
             ),
           ),

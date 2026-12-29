@@ -158,7 +158,7 @@ Future<void> _warmUp(WidgetTester tester) async {
   if (toggle.evaluate().isNotEmpty) {
     await tester.tap(toggle);
     await tester.pump(const Duration(milliseconds: 16));
-    await tester.tap(find.byKey(const ValueKey('toggle-countdown-view')));
+    await tester.tap(find.byKey(const ValueKey('adaptive-nav-home')));
     await tester.pump(const Duration(milliseconds: 16));
   }
   await tester.pumpWidget(const SizedBox.shrink());
@@ -217,7 +217,7 @@ Future<Map<String, Object?>> _measureScale(
   await tester.tap(find.byKey(const ValueKey('toggle-countdown-view')));
   await tester.pump(const Duration(milliseconds: 16));
   calendarWatch.stop();
-  expect(find.byTooltip('切换到列表视图'), findsOneWidget);
+  expect(find.byKey(const ValueKey('countdown-calendar')), findsOneWidget);
   final monthWatch = Stopwatch()..start();
   final monthSwitchSamples = <int>[];
   for (var index = 0; index < 3; index += 1) {
@@ -229,7 +229,7 @@ Future<Map<String, Object?>> _measureScale(
   }
   monthWatch.stop();
   final backWatch = Stopwatch()..start();
-  await tester.tap(find.byKey(const ValueKey('toggle-countdown-view')));
+  await tester.tap(find.byKey(const ValueKey('adaptive-nav-home')));
   await tester.pump(const Duration(milliseconds: 16));
   backWatch.stop();
   expect(find.byKey(const ValueKey('countdown-list')), findsOneWidget);

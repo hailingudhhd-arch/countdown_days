@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### 稳定维护（第七轮：手机 / 平板双形态响应式 UI 改造）
+
+- 统一响应式布局服务：新增 `lib/app/responsive_layout.dart`，提供 `AppBreakpoints`、`ResponsiveLayout`、`AdaptiveDestination`、`AdaptiveScaffold`；断点按实际窗口可用宽度统一为 `<600dp` 手机单栏、`600–839dp` 紧凑平板双栏、`840–1199dp` 平板多栏、`>=1200dp` 桌面布局，附加 `>=1360dp` 列表双列网格与 `>=1400dp` 展开导航文字；不读取设备型号或 `Platform` 判断设备形态。页面不再各自编写宽度判断。
+- 手机端（`<600dp`）优先操作效率：底部 `NavigationBar` 保留首页/日历/宠物/设置四个入口；标题区只保留标题与数据概览，避免横向图标堆叠；事件卡片单列，新增显式“查看详情”按钮，打开可拖动 `DraggableScrollableSheet` 详情面板（40%–92% 可拖）；日历上下堆叠；宠物“团子”改为标题下方独立小组件，打开宠物面板时自动隐藏；新建/编辑保持 `MaterialPageRoute` 独立页面。
+- 平板/桌面端（`>=600dp`）优先信息密度：使用左侧 `NavigationRail` 并取消底部导航；`>=840dp` 首页为“导航 + 事件列表 + 常驻详情”三栏，详情列顶部展示宠物小组件；`>=600dp` 日历为“完整月视图 + 事件列表”左右分栏；编辑复用同一 `CountdownEditorScreen` 并以 420–560dp 侧边面板从右侧滑入；`>=1360dp` 首页使用懒加载 `GridView` 双列（`mainAxisExtent=336`），50k 事件仍只构建视口附近卡片。
+- 单一业务与状态保留：只重构 Presentation 层，`CountdownHomeScreen` 保持唯一首页 State，复用既有控制器、仓库、详情卡片、宠物组件与编辑器；Application/Data 层、事件 `schemaVersion=2`、`.cdbak` 格式、宠物字段和依赖均未修改。首页列表与日历列表拆分独立 `ScrollController` 并接入 `PageStorageKey`，切换首页/日历或动态缩放时保留各自滚动位置、选中日期与过滤状态；删除当前详情事件会清空选中项；保留 `_isOpeningEditor` 锁与编辑器保存锁防重复提交。
+- 自动化尺寸矩阵：新增 `test/app/responsive_layout_test.dart`（5 项：精确宽度边界、导航/栏数/详情列/网格阈值、不按平台判断、编辑面板 clamp）与 `test/features/countdowns/presentation/countdown_responsive_matrix_test.dart`（9 项 Widget：390×844 手机竖屏、320×640/430×932 大小屏、844×390 与 667×375 手机横屏、800×1280 紧凑平板竖屏、1024×1366 平板多栏与编辑双击保存、1180×820 平板横屏、1440×900 桌面双列网格、手机 1.8/平板 1.5/桌面长内容大字体、390↔1024 动态缩放与滚动/选日状态保留）。
+- 验证：`dart format --output=none --set-exit-if-changed lib test tool` 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；`flutter test --no-pub --coverage` 450 项（449 通过、1 项仅 Windows 本地用例在 Linux 跳过）；覆盖率门槛通过（核心 92.32%、存储 85.15%、导入导出 85.42%、全部 `lib/` 86.25%；`responsive_layout.dart` 90.48%）。
+- 基准与开放项：`tool/benchmarks/run_isolated_benchmarks.dart` 为 isolated 测试加 `--timeout 5m`，`widget_scale_benchmark_test.dart` 适配新导航语义；50k 压力档在当前共享慢主机完成采样，同机 round6 控制组显示数据层未退化，但对已提交 round6 基线运行 `check_regression.dart` 仍有 23 项超阈，未宣称性能门槛通过，也未生成/提交 round7 baseline；Windows/Android/Linux 真机视觉、触控与性能验收仍未执行。
+- 文档：新增 `docs/RESPONSIVE_UI_ARCHITECTURE.md`、`docs/MAINTENANCE_REPORT_2026-12-29_ROUND7.md`；更新 `README.md`、`docs/ARCHITECTURE.md`。
+
 ### 稳定维护（第六轮：备份—迁移—诊断—修复生命周期闭环）
 
 - 完整备份 v2：`.cdbak` 格式升级到 `formatVersion=2`，纳入事件、宠物存档、用户设置 + Liquid Glass 配置、背景图片、全部受管封面、全部受管音频（含未被事件引用的独立音频）及资源引用关系；`manifest.json` 独立记录应用版本、格式版本、时间、事件/资源计数、每文件 `path/role/required/byteSize/sha256`、引用关系、`moduleRevisions` 与 `snapshotAttempt`，导入时独立校验清单、字节大小、SHA-256、必需项、重复路径与引用目标；旧 `formatVersion=1` 备份继续可读可恢复，再导出升级为 v2。合并导入只新增事件与新引用资源并保留当前宠物/设置/背景；替换模式整体恢复全部模块并清理旧资源。

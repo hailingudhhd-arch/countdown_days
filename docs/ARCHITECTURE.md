@@ -48,6 +48,7 @@ lib/
     glass_motion.dart               动效曲线与时长
     hover_lens.dart                 鼠标透镜
     interaction_effects.dart        磁吸、按压粒子、3D 倾斜等交互效果
+    responsive_layout.dart          统一宽度断点（600/840/1200/1360dp）、自适应骨架与导航
     jelly_button.dart               果冻按钮
     launch_at_startup_service*.dart Windows 开机自启动（仅 Windows 实现）
     windows_background_bridge.dart  Windows 原生通道：隐藏到托盘与 DWM 诊断
@@ -68,7 +69,7 @@ lib/
         audio_file_store.dart       50 MB 自定义音频存储
         storage_directory.dart      各平台应用数据根目录解析
       presentation/
-        countdown_home_screen.dart  首页、列表、拖拽/置顶、筛选、设置入口
+        countdown_home_screen.dart  首页单一 State：双形态导航/分栏、列表网格、日历联动、详情与编辑面板
         countdown_editor_screen.dart 新增/编辑、封面与声音选择、里程碑编辑
         countdown_calendar.dart     月历视图
         countdown_overview_sheet.dart 倒数概览与未来 12 个月柱状图
