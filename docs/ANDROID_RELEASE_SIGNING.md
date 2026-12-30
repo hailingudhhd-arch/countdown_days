@@ -1,6 +1,6 @@
 # Android 正式签名配置说明
 
-状态（2026-12-30，Round14 功能冻结后的发布准备）：**配置入口已准备，真实 keystore 生成、正式签名构建与真机安装均尚未执行**。仓库中不包含任何正式 keystore、`key.properties` 或真实密码。
+状态（2026-12-30，Round14 功能冻结后的发布准备）：**配置入口已准备，真实 keystore 生成、正式签名构建与真机安装均尚未执行**。仓库中不包含任何正式 keystore、`key.properties` 或真实密码。本配置已通过 GitHub Actions run `52748007451` 的 Android Release APK job 编译验证（无 `key.properties` 的 CI 环境回退 debug 签名并构建成功）；该结果只证明配置可编译与回退路径可用，不代表正式签名验收。
 
 ## 配置机制
 
