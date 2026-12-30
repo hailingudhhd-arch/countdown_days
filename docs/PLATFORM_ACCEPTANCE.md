@@ -1,6 +1,6 @@
 # Countdown Days 五平台验收表
 
-> 最后更新：2026-12-29（第八轮补充设备适配验收清单）
+> 最后更新：2026-12-30（第十二轮：稳定性专项仍无真机/模拟器运行证据）
 > 适用发布：所有对外发布版本。  
 > 核心规则：**自动化测试/CI 构建通过不等于真机验收通过。** 未实际执行的项目必须标记“未验证”，不得用构建结果代填。
 
@@ -25,6 +25,15 @@
 | iOS | 通过（simulator Debug 构建） | 未验证 | 未验证 | 未验证（未配置签名） | 仅编译通过，未在模拟器或真机启动 |
 | macOS | 通过（Release `.app` ZIP） | 未验证 | 未验证 | 未验证（未签名/公证） | 沙盒权限、保存对话框写盘、原生通信未实测 |
 | Linux | 通过（Release tar.gz） | 未验证 | 未验证 | 不适用（无签名机制） | 仅 CI 构建通过，桌面布局与音频未实测 |
+
+
+## 2.1 第十二轮运行验证进展（2026-12-30）
+
+- 当前执行环境仍为 Linux 主机，无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++` 与 GTK3 开发头；无法在本机新增 L2/L3 证据。
+- Windows / Android / iOS / macOS / Linux 的 L2/L3/L4 状态保持 **未验证/阻塞**；`docs/evidence/runtime/host-vm-2026-12-30/manifest.json` 五平台状态均为 `blocked`，原因与日志已归档。
+- Wear OS：仍为源码与静态测试向量阶段，Gradle 编译、圆屏/方屏模拟器、表冠/触摸交互、离线缓存、手机-手表真实配对均 **未验证**。
+- HarmonyOS：`harmony_app` 已接入键盘高度回调并使 `keyboardInsetVp` 不再固定 0；仅完成 OpenHarmony 5.0.3.135 公共 SDK 的未签名 HAP 预检，官方 HarmonyOS SDK 编译、HAP 签名安装、Stage 生命周期、通知权限、AVPlayer 音频焦点、折叠状态与 `.cdbak` 双向导入导出仍 **阻塞**。
+- Flutter 本机验证：`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题、全量测试 567 项（566 通过、1 项 Windows-only 跳过）；这些仅属于 L0 证据，不改变上表 L2/L3/L4 状态。
 
 ## 3. 分平台验收清单
 

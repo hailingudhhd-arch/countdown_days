@@ -478,6 +478,8 @@ class CountdownController extends ChangeNotifier {
     List<CountdownEvent> incoming, {
     required CountdownImportMode mode,
   }) {
+    final diagnostics = PerformanceDiagnosticsCenter.instance;
+    final watch = diagnostics.isEnabled ? (Stopwatch()..start()) : null;
     final incomingSnapshot = List<CountdownEvent>.unmodifiable(incoming);
     final operation = _mutationQueue.then((_) async {
       await initialize();
@@ -560,7 +562,17 @@ class CountdownController extends ChangeNotifier {
       );
     });
     _mutationQueue = operation.then<void>((_) {}).catchError((Object _) {});
-    return operation;
+    if (watch == null) {
+      return operation;
+    }
+    return operation.whenComplete(() {
+      watch.stop();
+      diagnostics.recordOperation(
+        operation: 'importEvents',
+        duration: watch.elapsed,
+        eventCount: _events.length,
+      );
+    });
   }
 
   Future<FullBackupInspection> inspectFullBackup(Uint8List bytes) async {
@@ -604,6 +616,8 @@ class CountdownController extends ChangeNotifier {
     Uint8List bytes, {
     required CountdownImportMode mode,
   }) {
+    final diagnostics = PerformanceDiagnosticsCenter.instance;
+    final watch = diagnostics.isEnabled ? (Stopwatch()..start()) : null;
     final snapshot = Uint8List.fromList(bytes);
     final operation = _mutationQueue.then((_) async {
       await initialize();
@@ -649,7 +663,17 @@ class CountdownController extends ChangeNotifier {
       }
     });
     _mutationQueue = operation.then<void>((_) {}).catchError((Object _) {});
-    return operation;
+    if (watch == null) {
+      return operation;
+    }
+    return operation.whenComplete(() {
+      watch.stop();
+      diagnostics.recordOperation(
+        operation: 'importFullBackup',
+        duration: watch.elapsed,
+        eventCount: _events.length,
+      );
+    });
   }
 
   /// Read-only scan for managed cover/audio files that no event references.
@@ -749,7 +773,20 @@ class CountdownController extends ChangeNotifier {
         );
         _errorMessage = null;
         _notifySafely();
-        await repository.save(_events);
+        final diagnostics = PerformanceDiagnosticsCenter.instance;
+        final saveWatch = diagnostics.isEnabled ? (Stopwatch()..start()) : null;
+        try {
+          await repository.save(_events);
+        } finally {
+          if (saveWatch != null) {
+            saveWatch.stop();
+            diagnostics.recordOperation(
+              operation: 'save',
+              duration: saveWatch.elapsed,
+              eventCount: _events.length,
+            );
+          }
+        }
       } on Object catch (error, stackTrace) {
         final failedCount = _events.length;
         _events

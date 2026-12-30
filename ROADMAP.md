@@ -1,98 +1,88 @@
 # 项目路线图
 
-目标：把「倒数日」从可用的跨平台倒数应用，逐步升级为拥有独立光学渲染系统、完整事件管理体系、稳定数据管理能力和成熟开源协作体系的跨平台应用。**优先保证代码质量、功能稳定性和平台兼容性，不以堆叠功能数量为目标。**
+目标：把「倒数日」从功能丰富的跨平台应用推进为**经得起长期维护的成熟软件**。从第十二轮起进入工程稳定性专项，**功能扩张冻结**：在架构收敛、跨端一致性、真实运行验证和长期稳定性达成退出条件前，不排期新的用户功能。
 
-状态说明：`已完成` 已进入主分支并通过现有检查；`进行中` 已有基础实现或本轮部分落地；`计划中` 尚未实现。
+状态说明：`已完成` 已有代码与本机可复现验证；`进行中` 部分实现或仍缺设备/环境验证；`阻塞` 当前执行环境无法完成，需指定硬件/系统环境；`暂缓` 明确移出当前路线图，不再作为下一阶段待办。
 
-## 阶段一：数据底座与质量基线（当前优先）
+最后更新：2026-12-30（第十二轮）。
 
-| 工作项 | 状态 | 说明 |
+## 当前基线
+
+- Flutter 五平台源码与 CI 构建（`ci.yml` 8 个 job）保持通过；本机 Linux 主机完成 `dart format`、`flutter analyze --no-pub --fatal-infos --fatal-warnings`、全量 Flutter 测试 567 项（566 通过、1 项 Windows-only 跳过）。
+- 统一设备能力层、sync v2 事件级版本/墓碑/幂等、1k/10k/50k 主机 RSS 曲线、设计 Token v2 与 Debug/Profile 诊断中心已有代码底座。
+- **五平台真实运行、`wear_app` 编译与模拟器、官方 HarmonyOS SDK/签名/真机仍未验收**；当前仅完成 OpenHarmony 公共 SDK 未签名 HAP 预检，不能写成五平台或双原生端可用。
+
+## 第一阶段：架构收敛（当前优先）
+
+| 工作项 | 状态 | 说明与证据 |
 |---|---|---|
-| 存储 schema v2 与 SHA-256 完整性校验 | 已完成 | v1 读取兼容，下次保存原子升级；拒绝携带 integrity 的 v1 降级文件 |
-| 中断恢复与 `.bak` 回退加固 | 已完成 | tmp 恢复、校验失败回退、失败保存清理、只读保护 |
-| 日期边界测试（闰年/月末/跨年/跨午夜/UTC） | 已完成 | `countdown_date_boundaries_test.dart` |
-| 全仓格式与静态检查通过 | 已完成 | `dart format --output=none --set-exit-if-changed lib test tool`、`flutter analyze --no-pub` 均通过 |
-| 社区文档与模板 | 已完成 | CONTRIBUTING / CHANGELOG / ROADMAP / Issue / PR / SECURITY |
-| 开发与第三方许可证说明 | 已完成 | `docs/DEVELOPMENT.md`、`docs/THIRD_PARTY_NOTICES.md` |
-| 数据完整性与性能基准 | 进行中 | 已覆盖 1500 条事件导入预览/合并测试；隔离进程基准覆盖 100–10000 常规范及 20000/50000 压力档；宠物奖励批量事务单次写盘；持续记录大事件集读写与交互基线 |
-| JSON 批量导入界面与预览 | 已完成 | 选择本地 JSON、校验 schemaVersion 1/2、校验 SHA-256、逐条字段/日期/重复检查、预览后确认 |
-| JSON 批量导出界面与筛选 | 已完成 | 全部导出、置顶/重复/单次分类筛选、目标日期范围筛选、统一文件命名 |
-| 导入前自动备份与失败回滚 | 已完成 | 导入前写入 `backups/pre-import-*.json`（回读校验、保留最近 10 份），备份失败不写入，保存失败回滚内存并写回原数据 |
-| 数据恢复向导 | 计划中 | 已具备只读健康检查（主文件/备份/临时文件/损坏归档/快照/资源）、脱敏诊断导出与修复前预览说明；仍不自动修复，交互式选择恢复源待实现 |
+| 统一设备能力快照与来源仲裁 | 已完成 | `DeviceCapabilitySnapshot` / `CapabilityArbiter` / `DeviceCapabilityTracker`；固定 physicalDisplay > systemWindow > windowMetrics > appLayoutPolicy，冲突可追溯、revision 只在指纹变化时递增 |
+| 键盘 inset 进入统一快照 | 已完成 | 快照新增 `padding` / `viewInsets` / `keyboardInset` / `softwareKeyboardVisible` / `availableSize`；软键盘可见时 `AdaptiveDisplayEngine.resolveFromSnapshot` 强制 `single` 并输出 `software-keyboard-visible-single-pane`；`DeviceCapabilityHost` 用实际宿主 `LayoutBuilder` 约束而不是过期 MediaQuery；覆盖键盘打开/重复/关闭去重与旋转后 insets 测试 |
+| 布局引擎只消费快照 | 已完成 | 首页与编辑页路由通过 `resolveFromSnapshot` / `capabilitySnapshot` 消费同一快照；纯测试调用可回退 `resolve()` 但会先仲裁；不再允许页面用原始窗口参数覆盖快照 |
+| 折叠/展开/半折叠、旋转、窗口尺寸变化 | 进行中 | 追踪器已有事件分类与回归；本轮补键盘变化不误记 `windowResize`。真机连续折叠、自由窗口拖动、外接屏热插拔与多窗口切换仍待第三阶段设备验证 |
+| 折叠姿态与分屏状态竞争 | 进行中 | revision 指纹归一化与去重已测；需要设备级高频切换/监听器释放 soak 证据 |
+| 外接屏断开降级 | 进行中 | 仲裁器与诊断字段支持 `externalDisplayActive`；真实外接屏路径待设备验证 |
 
-## 阶段二：事件管理与数据系统
+## 第二阶段：跨端一致性
 
-| 工作项 | 状态 | 说明 |
+| 工作项 | 状态 | 说明与证据 |
 |---|---|---|
-| 批量导入 / 导出（JSON） | 已完成 | 共享 `CountdownStoreCodec`，导出 schema v2 带摘要；导入支持合并/完整替换与预览 |
-| 数据版本迁移框架 | 进行中 | 目前 v1→v2 随保存自动升级，后续抽象为迁移链 |
-| 自动备份轮转 | 进行中 | 已有 `.bak` 与最近 10 份导入前快照；完整多代备份与恢复策略随恢复向导推进 |
-| 事件分类与自定义标签 | 计划中 | 需评估编辑器与搜索的改动面 |
-| 更多重复周期 | 计划中 | 例如每两周、工作日、自定义间隔 |
-| 年度时间轴与年度热力图 | 计划中 | 放在概览面板的独立页签 |
-| 事件历史记录 | 计划中 | 记录创建、修改、完成与恢复操作 |
-| 桌面小组件 | 计划中 | 依赖平台原生能力，按平台拆分 |
+| sync v2 事件级 revision 与墓碑 | 已完成 | Dart `CrossDeviceSyncEngine` 与共享契约 v2；低 revision 拒绝、同 revision 冲突保留本地、删除/编辑冲突、过期 fullSnapshot 不删新编辑、长期离线不复活 |
+| 幂等与离线队列恢复 | 已完成 | 重复 `opId` 仅应用一次、队列 ack 幂等、指数退避重试；`sync_conflict_resolution_test.dart` 8 项 |
+| 同步诊断接入诊断中心 | 已完成 | `WearSyncBinding.diagnosticsSnapshot()` 暴露 revision/请求数/冲突数/最近请求 base；`WearSyncBinding` 测试断言计数；App 生命周期注入/清理 provider |
+| Dart / Python / JS-ArkTS 契约与兼容向量 | 已完成 | `verify_contracts.py` 9 valid/8 invalid、`verify_compat_vectors.py` 12 checks、`verify_compat_vectors.mjs` 13 checks、`run_compat_lab.py` 4/4；Dart/JS/Python/ArkTS 对拍 |
+| Kotlin（Wear）与 ArkTS 运行时同步对拍 | 阻塞 | 源码与测试向量已对齐；本机无 JDK 17 / Android SDK，`verify_contract_logic.mjs` 与 OpenHarmony 预检仅证明静态/编译层；需第三阶段环境执行真实冲突/离线恢复/重复请求场景 |
+| 双设备同时编辑与中途退出恢复实测 | 阻塞 | 需手机 + 手表或两台真实设备；当前仅为纯逻辑与契约证据 |
 
-## 阶段三：Liquid Glass 渲染系统升级
+## 第三阶段：真实运行验证
 
-| 工作项 | 状态 | 说明 |
+| 平台 / 目标 | L1 构建 | L2/L3 实际运行 | 下一步（需对应环境） |
+|---|---|---|---|
+| Windows | CI Release + installer 通过 | 阻塞 | 在 Windows 10/11 实测安装、升级、卸载、文件权限、托盘与音频；保存截图/日志/环境并跑 `runtime_evidence.py` |
+| Android | CI Release APK 通过 | 阻塞 | 模拟器安装启动、真机前后台/权限/音频；保存运行证据 |
+| iOS | CI simulator Debug 通过 | 阻塞 | macOS + Xcode 模拟器启动与交互验证；真机签名发布另列 |
+| macOS | CI Release `.app` ZIP 通过 | 阻塞 | 沙盒文件授权、音频、窗口生命周期验证 |
+| Linux | CI Release tar.gz 通过 | 阻塞 | 原生桌面环境启动、音频、文件权限；当前主机缺 `clang++` / GTK3 头无法本地构建 |
+| Wear OS | 阻塞 | 阻塞 | JDK 17 + Android SDK：Gradle 编译、圆屏/方屏模拟器、表冠/触摸、离线缓存、手机-手表配对同步 |
+| HarmonyOS 官方环境 | 阻塞（仅 OpenHarmony 预检） | 阻塞 | 官方 SDK 编译、HAP 签名安装、Stage 生命周期、通知权限、AVPlayer 音频焦点、折叠状态、`.cdbak` 双向导入导出；OpenHarmony 预检仅作编译级证据 |
+
+统一验收材料规范：`docs/PLATFORM_ACCEPTANCE.md`、`tool/verification/README.md` 与 `tool/verification/runtime_evidence.py`；`docs/evidence/runtime/host-vm-2026-12-30/manifest.json` 中五平台均如实为 `blocked`。**不把 CI 绿色或编译成功写成运行验收。**
+
+## 第四阶段：长期稳定性
+
+| 工作项 | 状态 | 说明与证据 |
 |---|---|---|
-| 实时背景折射 / 色散 / Fresnel | 进行中 | 基于 `third_party/liquid_glass_widgets` 与共享背景 Canvas |
-| 玻璃厚度、透明度、模糊度独立调节 | 计划中 | 需要扩展参数模型与持久化 |
-| 材质预设系统 | 计划中 | 与现有 4 套界面主题解耦 |
-| Liquid Glass 实验室 | 计划中 | 设置内独立页面，实时调参并预览 |
-| 低性能设备降级策略 | 进行中 | 兼容 renderer、动态交互开关、减少动画 |
-| 各平台菜单/路由透明度统一 | 计划中 | Android 使用独立 `MaterialApp` 保证菜单透明 |
+| 50k 生命周期与分页 | 已完成 | `EventLifecycleTracker` + `EventPager`（60 条/批）；1k/10k/50k 独立进程基准归档 `docs/benchmarks/round11/`，主机 RSS 仍有 0.24–0.54 MB/cycle 慢漂移，不宣称零增长 |
+| 内存分项而非混为一个数字 | 进行中 | 诊断中心分别输出 `rssBytes` / `pssBytes` / `dartHeapBytes` / `nativeHeapBytes`，主机缺少后三项时标 `host-rss-only`；真机 PSS / Dart Heap / Native Heap 观测仍待设备 |
+| Debug/Profile 工程诊断中心 | 已完成 | 首页设置入口打开诊断页（`--dart-define=COUNTDOWN_DIAGNOSTICS=true`，Debug/Profile 门禁，Release no-op）；展示能力快照/布局决策、帧耗时、内存分项、Widget 重建、图片/音频缓存、数据操作耗时、同步队列和首次媒体检查，环形缓冲并支持复制 JSON；新增页面与集成测试 |
+| 数据操作与同步计时覆盖 | 已完成 | `load` / `save` / `importEvents` / `importFullBackup` 等操作写入耗时环；`syncDiagnosticsProvider` 接入手机-手表桥 |
+| 图片/音频/页面控制器释放 | 进行中 | 已有图片缓存上限、单播放器会话、50 次进页/退页释放回归；需真机长时与 50k 规模下 RSS/PSS 复测 |
+| 无障碍与视觉降级 | 进行中 | 设计 Token v2 含字体缩放钳制/减少动画/高对比/触控目标；已有 1.3 倍字体 golden 与低端玻璃降级三档；屏幕阅读器语义、键盘全程操作、1.3 倍以上全页面矩阵与低性能设备帧率/功耗仍待真机验收 |
+| 首次安装与无音频默认路径 | 已完成 | 新克隆含自著 CC0 `assets/audio/library/sample_chime.wav`；启动 `runStartupMediaCheck` 不阻塞不抛错；`resolveAvailableBundledSoundPaths` 按 `AssetManifest` 过滤缺失项；`暮春.ogg` 可选且缺失时隐藏并保留静音/本地导入；`assets/licenses/AUDIO-NOTICES.md`、README、DEVELOPMENT 与测试同步更新 |
+| 首次贡献体验 | 已完成 | `docs/DEVELOPMENT.md` 增补首次运行、无音频路径、诊断中心开关、Wear/Harmony/契约命令；媒体资源规则写入开发约定 |
 
-## 阶段四：跨平台兼容性
+## 暂缓与移出当前路线图（不再作为下一阶段待办）
 
-| 工作项 | 状态 | 说明 |
-|---|---|---|
-| Windows 桌面构建与安装包 | 已完成 | 本机持续验证 |
-| 五平台 Release 构建与产物归档 | 已完成 | CI 七个 job 全部通过（run `51963815324`，第三轮改造前基线）；第三轮新增 `summary` 后共 8 个 job，已归档 Android APK / Windows ZIP+安装包 / Linux tar.gz / macOS ZIP / iOS 模拟器包 |
-| 五平台真实设备验证矩阵 | 计划中 | 需真实硬件与测试记录 |
-| 多分辨率/DPI/窗口缩放适配 | 进行中 | 当前 760 宽阅读列与自适应卡片 |
-| 各 GPU 环境渲染回退 | 进行中 | 已记录 Intel HD 4000 兼容回退 |
-| 内存与动画性能分析 | 进行中 | 已建立 100–50000 事件数据层/Widget 隔离进程基准与冷/热 RSS 基线（主机软件渲染器，非真机）；真实设备内存、GPU 动画与全过程帧率待硬件验证 |
+以下旧路线图条目与当前稳定性目标无关，统一标记为 `暂缓`，待四个阶段退出条件都满足后再重新评估：
 
-## 阶段五：自动化测试与工程流程
+- 事件分类/自定义标签、更多重复周期、年度时间轴/年度热力图、事件历史、桌面小组件；
+- Liquid Glass 实验室、独立厚度/透明度/模糊参数、材质预设系统、跨平台菜单透明度统一；
+- 宠物成长阶段/新互动/新动画；
+- 数据恢复向导的交互式恢复源选择（保留现有健康检查与只读诊断，不扩张为自动修复）；
+- 新平台或新端适配、其他横向功能。
 
-| 工作项 | 状态 | 说明 |
-|---|---|---|
-| 单元测试与组件测试 | 已完成 | 当前 397 项（396 通过、1 项仅 Windows 在 Linux 跳过），持续补充 |
-| 跨时区 / 闰年 / 月末 / 跨年测试 | 已完成 | 本轮补齐边界用例 |
-| CI 工具链版本矩阵与校验 | 已完成 | `toolchain_versions.json` 固定 Flutter/Dart/Xcode/OSV-Scanner，复合 action 安装并校验 |
-| 测试覆盖率报告与门槛 | 已完成 | 核心 90% / 存储 83% / JSON 导入导出 84% / 整体 82%，上传 `coverage-report` |
-| 依赖安全审计 | 已完成 | OSV-Scanner 2.8.1 已通过本地与远端 CI 校验，每周定时工作流已配置并归档报告 |
-| 渲染与 golden 回归测试 | 计划中 | 补齐关键界面快照 |
-| 应用标识与平台状态一致性 | 已完成 | 五平台移除 `com.example` 占位标识；README 按提交记录测试数量与四类平台验证状态，新增 1 项配置测试 |
-| 覆盖率展示与五平台构建汇总 | 已完成 | `quality` 以 Actions Job Summary + `coverage-report` 展示覆盖率；新增 `summary` job 汇总质量、依赖审计与五平台构建并上传 `ci-summary`；README 增加 CI 徽章 |
-| 发布流程与版本标签 | 进行中 | `release.yml` / `release_check.dart` 已通过 actionlint 与本地校验，待首次推送 `v*.*.*` 标签完成正式发布验证 |
+旧路线图中已完成的数据底座、JSON 导入导出、备份回滚、CI/依赖审计、文档与许可证、宠物基础能力等条目已归档，不再重复列入待办。
 
-## 阶段六：电子宠物系统
+## 阶段退出条件（按顺序，不并行堆功能）
 
-| 工作项 | 状态 | 说明 |
-|---|---|---|
-| 成长等级与状态持久化 | 已完成 | 经验、金币、衰减与 JSON 持久化 |
-| 桌面悬浮层 | 已完成 | `pet_desktop_overlay.dart` |
-| 成长阶段与更多互动行为 | 计划中 | 不打断现有存档兼容 |
-| 更多动画与平台表现优化 | 计划中 | 遵循减少动画设置 |
-
-## 阶段七：开源社区建设
-
-| 工作项 | 状态 | 说明 |
-|---|---|---|
-| CONTRIBUTING / CHANGELOG / ROADMAP | 已完成 | 本轮新增 |
-| Issue / PR 模板 | 已完成 | 本轮新增 |
-| 第三方许可证汇总 | 已完成 | 本轮新增 |
-| 二次开发文档 | 已完成 | `docs/DEVELOPMENT.md` 首版，配 `docs/ARCHITECTURE.md` 架构图与模块/源码映射 |
-| 版本发布规范 | 已完成 | 语义化版本标签、发布检查、自动发布说明与 GitHub Release 流程写入开发指南 |
-| 技术文档体系 | 已完成 | 新增 `docs/ARCHITECTURE.md`、`docs/TROUBLESHOOTING.md`、`docs/PLATFORM_COMPATIBILITY.md`、`docs/PRIVACY.md`、`docs/RELEASE_CHECKLIST.md`；平台矩阵仅记录已验证结果，其他平台保持“未验证” |
-| 正式发布准备（版本/许可证/安全渠道/首次贡献） | 进行中 | 版本与 `release_check` 校验通过；补齐 Android 本地音频覆盖包的 MIT LICENSE 与依赖/着色器许可证索引；首次贡献者快速路径与 PR 模板已更新；GitHub 私密漏洞报告当前未启用（阻塞项，待管理员开启并复核） |
+1. **架构收敛退出**：统一快照覆盖全部布局判断入口；键盘/折叠/自由窗口/外接屏事件有单测与至少一份真实设备证据；无重复监听或状态竞争回归。
+2. **跨端一致性退出**：Dart/Kotlin/ArkTS 同一冲突向量全部通过；至少一次真实双设备冲突、离线队列恢复与重复请求验证并归档日志。
+3. **运行验证退出**：五平台、Wear OS 与官方 HarmonyOS 各自产出可复核验收报告（设备/环境、版本、步骤、截图、日志、结果）；缺环境的项目保持 `blocked`，不得以 CI 或预检替代。
+4. **长期稳定性退出**：50k 事件在真机记录 PSS/Dart Heap/Native Heap 曲线与资源释放证据；诊断页面可导出回归报告；无障碍关键路径与首次安装路径验收通过。
 
 ## 发布与优先级原则
 
 1. 数据安全与可恢复性优先于新功能。
-2. 每个阶段先补测试和文档，再扩展界面入口。
+2. 每个阶段先补测试与文档，再扩展界面入口；改动必须先有可复现证据。
 3. 涉及持久化格式的改动必须向后兼容，并提供回退路径。
-4. 无法在本机验证的平台改动，在 PR 中明确标注，不把 CI 构建成功等同于真机验证通过。
+4. 无法在本机验证的平台改动在 PR、验收表和报告中明确标注；CI 构建成功不等于真机验收通过。

@@ -59,6 +59,9 @@ def main() -> None:
             "foldStatusChange",
             "windowSizeChange",
             "avoidAreaChange",
+            "keyboardHeightChange",
+            "TYPE_KEYBOARD",
+            "keyboard-visible-single-column",
             "AppStorage.setOrCreate",
         ],
         "full_backup_cdbak": [

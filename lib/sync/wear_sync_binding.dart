@@ -34,6 +34,9 @@ class WearSyncBinding {
       <String, Map<String, dynamic>>{};
   int _revision = 0;
   bool _started = false;
+  int _requestCount = 0;
+  int _conflictCount = 0;
+  int _lastRequestedBaseRevision = 0;
 
   static WearSyncBinding attach(
     CountdownController controller, {
@@ -126,6 +129,19 @@ class WearSyncBinding {
     );
   }
 
+  /// Compact debug/profile state for the engineering diagnostics page.
+  Map<String, dynamic> diagnosticsSnapshot() => <String, dynamic>{
+    'available': true,
+    'started': _started,
+    'deviceId': _deviceId,
+    'revision': _revision,
+    'opLogCount': _opLog.length,
+    'trackedEventCount': _lastEvents.length,
+    'requestCount': _requestCount,
+    'conflictCount': _conflictCount,
+    'lastRequestedBaseRevision': _lastRequestedBaseRevision,
+  };
+
   /// Builds a contract-v2 envelope for a wrist request. Exposed for tests.
   @visibleForTesting
   String buildEnvelopeJson({
@@ -134,6 +150,8 @@ class WearSyncBinding {
     DateTime? now,
   }) {
     final requestedBase = requestedBaseRevision < 0 ? 0 : requestedBaseRevision;
+    _requestCount += 1;
+    _lastRequestedBaseRevision = requestedBase;
     // The envelope contract requires revision >= baseRevision. If the wrist
     // claims a future revision, answer with our current revision; its engine
     // then reports REVISION_MISMATCH without overwriting local data.
@@ -195,6 +213,9 @@ class WearSyncBinding {
       chunkIndex: 0,
       chunkCount: 1,
     );
+    if (conflictCase) {
+      _conflictCount += 1;
+    }
     assert(!conflictCase || pendingOps.isEmpty);
     return jsonEncode(envelope.toJson());
   }

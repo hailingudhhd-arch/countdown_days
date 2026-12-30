@@ -50,6 +50,49 @@ class AdaptiveDisplayPlan {
   bool get hasCreaseAvoidance => topology.hasCreases && paneGap > 0;
 
   List<DisplayPaneAssignment> get paneAssignments => topology.paneAssignments;
+
+  Map<String, dynamic> toDiagnosticJson() => <String, dynamic>{
+    'paneMode': paneMode.name,
+    'showDetailPane': showDetailPane,
+    'showTimelinePane': showTimelinePane,
+    'detailPaneWidth': detailPaneWidth,
+    'timelinePaneWidth': timelinePaneWidth,
+    'paneGap': paneGap,
+    'goldenSlug': goldenSlug,
+    'wideSlab': wideSlab.isWideSlab,
+    'wideSlabAspectClass': wideSlab.aspectClass.name,
+    'availableWidth': wideSlab.availableWidth,
+    'availableHeight': wideSlab.availableHeight,
+    'usesNavigationRail': layout.usesNavigationRail,
+    'availableContentHeight': layout.availableContentHeight,
+    'reason': _layoutReason(),
+  };
+
+  String _layoutReason() {
+    if (snapshot.softwareKeyboardVisible) {
+      return 'software-keyboard-visible-single-pane';
+    }
+    if (paneMode == AdaptivePaneMode.single) {
+      if (capability.watch.isWatch) {
+        return 'watch-single-pane';
+      }
+      if (topology.isTabletop) {
+        return 'tabletop-single-pane';
+      }
+      if (!layout.hasKnownHeight) {
+        return 'unknown-height-single-pane';
+      }
+      if (layout.availableContentHeight < 260) {
+        return 'short-window-single-pane';
+      }
+      if ((layout.wideSlab?.availableWidth ?? snapshot.windowSize.width) <
+          520) {
+        return 'narrow-window-single-pane';
+      }
+      return 'single-pane';
+    }
+    return 'fold-topology-${paneMode.name}';
+  }
 }
 
 /// Pure, testable layout engine. Platform adapters only supply capability
@@ -76,50 +119,67 @@ class AdaptiveDisplayEngine {
     DeviceCapabilitySnapshot? capabilitySnapshot,
     DeviceCapabilitySignals signals = const DeviceCapabilitySignals(),
   }) {
-    final usableSnapshot =
-        capabilitySnapshot != null &&
-            capabilitySnapshot.windowSize == windowSize
-        ? capabilitySnapshot
-        : DeviceCapabilitySnapshotArbiter.resolve(
-            input: DeviceCapabilityInput(
-              windowSize: windowSize,
-              displaySize: displaySize,
-              devicePixelRatio: devicePixelRatio,
-              padding: padding,
-              viewInsets: viewInsets,
-              displayFeatures: displayFeatures,
-              foldSnapshot: foldSnapshot,
-              foldRole: foldRole,
-              isWatch: isWatch,
-              watchShape: watchShape,
-              isMultiWindow: isMultiWindow,
-              isSplitScreen: isSplitScreen,
-              isResizable: isResizable,
-              textScale: textScale,
-              signals: signals,
-            ),
-          );
+    // In the running app every layout decision comes from the single
+    // revisioned snapshot. Raw arguments are only a fallback for pure callers
+    // and tests that do not mount DeviceCapabilityHost.
+    if (capabilitySnapshot != null) {
+      return resolveFromSnapshot(capabilitySnapshot);
+    }
+    final usableSnapshot = DeviceCapabilitySnapshotArbiter.resolve(
+      input: DeviceCapabilityInput(
+        windowSize: windowSize,
+        displaySize: displaySize,
+        devicePixelRatio: devicePixelRatio,
+        padding: padding,
+        viewInsets: viewInsets,
+        displayFeatures: displayFeatures,
+        foldSnapshot: foldSnapshot,
+        foldRole: foldRole,
+        isWatch: isWatch,
+        watchShape: watchShape,
+        isMultiWindow: isMultiWindow,
+        isSplitScreen: isSplitScreen,
+        isResizable: isResizable,
+        textScale: textScale,
+        signals: signals,
+      ),
+    );
+    return resolveFromSnapshot(usableSnapshot);
+  }
+
+  /// Resolves layout strictly from [snapshot]. No MediaQuery, window metric or
+  /// device heuristic is read again here, so keyboard insets, rotation, fold
+  /// posture and external-display changes can only enter through the arbiter.
+  static AdaptiveDisplayPlan resolveFromSnapshot(
+    DeviceCapabilitySnapshot snapshot,
+  ) {
+    final localSnapshot = snapshot.foldSnapshot;
+    final usableSnapshot = snapshot;
     final capability = usableSnapshot.capability;
     final topology = usableSnapshot.topology;
-    final snapshot = usableSnapshot.foldSnapshot;
     final wideSlab = capability.screen.wideSlab;
     final base = ResponsiveLayout.fromWidth(
-      windowSize.width,
-      height: windowSize.height,
-      textScale: textScale,
-      padding: padding,
-      viewInsets: viewInsets,
+      usableSnapshot.windowSize.width,
+      height: usableSnapshot.windowSize.height,
+      textScale: usableSnapshot.textScale,
+      padding: usableSnapshot.padding,
+      viewInsets: usableSnapshot.viewInsets,
       wideSlab: wideSlab,
     );
-    final foldPlan = FoldableLayoutPlan(base: base, snapshot: snapshot);
+    final foldPlan = FoldableLayoutPlan(base: base, snapshot: localSnapshot);
     final foldLimit = _paneLimitForTopology(topology);
     final layout = base.withFoldPanelLimit(foldLimit);
     final availableContentHeight = layout.availableContentHeight;
-    final contentWidth = _contentWidth(layout, width: windowSize.width);
-    final availableWidth = layout.wideSlab?.availableWidth ?? windowSize.width;
+    final contentWidth = _contentWidth(
+      layout,
+      width: usableSnapshot.windowSize.width,
+    );
+    final availableWidth =
+        layout.wideSlab?.availableWidth ?? usableSnapshot.windowSize.width;
 
     AdaptivePaneMode paneMode;
-    if (capability.watch.isWatch ||
+    if (usableSnapshot.softwareKeyboardVisible ||
+        capability.watch.isWatch ||
         topology.isTabletop ||
         topology.paneAssignments.isEmpty ||
         !layout.hasKnownHeight ||

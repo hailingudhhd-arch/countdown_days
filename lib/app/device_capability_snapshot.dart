@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show DisplayFeature;
 
 import 'package:countdown_days/app/device_capability.dart';
@@ -404,6 +405,8 @@ class DeviceCapabilitySnapshot {
     required this.windowSize,
     required this.displaySize,
     required this.physicalPixelSize,
+    required this.padding,
+    required this.viewInsets,
     required this.orientation,
     required this.textScale,
     required this.inputs,
@@ -419,6 +422,8 @@ class DeviceCapabilitySnapshot {
   final Size windowSize;
   final Size displaySize;
   final Size physicalPixelSize;
+  final EdgeInsets padding;
+  final EdgeInsets viewInsets;
   final Orientation orientation;
   final double textScale;
   final InputCapabilitySnapshot inputs;
@@ -434,6 +439,16 @@ class DeviceCapabilitySnapshot {
       decisions.any((decision) => decision.conflictSources.isNotEmpty);
   bool get externalDisplayActive => features.externalDisplayActive;
 
+  /// Height of the software keyboard currently covering the window.
+  double get keyboardInset => math.max(0, viewInsets.bottom);
+
+  /// True when a software keyboard occupies enough height to change layout.
+  /// Keyboard visibility is a window state, never a device-shape heuristic.
+  bool get softwareKeyboardVisible => keyboardInset >= 80;
+
+  /// Window area left after safe-area padding and the software keyboard.
+  Size get availableSize => capability.window.availableSize;
+
   Map<String, dynamic> toDiagnosticJson() => <String, dynamic>{
     'revision': revision,
     'windowSize': <String, double>{
@@ -444,6 +459,24 @@ class DeviceCapabilitySnapshot {
       'width': displaySize.width,
       'height': displaySize.height,
     },
+    'padding': <String, double>{
+      'left': padding.left,
+      'top': padding.top,
+      'right': padding.right,
+      'bottom': padding.bottom,
+    },
+    'viewInsets': <String, double>{
+      'left': viewInsets.left,
+      'top': viewInsets.top,
+      'right': viewInsets.right,
+      'bottom': viewInsets.bottom,
+    },
+    'availableSize': <String, double>{
+      'width': availableSize.width,
+      'height': availableSize.height,
+    },
+    'keyboardVisible': softwareKeyboardVisible,
+    'externalDisplayActive': externalDisplayActive,
     'orientation': orientation.name,
     'screenForm': capability.screen.form.name,
     'panelMode': capability.fold.panelMode.name,
@@ -698,12 +731,14 @@ class DeviceCapabilitySnapshotArbiter {
     );
     final resolvedWindow = windowSizeDecision.value;
     final resolvedDisplay = displayForWindow ?? resolvedWindow;
+    final resolvedPadding = _nonNegativeInsets(input.padding);
+    final resolvedViewInsets = _nonNegativeInsets(input.viewInsets);
 
     final capability = DeviceCapability.resolve(
       windowSize: resolvedWindow,
       devicePixelRatio: input.devicePixelRatio,
-      padding: input.padding,
-      viewInsets: input.viewInsets,
+      padding: resolvedPadding,
+      viewInsets: resolvedViewInsets,
       displayFeatures: physicalFeatures,
       foldSnapshot: foldSnapshot,
       foldRole: roleDecision.value,
@@ -764,6 +799,8 @@ class DeviceCapabilitySnapshotArbiter {
       foldSnapshot: foldSnapshot,
       windowSize: resolvedWindow,
       displaySize: resolvedDisplay,
+      padding: resolvedPadding,
+      viewInsets: resolvedViewInsets,
       inputs: inputs,
       features: features,
       decisions: decisions,
@@ -783,6 +820,8 @@ class DeviceCapabilitySnapshotArbiter {
         resolvedWindow.width * input.devicePixelRatio,
         resolvedWindow.height * input.devicePixelRatio,
       ),
+      padding: resolvedPadding,
+      viewInsets: resolvedViewInsets,
       orientation: orientation,
       textScale: input.textScale,
       inputs: inputs,
@@ -807,6 +846,21 @@ class DeviceCapabilitySnapshotArbiter {
       hadSamePriorityConflict: decision.conflicts.any(
         (conflict) => conflict.samePriority,
       ),
+    );
+  }
+
+  static EdgeInsets _nonNegativeInsets(EdgeInsets insets) {
+    if (!insets.left.isFinite ||
+        !insets.top.isFinite ||
+        !insets.right.isFinite ||
+        !insets.bottom.isFinite) {
+      return EdgeInsets.zero;
+    }
+    return EdgeInsets.fromLTRB(
+      math.max(0, insets.left),
+      math.max(0, insets.top),
+      math.max(0, insets.right),
+      math.max(0, insets.bottom),
     );
   }
 
@@ -851,6 +905,8 @@ class DeviceCapabilitySnapshotArbiter {
     required FoldableSnapshot foldSnapshot,
     required Size windowSize,
     required Size displaySize,
+    required EdgeInsets padding,
+    required EdgeInsets viewInsets,
     required InputCapabilitySnapshot inputs,
     required SystemFeatureSnapshot features,
     required List<CapabilityDecisionRecord> decisions,
@@ -864,6 +920,14 @@ class DeviceCapabilitySnapshotArbiter {
 
     add(_sizeLabel(windowSize));
     add(_sizeLabel(displaySize));
+    add(
+      '${padding.left.toStringAsFixed(2)},${padding.top.toStringAsFixed(2)},'
+      '${padding.right.toStringAsFixed(2)},${padding.bottom.toStringAsFixed(2)}',
+    );
+    add(
+      '${viewInsets.left.toStringAsFixed(2)},${viewInsets.top.toStringAsFixed(2)},'
+      '${viewInsets.right.toStringAsFixed(2)},${viewInsets.bottom.toStringAsFixed(2)}',
+    );
     add(_sizeLabel(capability.screen.logicalSize));
     add(capability.screen.density.toStringAsFixed(3));
     add(capability.screen.form.name);
@@ -908,6 +972,7 @@ enum CapabilityChangeKind {
   initial,
   rotation,
   windowResize,
+  keyboardInset,
   splitScreen,
   multiWindow,
   foldPosture,
@@ -1035,6 +1100,10 @@ class DeviceCapabilityTracker extends ChangeNotifier {
     if (previous.windowSize != current.windowSize) {
       kinds.add(CapabilityChangeKind.windowResize);
     }
+    if (previous.softwareKeyboardVisible != current.softwareKeyboardVisible ||
+        previous.keyboardInset != current.keyboardInset) {
+      kinds.add(CapabilityChangeKind.keyboardInset);
+    }
     if (previous.capability.window.isSplitScreen !=
         current.capability.window.isSplitScreen) {
       kinds.add(CapabilityChangeKind.splitScreen);
@@ -1161,31 +1230,45 @@ class _DeviceCapabilityHostState extends State<DeviceCapabilityHost>
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.maybeOf(context);
-    if (media != null) {
-      final signals =
-          widget.signalsBuilder?.call(context) ??
-          const DeviceCapabilitySignals();
-      // The host rebuilds from MediaQuery/metrics; avoid marking its own
-      // InheritedNotifier dirty during build. Both owned and injected trackers
-      // stay authoritative for runtime rotation/resize/fold changes.
-      final change = _tracker.updateFromMediaQuery(
-        media,
-        signals: signals,
-        notify: false,
-      );
-      if (change != null && !_snapshotNotificationScheduled) {
-        _snapshotNotificationScheduled = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _snapshotNotificationScheduled = false;
-          if (mounted) {
-            _tracker.notifySnapshotChanged();
+    // Measure the actual host box rather than trusting MediaQuery alone.
+    // Multi-window, embedded views and tests can constrain the app to a box
+    // smaller than the Flutter view; the snapshot must describe the window
+    // the layout is really rendered into.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final hostSize =
+            constraints.hasBoundedWidth && constraints.hasBoundedHeight
+            ? constraints.biggest
+            : null;
+        if (media != null) {
+          final signals =
+              widget.signalsBuilder?.call(context) ??
+              const DeviceCapabilitySignals();
+          // The host rebuilds from MediaQuery/metrics; avoid marking its own
+          // InheritedNotifier dirty during build. Both owned and injected
+          // trackers stay authoritative for runtime rotation/resize/fold
+          // changes.
+          final change = _tracker.updateFromMediaQuery(
+            media,
+            windowSize: hostSize,
+            signals: signals,
+            notify: false,
+          );
+          if (change != null && !_snapshotNotificationScheduled) {
+            _snapshotNotificationScheduled = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _snapshotNotificationScheduled = false;
+              if (mounted) {
+                _tracker.notifySnapshotChanged();
+              }
+            });
           }
-        });
-      }
-    }
-    return DeviceCapabilitySnapshotScope(
-      notifier: _tracker,
-      child: widget.child,
+        }
+        return DeviceCapabilitySnapshotScope(
+          notifier: _tracker,
+          child: widget.child,
+        );
+      },
     );
   }
 }

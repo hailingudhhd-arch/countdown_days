@@ -49,9 +49,9 @@
 
 2026-12-26 音乐律动条已重建：由原来的居中镜像波形改为底部对齐的独立均衡器柱，每根柱独立跃动并叠加节拍脉冲，底部细轨道显示真实播放进度；首页全局播放条增加「正在播放」标识。律动只在声音实际播放时运行，暂停、离开应用或关闭音乐律动显示后自动停止定时刷新。
 
-事件还可以导入 MP3、WAV、M4A、AAC 或 OGG 自定义声音（最大 50 MB），编辑页支持试听、更换和移除，倒数卡片可直接播放。内置音频现仅保留 1 首 `暮春.ogg`（显示为“暮春”），其余 66 首已移除；本地构建与 Windows 安装包在存在该 OGG 文件时会将它打包进应用，未提供文件时选择该曲目会提示改用本地导入。本地导入的声音会复制到私有 `countdown_days/sounds/` 目录。声音播放由随 App 分发的 `media_kit` 音频解码库适配 Windows、Linux、macOS、Android 和 iOS，不依赖 Windows 额外安装 OGG 解码扩展。请只导入你有权使用的音频，应用不会从网络下载歌曲。
+事件还可以导入 MP3、WAV、M4A、AAC 或 OGG 自定义声音（最大 50 MB），编辑页支持试听、更换和移除，倒数卡片可直接播放。内置音频目录登记 2 项：随仓库分发的自著 CC0 示例提示音 `assets/audio/library/sample_chime.wav`（显示为“示例提示音”）与可选的 `暮春.ogg`（显示为“暮春”）。启动时会读取资源清单并把真实可用路径交给选择器；未打包的可选曲目不会出现在列表中，缺失任何内置音频时仍保持静音默认路径并允许本地导入，不会阻止启动或构建。本地导入的声音会复制到私有 `countdown_days/sounds/` 目录。声音播放由随 App 分发的 `media_kit` 音频解码库适配 Windows、Linux、macOS、Android 和 iOS，不依赖 Windows 额外安装 OGG 解码扩展。请只导入你有权使用的音频，应用不会从网络下载歌曲。
 
-说明：因版权与仓库体积原因，`.gitignore` 排除了 `assets/audio/library/*.ogg`，Git 仓库本身不包含 `暮春.ogg`；从 GitHub 克隆后内置音乐库没有可用文件，需要自行放入有授权的 `暮春.ogg`，否则选择内置曲目会提示改用本地导入。自动测试在缺少音频文件时仍校验只登记“暮春”1 条曲目元数据与选择器界面，并跳过磁盘清单断言；本地存在 OGG 文件时要求目录内只保留 `暮春.ogg`（多余文件会导致测试失败），再执行资源加载与非空检查。
+说明：因版权与仓库体积原因，`.gitignore` 排除了 `assets/audio/library/*.ogg`；`暮春.ogg` 是可选增强项，GitHub 克隆默认只有示例提示音，可自行放入有授权的 `暮春.ogg` 后再打包。自动测试在缺少 `暮春.ogg` 时验证示例提示音可选、可选曲目被隐藏以及清单解析失败时降级为静音；存在该 OGG 时同时验证其资源加载与非空。媒体来源与许可见 [内置音频与示例音频说明](assets/licenses/AUDIO-NOTICES.md)。
 
 试听时会先把内置或刚导入的音频写入系统临时目录，再以文件源交给 App 内置解码器；试听失败、停止或退出编辑页都会清理临时文件，避免大段内存音频流导致桌面或移动端播放器异常退出。
 
@@ -180,6 +180,9 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | 2026-12-29 | 本轮第八轮提交（待推送后见 Actions） | 472（471 通过 + 1 跳过） | 新增 22 项：宽高/键盘/折叠布局 5、尺寸矩阵与重建隔离 5+、折叠能力 6、共享数据契约 6 | 首页重建隔离与缓存、宽高联合断点、低高度横屏、三折叠能力层、shared_contracts、HarmonyOS 独立原生可行性工程；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、覆盖率门槛通过（核心 92.53%、存储 85.15%、导入导出 85.42%、全部 86.18%）；50k 隔离基准完成但历史基线门槛 20 项失败（同机 round6 对照见第八轮报告）；HarmonyOS 未编译；真机/模拟器验收未执行 |
 | 2026-12-29 | 本轮第九轮提交（待推送后见 Actions） | 477（476 通过 + 1 跳过） | 新增 5 项：`isCompletedAt` 重复规则一致性 1、搜索不重建壳层 Widget 1、设计 Token 契约 3 | 移除详情按钮多余玻璃胶囊、搜索 `ValueNotifier` 局部重建、计时刷新免 50k 状态构造；50k 门槛 36/38 通过，冷启动门槛 1746.765 < 1883.179、搜索重建 2033，剩余计时刷新 +0.73% 与热态 RSS +3.3% 超阈（同机三次对照见第九轮报告）；OpenHarmony 5.0.3 公共 SDK 编译出未签名 HAP，ArkTS 折叠窗口/`.cdbak` v2/设计 Token 落地；无官方 HarmonyOS SDK、签名、设备运行，真机验收未执行 |
 | 2026-12-29 | 本轮第十轮（提交 9a1869c，CI run 52517238189 8/8 成功） | 520（519 通过 + 1 跳过） | 新增/扩展：设备能力与自适应引擎 13+4、WideSlab/响应式矩阵、tick 索引 4、同步契约 10、手机端 Wear 绑定 1、设备 Token/降级 4、Flutter golden 7 等 | 统一设备能力/DisplayTopology/AdaptiveDisplayEngine、WideSlabLayout、双/三折叠与时间线、Wear OS 独立工程源码+手机同步桥、sync v2 契约与引擎、tick 索引/微基准/soak、Liquid Glass 三档降级、7 张 golden、独立设备/Wear CI 模板；`dart format` 0 改动、`flutter analyze` 无问题、520 项测试通过（1 跳过）、覆盖率门槛通过（核心 93.01%、全部 86.18%）；50k 历史绝对门槛 18 项超限但同机 round6 对照无 CPU 路径回退（热态 RSS +4.4%）；Wear 未编译/未运行，真机与模拟器验收未执行 |
+| 2026-12-30 | 第十一轮（提交 `26082ad`，CI run `52675249476` 8/8 成功） | 558（557 通过 + 1 跳过） | 新增：设备能力仲裁 12+1、sync v2 冲突 8、生命周期/分页 6、诊断中心 5、兼容性实验室等 | `DeviceCapabilitySnapshot`/仲裁器/Host、sync v2 事件级 revision+墓碑+离线队列、1k/10k/50k 主机 RSS 曲线、设计 Token v2、Debug/Profile 诊断采集核心、Python/JS/Dart 兼容性实验室、运行时证据校验器与独立 CI 模板；`dart format` 0 改动、`flutter analyze` 0 问题；五平台真机/模拟器、Wear 编译运行、HarmonyOS 官方 SDK/签名全部 blocked |
+| 2026-12-30 | 第十二轮稳定性专项（提交见 `git log`） | 567（566 通过 + 1 跳过） | 新增：键盘快照与布局单栏 2、Host 键盘/宿主尺寸 2、诊断页面 2、诊断集成 1、声音目录重写 3 与 `app_test` 动态断言 | 设备能力唯一快照（keyboardInset/softwareKeyboardVisible/availableSize、`resolveFromSnapshot`、Host 用实际 `LayoutBuilder` 尺寸）、Debug/Profile 工程诊断页面与 JSON 导出、`sample_chime.wav` 自著 CC0 示例音与无音频降级、HarmonyOS `keyboardInsetVp` 接入键盘高度并单栏；OpenHarmony 预检 BUILD SUCCESSFUL（未签名）；五平台运行/Wear 编译/官方 HarmonyOS/50k 真机内存仍 blocked |
+
 
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
 

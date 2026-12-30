@@ -147,6 +147,15 @@ void main() {
       expect(future.baseRevision, 3);
       expect(future.revision, 3);
       expect(future.pendingOps, isEmpty);
+
+      final diagnostics = binding.diagnosticsSnapshot();
+      expect(diagnostics['available'], isTrue);
+      expect(diagnostics['started'], isTrue);
+      expect(diagnostics['revision'], 3);
+      expect(diagnostics['requestCount'], 5);
+      expect(diagnostics['conflictCount'], greaterThanOrEqualTo(1));
+      expect(diagnostics['lastRequestedBaseRevision'], 99);
+      expect(diagnostics['opLogCount'], greaterThan(0));
     },
   );
 }

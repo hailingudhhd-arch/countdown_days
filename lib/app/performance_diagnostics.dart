@@ -265,8 +265,8 @@ class OperationTimingSample {
   };
 }
 
-/// Debug-only diagnostics center. In release, all mutating methods are cheap
-/// no-ops and [attach] never registers a binding callback or timer.
+/// Debug/profile diagnostics center. In release, all mutating methods are
+/// cheap no-ops and [attach] never registers a binding callback or timer.
 class PerformanceDiagnosticsCenter {
   PerformanceDiagnosticsCenter._();
 
@@ -288,14 +288,20 @@ class PerformanceDiagnosticsCenter {
   final Map<String, int> _widgetRebuilds = <String, int>{};
   int _totalWidgetRebuilds = 0;
   final List<OperationTimingSample> _operations = <OperationTimingSample>[];
+  Map<String, dynamic>? _capabilitySnapshot;
+  Map<String, dynamic>? _layoutDecision;
+  Map<String, dynamic>? _startupMediaCheck;
   Map<String, dynamic> Function()? audioStatsProvider;
+  Map<String, dynamic> Function()? syncDiagnosticsProvider;
+  Map<String, dynamic> Function()? memoryBreakdownProvider;
 
   bool get isEnabled {
-    if (!kDebugMode) {
+    final diagnosticsBuild = kDebugMode || kProfileMode;
+    if (!diagnosticsBuild) {
       return false;
     }
     return resolveEnabled(
-      debugMode: kDebugMode,
+      debugMode: diagnosticsBuild,
       compiledIn: kPerformanceDiagnosticsCompiledIn,
       overrideEnabled: _debugOverride ?? false,
     );
@@ -324,7 +330,12 @@ class PerformanceDiagnosticsCenter {
     _totalWidgetRebuilds = 0;
     _operations.clear();
     _eventCount = null;
+    _capabilitySnapshot = null;
+    _layoutDecision = null;
+    _startupMediaCheck = null;
     audioStatsProvider = null;
+    syncDiagnosticsProvider = null;
+    memoryBreakdownProvider = null;
   }
 
   void attach() {
@@ -450,6 +461,26 @@ class PerformanceDiagnosticsCenter {
     _eventCount = count;
   }
 
+  /// Stores the latest unified capability snapshot shown in diagnostics.
+  /// Debug/profile-only: release calls return before copying any map.
+  void recordLayoutObservation({
+    required Map<String, dynamic> capability,
+    required Map<String, dynamic> layout,
+  }) {
+    if (!isEnabled) {
+      return;
+    }
+    _capabilitySnapshot = Map<String, dynamic>.unmodifiable(capability);
+    _layoutDecision = Map<String, dynamic>.unmodifiable(layout);
+  }
+
+  void recordStartupMediaCheck(Map<String, dynamic> result) {
+    if (!isEnabled) {
+      return;
+    }
+    _startupMediaCheck = Map<String, dynamic>.unmodifiable(result);
+  }
+
   Map<String, dynamic> imageCacheStats() {
     try {
       final cache = PaintingBinding.instance.imageCache;
@@ -512,8 +543,31 @@ class PerformanceDiagnosticsCenter {
     return result;
   }
 
+  Map<String, dynamic> memoryBreakdown() {
+    final trend = memorySamples.trend();
+    final lastRss = (trend['lastBytes'] as num?)?.toInt() ?? 0;
+    final provided = memoryBreakdownProvider?.call();
+    int? intOrNull(String key) {
+      final value = provided?[key];
+      return value is num ? value.toInt() : null;
+    }
+
+    return <String, dynamic>{
+      'rssBytes': intOrNull('rssBytes') ?? lastRss,
+      'pssBytes': intOrNull('pssBytes'),
+      'dartHeapBytes': intOrNull('dartHeapBytes'),
+      'nativeHeapBytes': intOrNull('nativeHeapBytes'),
+      'status': provided == null ? 'host-rss-only' : 'provider',
+      'note': provided == null
+          ? '当前仅主机/进程 RSS；PSS、Dart Heap、Native Heap 需真机或 VM Service 提供，不能混为同一个数字。'
+          : '原生诊断 provider 上报',
+    };
+  }
+
   Map<String, dynamic> snapshot() {
     final audio = audioStatsProvider?.call();
+    final sync = syncDiagnosticsProvider?.call();
+    final memoryTrend = memorySamples.trend();
     return <String, dynamic>{
       'version': 1,
       'enabled': isEnabled,
@@ -525,13 +579,31 @@ class PerformanceDiagnosticsCenter {
         'total': _totalWidgetRebuilds,
         'byWidget': Map<String, int>.unmodifiable(_widgetRebuilds),
       },
-      'memory': memorySamples.trend(),
+      'memory': <String, dynamic>{
+        ...memoryTrend,
+        'breakdown': memoryBreakdown(),
+      },
       'operations': operationSummary(),
       'recentOperations': _operations
           .map((entry) => entry.toJson())
           .toList(growable: false),
       'imageCache': imageCacheStats(),
       'audio': audio ?? const <String, dynamic>{'available': false},
+      'deviceCapability':
+          _capabilitySnapshot ??
+          const <String, dynamic>{'available': false, 'reason': '等待首页布局'},
+      'layoutDecision':
+          _layoutDecision ??
+          const <String, dynamic>{'available': false, 'reason': '等待首页布局'},
+      'startupMedia':
+          _startupMediaCheck ??
+          const <String, dynamic>{'checked': false, 'note': '尚未执行首次运行媒体检查'},
+      'sync':
+          sync ??
+          const <String, dynamic>{
+            'available': false,
+            'reason': '当前平台未启用 Wear 同步桥',
+          },
     };
   }
 

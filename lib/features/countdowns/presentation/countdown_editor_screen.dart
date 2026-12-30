@@ -246,6 +246,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
   String? _selectedSoundExtension;
   String? _selectedSoundName;
   String? _selectedBundledSoundPath;
+  Set<String> _availableBundledSoundPaths = const <String>{};
   bool _removeExistingSound = false;
   bool _isPickingSound = false;
   bool _isPreviewingSound = false;
@@ -293,6 +294,14 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
         : checkCoverFileStatusCached(coverPath);
     _existingSoundMissing =
         soundPath != null && !isReadableMediaFile(soundPath);
+    unawaited(_refreshBundledSoundAvailability());
+  }
+
+  Future<void> _refreshBundledSoundAvailability() async {
+    final paths = await resolveAvailableBundledSoundPaths();
+    if (mounted) {
+      setState(() => _availableBundledSoundPaths = paths);
+    }
   }
 
   @override
@@ -991,6 +1000,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
                     currentName: currentName,
                     hasSound: hasSound,
                     selectedAssetPath: _selectedBundledSoundPath,
+                    availableAssetPaths: _availableBundledSoundPaths,
                     audioSession: widget.audioSession,
                     previewSourceId: _previewSourceId,
                     onPreview: _toggleSoundPreview,
@@ -1016,6 +1026,10 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
   }
 
   Future<void> _loadBuiltinSound(String assetPath) async {
+    if (!_availableBundledSoundPaths.contains(assetPath)) {
+      _showSoundError('当前构建未包含该内置音频，请改用本地导入');
+      return;
+    }
     final option = bundledSoundOptions.firstWhere(
       (candidate) => candidate.assetPath == assetPath,
     );
@@ -1033,7 +1047,7 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
           data.offsetInBytes,
           data.lengthInBytes,
         );
-        _selectedSoundExtension = 'ogg';
+        _selectedSoundExtension = option.extension;
         _selectedSoundName = option.label;
         _selectedBundledSoundPath = option.assetPath;
         _removeExistingSound = false;
@@ -1979,6 +1993,7 @@ class _SoundSelectionSheet extends StatefulWidget {
     required this.currentName,
     required this.hasSound,
     required this.selectedAssetPath,
+    this.availableAssetPaths = const <String>{},
     required this.audioSession,
     required this.previewSourceId,
     required this.onPreview,
@@ -1988,6 +2003,7 @@ class _SoundSelectionSheet extends StatefulWidget {
   final String currentName;
   final bool hasSound;
   final String? selectedAssetPath;
+  final Set<String> availableAssetPaths;
   final GlobalCountdownAudioSession audioSession;
   final String previewSourceId;
   final Future<void> Function() onPreview;
@@ -2001,12 +2017,17 @@ class _SoundSelectionSheetState extends State<_SoundSelectionSheet> {
   String _query = '';
   bool _previewActionInFlight = false;
 
+  List<BundledSoundOption> get _availableOptions => bundledSoundOptions
+      .where((option) => widget.availableAssetPaths.contains(option.assetPath))
+      .toList(growable: false);
+
   List<BundledSoundOption> get _filteredOptions {
+    final available = _availableOptions;
     final normalizedQuery = _query.trim().toLowerCase();
     if (normalizedQuery.isEmpty) {
-      return bundledSoundOptions;
+      return available;
     }
-    return bundledSoundOptions
+    return available
         .where(
           (option) =>
               option.label.toLowerCase().contains(normalizedQuery) ||
@@ -2238,7 +2259,7 @@ class _SoundSelectionSheetState extends State<_SoundSelectionSheet> {
               ),
               const Spacer(),
               Text(
-                '${options.length} / ${bundledSoundOptions.length}',
+                '${options.length} / ${_availableOptions.length}',
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -2249,10 +2270,17 @@ class _SoundSelectionSheetState extends State<_SoundSelectionSheet> {
           Expanded(
             child: options.isEmpty
                 ? Center(
-                    child: Text(
-                      '没有匹配的音乐',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        _availableOptions.isEmpty
+                            ? '当前构建未包含内置音频，可导入本地音频，或保持静音运行。'
+                            : '没有匹配的音乐',
+                        key: const ValueKey('sound-picker-empty-message'),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   )

@@ -1418,44 +1418,59 @@ void main() {
     expect(LiquidGlassScope.lensIntensityOf(glassContext), 0.74);
     expect(LiquidGlassScope.lensShaderEnabledOf(glassContext), isTrue);
 
+    final hasOptionalSpring = File('assets/audio/library/暮春.ogg').existsSync();
+    final expectedAvailable = hasOptionalSpring ? 2 : 1;
     final optionsList = tester.widget<ListView>(
       find.byKey(const ValueKey('sound-picker-options-list')),
     );
     final delegate = optionsList.childrenDelegate as SliverChildBuilderDelegate;
-    expect(delegate.childCount, 1);
-    expect(find.text('1 / 1'), findsOneWidget);
+    expect(delegate.childCount, expectedAvailable);
+    expect(
+      find.text('$expectedAvailable / $expectedAvailable'),
+      findsOneWidget,
+    );
     expect(
       find.byKey(
-        const ValueKey('sound-picker-option-assets/audio/library/暮春.ogg'),
+        const ValueKey(
+          'sound-picker-option-assets/audio/library/sample_chime.wav',
+        ),
       ),
       findsOneWidget,
     );
+    if (!hasOptionalSpring) {
+      expect(
+        find.byKey(
+          const ValueKey('sound-picker-option-assets/audio/library/暮春.ogg'),
+        ),
+        findsNothing,
+      );
+    }
 
     await tester.enterText(
       find.byKey(const ValueKey('sound-picker-search')),
-      '暮春',
+      '示例',
     );
     await tester.pumpAndSettle();
-    final springOption = find.byKey(
-      const ValueKey('sound-picker-option-assets/audio/library/暮春.ogg'),
+    final sampleOption = find.byKey(
+      const ValueKey(
+        'sound-picker-option-assets/audio/library/sample_chime.wav',
+      ),
     );
-    expect(springOption, findsOneWidget);
-    expect(find.text('1 / 1'), findsOneWidget);
+    expect(sampleOption, findsOneWidget);
+    expect(find.text('1 / $expectedAvailable'), findsOneWidget);
     expect(
       find.byKey(
-        const ValueKey('sound-picker-option-glass-assets/audio/library/暮春.ogg'),
+        const ValueKey(
+          'sound-picker-option-glass-assets/audio/library/sample_chime.wav',
+        ),
       ),
       findsOneWidget,
     );
-    await tester.tap(springOption);
+    await tester.tap(sampleOption);
     await tester.pumpAndSettle();
     expect(glassFinder, findsNothing);
-    if (File('assets/audio/library/暮春.ogg').existsSync()) {
-      expect(find.text('暮春'), findsOneWidget);
-    } else {
-      // 音频文件被 .gitignore 排除，干净检出时选择内置曲目应提示改用本地导入。
-      expect(find.text('内置音频加载失败，请改用本地导入'), findsOneWidget);
-    }
+    expect(find.text('示例提示音'), findsOneWidget);
+    expect(find.text('内置音频加载失败，请改用本地导入'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

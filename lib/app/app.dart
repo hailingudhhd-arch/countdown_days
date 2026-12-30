@@ -194,6 +194,12 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       _controller.addListener(_queueAndroidAlarmSync);
       _wearSyncBinding = WearSyncBinding.attach(_controller);
     }
+    PerformanceDiagnosticsCenter.instance.syncDiagnosticsProvider = () =>
+        _wearSyncBinding?.diagnosticsSnapshot() ??
+        const <String, dynamic>{
+          'available': false,
+          'reason': '当前平台未启用 Wear 同步桥',
+        };
     LiquidGlassScope.runtimeCapabilityChanges.addListener(
       _handleLensRuntimeCapabilityChange,
     );
@@ -236,6 +242,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   @override
   void dispose() {
     PerformanceDiagnosticsCenter.instance.detach();
+    PerformanceDiagnosticsCenter.instance.syncDiagnosticsProvider = null;
     _androidAlarmSyncTimer?.cancel();
     if (Platform.isAndroid && widget.repository == null) {
       _controller.removeListener(_queueAndroidAlarmSync);

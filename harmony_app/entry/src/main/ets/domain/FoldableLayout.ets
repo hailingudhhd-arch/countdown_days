@@ -158,8 +158,9 @@ export class FoldableLayoutPlanner {
       layoutClass = 'compactTablet';
     }
 
-    let useRail = availableWidth >= DesignTokens.compactTabletMinWidth;
-    let showDetailPane = availableWidth >= DesignTokens.tabletMinWidth &&
+    const keyboardVisible = keyboard >= DesignTokens.keyboardVisibilityThreshold;
+    let useRail = !keyboardVisible && availableWidth >= DesignTokens.compactTabletMinWidth;
+    let showDetailPane = !keyboardVisible && availableWidth >= DesignTokens.tabletMinWidth &&
       availableHeight >= DesignTokens.minimumWindowHeightForMultiPaneHome &&
       availableContentHeight >= DesignTokens.minimumContentHeightForMultiPaneHome &&
       availableHeight >= DesignTokens.minimumAvailableHeightForExtendedRail;
@@ -167,6 +168,11 @@ export class FoldableLayoutPlanner {
 
     const foldLimit = FoldableLayoutPlanner.resolveFoldLimit(snapshot);
     const reasons: string[] = [layoutClass];
+    if (keyboardVisible) {
+      // A software keyboard must never push the page into a new multi-pane
+      // layout while the user is typing.
+      reasons.push('keyboard-visible-single-column');
+    }
     if (foldLimit > 0) {
       paneCount = Math.min(paneCount, foldLimit);
       if (paneCount < 3) {

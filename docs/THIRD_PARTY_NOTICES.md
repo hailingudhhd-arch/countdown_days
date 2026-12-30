@@ -62,4 +62,4 @@ Flutter SDK 及其传递依赖的许可证由 Flutter 工具链管理，发布�
 
 ## 内置音频
 
-`assets/audio/library/` 当前仅保留 1 首内置音频“暮春”，由项目维护者提供并确认随本地构建与安装包分发，不属于第三方开源代码；其余 66 首已移除。因版权与体积原因，仓库继续通过 `.gitignore` 排除 `.ogg` 文件，不随 GitHub 源码分发。贡献者不要提交未获授权的音乐、图片或字体素材；如发现版权问题请通过 Issue 或 [SECURITY.md](../SECURITY.md) 联系维护者处理。
+`assets/audio/library/` 当前登记 2 项：自著 CC0 示例提示音 `sample_chime.wav`（由项目用正弦波合成，随仓库与构建分发）和可选曲目“暮春”`暮春.ogg`（由项目维护者提供并确认随本地构建与安装包分发，不属于第三方开源代码）。因版权与体积原因，仓库通过 `.gitignore` 排除 `.ogg` 文件，因此 GitHub 源码克隆默认只有示例提示音；缺失可选曲目时应用以静音默认路径运行并允许本地导入。逐项来源与许可见 [assets/licenses/AUDIO-NOTICES.md](../assets/licenses/AUDIO-NOTICES.md)。贡献者不要提交未获授权的音乐、图片或字体素材；如发现版权问题请通过 Issue 或 [SECURITY.md](../SECURITY.md) 联系维护者处理。

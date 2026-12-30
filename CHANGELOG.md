@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### 稳定维护（第十二轮：设备能力唯一快照、诊断中心页面、无音频默认路径、HarmonyOS 键盘约束）
+
+- 设备能力唯一入口：`DeviceCapabilitySnapshot` 新增 padding/viewInsets/keyboardInset/softwareKeyboardVisible/availableSize 与 `keyboardInset` 变更类型；`AdaptiveDisplayEngine.resolveFromSnapshot` 成为唯一布局解析路径，软键盘可见时强制单栏；`DeviceCapabilityHost` 改由实际宿主 `LayoutBuilder` 尺寸驱动快照，修复测试/嵌入窗口下 MediaQuery 尺寸过期导致布局误判。
+- 诊断中心：新增 Debug/Profile 页面 `PerformanceDiagnosticsPage` 与设置入口（`--dart-define=COUNTDOWN_DIAGNOSTICS=true`，Release no-op）；诊断中心接入最近能力快照与布局决策、内存分项（缺失时标 `host-rss-only`）、首次媒体检查、同步请求/冲突计数、`load`/`save`/`importEvents`/`importFullBackup` 耗时；支持复制 JSON 报告。新增页面 2 项、集成 1 项、同步/键盘/宿主回归测试。
+- 首次安装与媒体：新增自著 CC0 `assets/audio/library/sample_chime.wav`；内置音频目录登记示例提示音与可选 `暮春.ogg`，运行时通过 `AssetManifest` 过滤真实可用文件；启动 `runStartupMediaCheck` 不阻塞且缺文件不报错；缺失可选曲目/清单异常时降级静音并保留本地导入；新增 `assets/licenses/AUDIO-NOTICES.md`，更新 README、DEVELOPMENT、THIRD_PARTY_NOTICES。
+- HarmonyOS 键盘适配：`FoldableCapabilityService` 接入 `keyboardHeightChange` / `TYPE_KEYBOARD` 计算 `keyboardInsetVp`（不再固定 0），`FoldableLayoutPlanner` 在键盘可见时降为单栏；OpenHarmony 5.0.3.135 公共 SDK 预检重新编译成功（未签名 HAP，非官方 HarmonyOS 或真机验收）。
+- 路线图：重写 `ROADMAP.md` 为“架构收敛 → 跨端一致性 → 运行验证 → 长期稳定性”四阶段，列出已完成/进行中/阻塞/暂缓项与退出条件，旧版已完成条目归档、功能扩张暂缓。
+- 文档与证据：新增 `docs/MAINTENANCE_REPORT_2026-12-30_ROUND12.md`，更新 `docs/PLATFORM_ACCEPTANCE.md`；本地 `dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题、全量 Flutter 测试 567 项（566 通过、1 项 Windows-only 跳过）；契约/兼容向量/设计 Token/布局静态检查 PASS，OpenHarmony 预检 BUILD SUCCESSFUL。五平台真实运行、Wear 编译/模拟器、HarmonyOS 官方 SDK/签名/真机仍 blocked，未以测试或预检替代验收。
+
 ### 稳定维护（第十一轮：跨平台工程收敛、能力仲裁、事件级同步、50k 内存曲线、兼容性实验室）
 
 - 设备能力仲裁：新增 `DeviceCapabilitySnapshot`/`CapabilityArbiter`/`DeviceCapabilityTracker`/`DeviceCapabilityHost`，固定物理显示 > 系统窗口 > 窗口尺寸 > 应用策略优先级，支持运行时旋转/分屏/折叠/窗口拖动/外接显示器变化、冲突记录与 revision 历史；修复注入 tracker 不更新与 Scope 默认不订阅问题；新增 12 项仲裁单测 + 1 项旋转 Widget 测试。

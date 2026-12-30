@@ -247,19 +247,20 @@ Android 上事件到期没有通知/声音，或应用提示精确闹钟权限�
 - 若同时出现“检测到内存压力”提示，它不代表 GPU 不兼容，是否关闭重型透镜由用户决定；低配设备建议保留默认低内存设置。
 - 不要通过删除 `glass-settings.v1.json` 之外的系统文件来排障；设置文件损坏时应用会回退默认设置。
 
-## 14. 仓库不包含内置 OGG 音频（仅保留“暮春”）
+## 14. 克隆后缺少可选内置音频“暮春”
 
 **现象**
 
-从 GitHub 克隆后，“选择声音”里的内置曲目“暮春”无法播放，或提示改用本地导入。
+从 GitHub 克隆后，选择器里只有“示例提示音”，看不到“暮春”。
 
 **原因**
 
-`.gitignore` 排除了 `assets/audio/library/*.ogg`，仓库只包含“暮春”1 条曲目元数据与界面；其余 66 首已从目录和文档中移除。`暮春.ogg` 仅存在于本地工作区和包含该文件的本地工作区构建的安装包中。
+`.gitignore` 排除了 `assets/audio/library/*.ogg`。仓库自带自著 CC0 示例提示音 `sample_chime.wav`，`暮春.ogg` 是可选增强文件，默认不存在；`resolveAvailableBundledSoundPaths()` 会按 `AssetManifest` 隐藏任何未真实打包的内置曲目，启动不会失败。
 
 **处理**
 
-- 将有权使用的 `暮春.ogg` 放入 `assets/audio/library/`，并确保目录内只保留这一首 OGG；`bundled_sound_catalog_test.dart` 在存在音频时要求目录清单与“暮春”一致，缺文件时跳过磁盘断言。
+- 直接使用“示例提示音”，或保持静音运行。
+- 如需“暮春”，将有权使用的 `暮春.ogg` 放入 `assets/audio/library/` 后重新构建；`bundled_sound_catalog_test.dart` 在有该文件时会额外验证非空加载。
 - 或直接在事件编辑页导入本地 MP3/WAV/M4A/AAC/OGG（单文件 ≤ 50 MB），应用会复制到私有 `sounds/` 目录。
 - 不要从未知来源下载音频填入仓库。
 

@@ -25,8 +25,13 @@ const TAG: string = 'CountdownFold';
 export class FoldableCapabilityService {
   private mainWindow?: window.Window;
   private running: boolean = false;
+  private keyboardHeightPx: number = -1;
   private sizeCallback: Callback<window.Size> = (size: window.Size): void => {
     this.refresh(size.width, size.height);
+  };
+  private keyboardCallback: Callback<number> = (height: number): void => {
+    this.keyboardHeightPx = height >= 0 ? height : 0;
+    this.refresh();
   };
   private avoidCallback: Callback<window.AvoidAreaOptions> = (options: window.AvoidAreaOptions): void => {
     hilog.info(DOMAIN, TAG, 'avoid area changed: %{public}d', options.type);
@@ -42,9 +47,11 @@ export class FoldableCapabilityService {
       const mainWindow = windowStage.getMainWindowSync();
       this.mainWindow = mainWindow;
       this.running = true;
+      this.keyboardHeightPx = -1;
       try {
         mainWindow.on('windowSizeChange', this.sizeCallback);
         mainWindow.on('avoidAreaChange', this.avoidCallback);
+        mainWindow.on('keyboardHeightChange', this.keyboardCallback);
       } catch (error) {
         hilog.warn(DOMAIN, TAG, 'window listeners unavailable: %{public}s', JSON.stringify(error));
       }
@@ -70,6 +77,7 @@ export class FoldableCapabilityService {
       if (this.mainWindow !== undefined) {
         this.mainWindow.off('windowSizeChange', this.sizeCallback);
         this.mainWindow.off('avoidAreaChange', this.avoidCallback);
+        this.mainWindow.off('keyboardHeightChange', this.keyboardCallback);
       }
       display.off('foldStatusChange', this.foldCallback);
     } catch (error) {
@@ -98,6 +106,7 @@ export class FoldableCapabilityService {
     const creases = this.readCreases(density);
     const vertical = creases[0];
     const horizontal = creases[1];
+    const keyboardInsetVp = this.readKeyboardInsetVp(density);
     let panelCount = 1;
     if (fold.isFoldable) {
       const fromCreases = 1 + Math.max(vertical.count, horizontal.count);
@@ -122,7 +131,7 @@ export class FoldableCapabilityService {
       avoidBottomVp: avoid.bottom,
       avoidLeftVp: avoid.left,
       avoidRightVp: avoid.right,
-      keyboardInsetVp: 0,
+      keyboardInsetVp: keyboardInsetVp,
       isFoldable: fold.isFoldable,
       foldStatus: fold.status,
       posture: posture,
@@ -169,6 +178,21 @@ export class FoldableCapabilityService {
       hilog.warn(DOMAIN, TAG, 'system avoid area unavailable: %{public}s', JSON.stringify(error));
     }
     return result;
+  }
+
+  private readKeyboardInsetVp(density: number): number {
+    let heightPx = this.keyboardHeightPx;
+    if (heightPx < 0 && this.mainWindow !== undefined) {
+      try {
+        heightPx = this.mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD).bottomRect.height;
+      } catch (error) {
+        heightPx = 0;
+      }
+    }
+    if (heightPx < 0) {
+      return 0;
+    }
+    return heightPx / density;
   }
 
   private readFoldStatus(): FoldReading {

@@ -49,6 +49,30 @@ flutter build windows --release
 
 `package_windows.ps1` 生成 `dist/countdown-days-<版本>-windows-x64.zip`、安装包与 `SHA256SUMS-windows.txt`；需要 Inno Setup 6（`iscc`），仅验证 ZIP 时可加 `-SkipInstaller`。安装脚本位于 `installer/`。不要在未确认的情况下覆盖用户真实数据目录。
 
+## 首次运行与无音频默认路径
+
+- 全新克隆不需要自行准备音乐：仓库包含自著的 CC0 示例提示音 `assets/audio/library/sample_chime.wav`，启动后会出现在编辑页内置音频选择器中。
+- `暮春.ogg` 是可选曲目，因 `.gitignore` 排除 `*.ogg` 而不会出现在 GitHub 克隆中。`resolveAvailableBundledSoundPaths()` 会在运行时按 `AssetManifest` 过滤真实打包文件；不可用的曲目不会显示，缺失可选曲目或资源清单读取失败时都降级为静音默认路径，不影响启动、编辑或构建。
+- `main.dart` 在启动阶段调用 `runStartupMediaCheck()` 并把结果写入诊断中心（不阻塞首帧、不抛出异常）。排查内置音频缺失时先看诊断 JSON 的 `startupMedia` 字段。
+- 新增合法音频时同时更新 `bundled_sound_catalog.dart`、`assets/licenses/AUDIO-NOTICES.md` 与相关测试；不要提交未获授权的音频。
+
+## 工程诊断中心（Debug / Profile）
+
+使用 `--dart-define=COUNTDOWN_DIAGNOSTICS=true` 在 Debug 或 Profile 构建中开启，Release 构建始终关闭且所有采样方法为 no-op：
+
+```bash
+flutter run --dart-define=COUNTDOWN_DIAGNOSTICS=true
+```
+
+开启后，首页 → 设置 → 数据区 → “打开工程诊断中心”可查看并复制 JSON 报告，内容包括：最近一次设备能力快照与布局决策、帧耗时分布、RSS 环形缓冲与内存分项状态、Widget 重建次数、图片/音频缓存统计、数据读写/导入导出耗时、手机-手表同步诊断、首次媒体检查结果。主机侧拿不到 PSS、Dart Heap、Native Heap 时会明确标记 `host-rss-only`，不会用 RSS 冒充分项内存。
+
+## Wear OS / HarmonyOS 与契约检查
+
+- 共享契约与兼容向量：`python3 shared_contracts/scripts/verify_contracts.py`、`python3 shared_contracts/scripts/verify_compat_vectors.py`、`node harmony_app/scripts/verify_compat_vectors.mjs`、`python3 tool/compat/run_compat_lab.py`。
+- HarmonyOS 静态检查：`python3 harmony_app/scripts/verify_project_layout.py` 与 `node harmony_app/scripts/verify_design_tokens.mjs`。
+- OpenHarmony 公共 SDK 预检（仅编译未签名 HAP，不代表官方 HarmonyOS 或真机验收）：`bash harmony_app/scripts/run_openharmony_preflight.sh`。
+- 真实设备运行证据与验收记录规范见 `tool/verification/README.md` 与 `docs/PLATFORM_ACCEPTANCE.md`。
+
 ## 目录结构
 
 ```text
@@ -286,7 +310,7 @@ COUNTDOWN_INCLUDE_STRESS=1 dart tool/benchmarks/run_isolated_benchmarks.dart
 
 - 背景放进 `assets/images/backgrounds/`，同步更新 `background_catalog.dart`、`assets/licenses/BACKGROUNDS-NOTICES.md` 与对应许可证全文。
 - 只使用拥有明确再分发许可的素材；用户上传素材在运行时复制到应用私有目录，不进入仓库。
-- 音频放进 `assets/audio/library/`，文件名与目录登记保持一致。当前只保留 1 首内置曲目“暮春”（`assets/audio/library/暮春.ogg`），其余 66 首已移除；该目录的 `*.ogg` 仍被 `.gitignore` 排除，不随 Git 仓库分发。`bundled_sound_catalog_test.dart` 在干净检出缺少音频时校验目录仅 1 条且路径/标签为“暮春”；本地存在任意 OGG 时要求磁盘清单只含 `暮春.ogg`（缺失或多余文件均失败），并执行打包可读性与非空检查。
+- 音频放进 `assets/audio/library/`，并在 `lib/features/countdowns/presentation/bundled_sound_catalog.dart` 登记文件名与显示标签，同时更新 `assets/licenses/AUDIO-NOTICES.md`。当前登记 2 项：随仓库分发的自著 CC0 示例提示音 `sample_chime.wav`，以及可选的 `暮春.ogg`（`.gitignore` 排除 `*.ogg`，不随 Git 仓库分发）。`resolveAvailableBundledSoundPaths()` 通过 `AssetManifest` 过滤真实打包文件；任何一项缺失都不会阻止启动，选择器只展示可用内置曲目并保留本地导入与静音路径。`bundled_sound_catalog_test.dart` 验证示例提示音存在且可加载、缺失可选曲目时隐藏、清单读取异常时降级为静音，以及 `runStartupMediaCheck` 的 JSON 结果；`test/app_test.dart` 根据 `暮春.ogg` 是否存在动态断言选择器计数。
 
 ### 新增交互动效
 
@@ -299,7 +323,7 @@ COUNTDOWN_INCLUDE_STRESS=1 dart tool/benchmarks/run_isolated_benchmarks.dart
 - 每个缺陷修复至少补一项回归测试；日期相关改动补闰年、月末、跨年、跨午夜或 UTC 边界用例。
 - 仓库测试使用 `Directory.systemTemp.createTemp` 并在 `tearDown` 删除目录。
 - 组件测试优先使用内存仓库和确定性时间，不依赖真实时钟与网络。
-- 配置一致性测试位于 `test/tooling_config_test.dart`；修改 `toolchain_versions.json`、`.fvmrc`、`pubspec.yaml` 版本/Dart 约束、安装脚本默认版本、平台应用标识或 `CHANGELOG.md` 版本段时需同步维护。当前测试总数为 397 项（396 通过、1 项仅 Windows 用例在 Linux 跳过；2026-12-28 本地运行）。
+- 配置一致性测试位于 `test/tooling_config_test.dart`；修改 `toolchain_versions.json`、`.fvmrc`、`pubspec.yaml` 版本/Dart 约束、安装脚本默认版本、平台应用标识或 `CHANGELOG.md` 版本段时需同步维护。当前测试总数为 567 项（566 通过、1 项仅 Windows 用例在 Linux 跳过；2026-12-30 本轮本地运行）。
 - 持久化与性能回归测试：`test/app/glass_settings_test.dart`（`.bak` 恢复、损坏副本保留、写入失败保留旧值）、`test/app/app_background_store_test.dart`（10 MB 限制、`.tmp`/`.bak` 原子替换与旧扩展名清理）、`test/features/countdowns/application/countdown_sort_cache_test.dart`（缓存边界/时钟回拨/变更失效与 2000 事件排序预算）、`test/features/countdowns/domain/countdown_date_boundaries_test.dart`（百年闰年、跨年 31 日、系统时间回拨）、`test/features/countdowns/presentation/media_file_checks_test.dart`（封面路径状态缓存）。
 - 并发与健康检查回归测试：`test/features/countdowns/data/countdown_repository_concurrency_test.dart`（并发保存、读写穿插、失败后可恢复与恢复后再保存）、`test/features/countdowns/application/countdown_controller_concurrency_test.dart`（控制器并发新增串行化）、`test/features/countdowns/data/data_health_check_test.dart` 与 `test/features/countdowns/presentation/countdown_data_health_test.dart`（只读健康检查、损坏归档 warning 与脱敏诊断）。
 - 恢复极端边界与长期运行回归：`test/features/countdowns/data/countdown_repository_test.dart`（重复损坏 `.corrupt.N`、主备同时损坏保留、同大小且恢复 mtime 篡改、另一仓库实例篡改、轮转失败重试与恢复失败保留备份）、`test/platform/atomic_file_cleanup_test.dart`（归档编号与符号链接拒绝）、`test/features/countdowns/presentation/countdown_audio_session_test.dart`（50 次快速切歌、旧曲慢加载失败不阻塞新曲）、`test/features/countdowns/presentation/countdown_runtime_resources_test.dart`（50 次首页进入退出资源释放）、`test/features/pet/presentation/pet_completion_reward_batch_test.dart`（批量奖励单次保存/提示与失败重试）。

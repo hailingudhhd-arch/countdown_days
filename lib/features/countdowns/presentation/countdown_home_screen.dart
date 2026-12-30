@@ -14,6 +14,7 @@ import 'package:countdown_days/app/liquid_glass_controls.dart';
 import 'package:countdown_days/app/liquid_glass_design.dart';
 import 'package:countdown_days/app/memory_safe_image.dart';
 import 'package:countdown_days/app/performance_diagnostics.dart';
+import 'package:countdown_days/app/performance_diagnostics_page.dart';
 import 'package:countdown_days/app/platform_file_image.dart';
 import 'package:countdown_days/app/responsive_layout.dart';
 import 'package:countdown_days/features/countdowns/application/countdown_controller.dart';
@@ -420,14 +421,22 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
             constraints.hasBoundedWidth && constraints.hasBoundedHeight
             ? Size(constraints.maxWidth, constraints.maxHeight)
             : media.size;
-        final plan = AdaptiveDisplayEngine.resolve(
-          windowSize: windowSize,
-          devicePixelRatio: media.devicePixelRatio,
-          textScale: media.textScaler.scale(14) / 14,
-          padding: media.padding,
-          viewInsets: media.viewInsets,
-          foldSnapshot: FoldableCapabilityScope.maybeOf(context),
-          capabilitySnapshot: DeviceCapabilitySnapshotScope.maybeOf(context),
+        final capabilitySnapshot = DeviceCapabilitySnapshotScope.maybeOf(
+          context,
+        );
+        final plan = capabilitySnapshot != null
+            ? AdaptiveDisplayEngine.resolveFromSnapshot(capabilitySnapshot)
+            : AdaptiveDisplayEngine.resolve(
+                windowSize: windowSize,
+                devicePixelRatio: media.devicePixelRatio,
+                textScale: media.textScaler.scale(14) / 14,
+                padding: media.padding,
+                viewInsets: media.viewInsets,
+                foldSnapshot: FoldableCapabilityScope.maybeOf(context),
+              );
+        PerformanceDiagnosticsCenter.instance.recordLayoutObservation(
+          capability: plan.snapshot.toDiagnosticJson(),
+          layout: plan.toDiagnosticJson(),
         );
         final layout = plan.layout;
         return AdaptiveScaffold(
@@ -5716,6 +5725,17 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
     }
   }
 
+  void _openPerformanceDiagnostics() {
+    if (!PerformanceDiagnosticsCenter.instance.isEnabled) {
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const PerformanceDiagnosticsPage(),
+      ),
+    );
+  }
+
   Future<void> _runDataHealthCheck() async {
     if (_isDataTransferBusy) {
       return;
@@ -6479,6 +6499,20 @@ class _GlassSettingsSheetState extends State<_GlassSettingsSheet> {
                   ],
                 ],
               ),
+              if (PerformanceDiagnosticsCenter.instance.isEnabled) ...[
+                const SizedBox(height: 10),
+                JellyButton(
+                  child: LiquidGlassCapsule(
+                    tintColor: theme.colorScheme.secondary,
+                    child: TextButton.icon(
+                      key: const ValueKey('open-performance-diagnostics'),
+                      onPressed: _openPerformanceDiagnostics,
+                      icon: const Icon(Icons.monitor_heart_outlined),
+                      label: const Text('打开工程诊断中心'),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               JellyButton(
                 child: LiquidGlassCapsule(
