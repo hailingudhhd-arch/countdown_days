@@ -32,6 +32,13 @@
       "sha256": "e0ae2fe77efee3aa6f1ecae44894cc98673532d4c66bee6ddb6b794d92ff8580"
     },
     {
+      "name": "store-v1",
+      "kind": "store",
+      "file": "../valid/countdown-store-v1.json",
+      "canonical": "{\"events\":[{\"allDay\":true,\"colorValue\":4285096100,\"createdAt\":\"2026-05-01T08:00:00.000\",\"emoji\":\"📅\",\"id\":\"legacy-1\",\"isPinned\":false,\"repeatRule\":\"none\",\"targetAt\":\"2026-06-01T00:00:00.000\",\"title\":\"旧版记录\"}],\"schemaVersion\":1}",
+      "sha256": "605db9f2851a93c97f7cd66cbbbdbddcbb48877347b3d4cadb2a350f71512262"
+    },
+    {
       "name": "full-backup-manifest",
       "kind": "manifest",
       "file": "../valid/full-backup-manifest.json",
@@ -44,6 +51,20 @@
       "file": "../valid/sync-envelope-incremental.json",
       "canonical": "{\"baseRevision\":4,\"chunkCount\":1,\"chunkIndex\":0,\"conflicts\":[{\"conflictId\":\"conflict-1\",\"eventId\":\"wear-shared-1\",\"localEvent\":{\"allDay\":true,\"colorValue\":4285096100,\"createdAt\":\"2026-05-01T08:00:00.000\",\"emoji\":\"📅\",\"id\":\"wear-legacy-1\",\"isPinned\":false,\"repeatRule\":\"none\",\"targetAt\":\"2026-06-01T00:00:00.000\",\"title\":\"旧手表记录\"},\"localRevision\":3,\"remoteEvent\":{\"allDay\":false,\"colorValue\":4280391411,\"createdAt\":\"2026-12-29T09:00:00.000+08:00\",\"emoji\":\"⌚\",\"id\":\"wear-future-1\",\"isPinned\":false,\"repeatRule\":\"yearly\",\"targetAt\":\"2027-01-01T09:00:00.000+08:00\",\"title\":\"手表新增\"},\"remoteRevision\":4,\"resolution\":\"pending\"}],\"deletedEventIds\":[\"wear-legacy-0\"],\"deviceId\":\"wear-sim-round-01\",\"eventRevisions\":{\"wear-future-1\":{\"deviceId\":\"wear-sim-round-01\",\"revision\":5,\"updatedAt\":\"2026-12-29T09:00:00.000Z\"}},\"events\":[{\"allDay\":false,\"colorValue\":4280391411,\"createdAt\":\"2026-12-29T09:00:00.000+08:00\",\"emoji\":\"⌚\",\"id\":\"wear-future-1\",\"isPinned\":false,\"repeatRule\":\"yearly\",\"targetAt\":\"2027-01-01T09:00:00.000+08:00\",\"title\":\"手表新增\"}],\"format\":\"countdown-days-sync-envelope\",\"fullSnapshot\":false,\"generatedAt\":\"2026-12-29T09:00:00.000Z\",\"payloadSha256\":\"6a0274066080403a3f62e0bdf3621b4a6eb77b804fa33be3815a0275df94d0b7\",\"pendingOps\":[{\"baseRevision\":4,\"createdAt\":\"2026-12-29T09:00:00.000Z\",\"event\":{\"allDay\":false,\"colorValue\":4280391411,\"createdAt\":\"2026-12-29T09:00:00.000+08:00\",\"emoji\":\"⌚\",\"id\":\"wear-future-1\",\"isPinned\":false,\"repeatRule\":\"yearly\",\"targetAt\":\"2027-01-01T09:00:00.000+08:00\",\"title\":\"手表新增\"},\"eventId\":\"wear-future-1\",\"opId\":\"op-1\",\"type\":\"upsert\"}],\"protocolVersion\":2,\"resources\":[{\"byteSize\":12345,\"path\":\"assets/sounds/alert.wav\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}],\"revision\":5,\"schemaVersion\":2,\"sourcePlatform\":\"wearos\",\"tombstones\":[{\"deletedAt\":\"2026-12-29T09:00:00.000Z\",\"deviceId\":\"wear-sim-round-01\",\"eventId\":\"wear-legacy-0\",\"revision\":5}],\"transferId\":\"transfer-0001\"}",
       "sha256": "00196ad36388546cbde98d8c4c32f58403114ac416a3ba4a05b971439a15c59b"
+    },
+    {
+      "name": "sync-envelope-legacy-v1",
+      "kind": "sync",
+      "file": "../valid/sync-envelope-legacy-v1.json",
+      "canonical": "{\"baseRevision\":4,\"chunkCount\":1,\"chunkIndex\":0,\"conflicts\":[],\"deletedEventIds\":[],\"deviceId\":\"wear-sim-round-01\",\"events\":[{\"allDay\":true,\"colorValue\":4285096100,\"createdAt\":\"2026-05-01T08:00:00.000\",\"emoji\":\"📅\",\"id\":\"wear-legacy-1\",\"isPinned\":false,\"repeatRule\":\"none\",\"targetAt\":\"2026-06-01T00:00:00.000\",\"title\":\"旧手表记录\"}],\"format\":\"countdown-days-sync-envelope\",\"fullSnapshot\":false,\"generatedAt\":\"2026-12-29T09:00:00.000Z\",\"payloadSha256\":\"16a77d0c707c47191557a499a6b93c45d2ffbaedd32114e496195c09571e0355\",\"pendingOps\":[{\"baseRevision\":4,\"createdAt\":\"2026-12-28T09:00:00.000Z\",\"event\":{\"allDay\":true,\"colorValue\":4285096100,\"createdAt\":\"2026-05-01T08:00:00.000\",\"emoji\":\"📅\",\"id\":\"wear-legacy-1\",\"isPinned\":false,\"repeatRule\":\"none\",\"targetAt\":\"2026-06-01T00:00:00.000\",\"title\":\"旧手表记录\"},\"eventId\":\"wear-legacy-1\",\"opId\":\"op-legacy\",\"type\":\"upsert\"}],\"protocolVersion\":2,\"resources\":[],\"revision\":5,\"schemaVersion\":1,\"sourcePlatform\":\"wearos\",\"transferId\":\"transfer-legacy\"}",
+      "sha256": "fdd63b22c2770cd489414a002dce50c8f88248aa7aa8fbd5ade20e424c060619"
+    },
+    {
+      "name": "sync-envelope-wear-offline-queue",
+      "kind": "sync",
+      "file": "../valid/sync-envelope-wear-offline-queue.json",
+      "canonical": "{\"baseRevision\":0,\"chunkCount\":1,\"chunkIndex\":0,\"conflicts\":[],\"deletedEventIds\":[],\"deviceId\":\"wear-sim-square-02\",\"eventRevisions\":{\"wear-legacy-1\":{\"deviceId\":\"wear-sim-square-02\",\"revision\":1,\"updatedAt\":\"2026-12-29T09:00:00.000Z\"}},\"events\":[{\"allDay\":true,\"colorValue\":4285096100,\"createdAt\":\"2026-05-01T08:00:00.000\",\"emoji\":\"📅\",\"id\":\"wear-legacy-1\",\"isPinned\":false,\"repeatRule\":\"none\",\"targetAt\":\"2026-06-01T00:00:00.000\",\"title\":\"旧手表记录\"}],\"format\":\"countdown-days-sync-envelope\",\"fullSnapshot\":true,\"generatedAt\":\"2026-12-29T09:00:00.000Z\",\"payloadSha256\":\"84912d0a22468b64980591a70aa8d2153561af3d8387b830e31337a9eee868fe\",\"pendingOps\":[{\"baseRevision\":0,\"createdAt\":\"2026-12-29T08:30:00.000Z\",\"event\":{\"allDay\":true,\"colorValue\":4285096100,\"createdAt\":\"2026-05-01T08:00:00.000\",\"emoji\":\"📅\",\"id\":\"wear-legacy-1\",\"isPinned\":false,\"repeatRule\":\"none\",\"targetAt\":\"2026-06-01T00:00:00.000\",\"title\":\"旧手表记录\"},\"eventId\":\"wear-legacy-1\",\"opId\":\"op-q-1\",\"type\":\"restore\"}],\"protocolVersion\":2,\"resources\":[],\"revision\":0,\"schemaVersion\":2,\"sourcePlatform\":\"wearos\",\"tombstones\":[],\"transferId\":\"transfer-0002\"}",
+      "sha256": "532f3883b9b3ed5c2481af81932a79033036cee96b4b8879aa7753e6da711610"
     },
     {
       "name": "design-tokens",

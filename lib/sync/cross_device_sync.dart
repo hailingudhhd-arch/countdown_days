@@ -645,9 +645,9 @@ class CrossDeviceSyncEngine {
     Map<String, int> localEventRevisions = const <String, int>{},
     List<SyncTombstone> localTombstones = const <SyncTombstone>[],
   }) {
-    final ready = envelope.schemaVersion == syncProtocolVersion
-        ? envelope
-        : envelope.upcastToCurrent();
+    final fromLegacySchema =
+        envelope.schemaVersion < syncPerEventRevisionVersion;
+    final ready = fromLegacySchema ? envelope.upcastToCurrent() : envelope;
     final localEventsCopy = _copyEvents(localEvents);
     final localRevisionMap = <String, int>{
       ...localEventRevisions,
@@ -688,25 +688,6 @@ class CrossDeviceSyncEngine {
     if (ready.revision == localRevision &&
         ready.baseRevision == localRevision) {
       return unchanged(SyncApplyStatus.upToDate, '已是最新');
-    }
-    if (!ready.fullSnapshot && ready.baseRevision != localRevision) {
-      final conflicts = ready.events
-          .map(
-            (event) => SyncConflict(
-              conflictId: 'revision-${ready.transferId}-${event['id']}',
-              eventId: event['id']?.toString() ?? '',
-              resolution: 'pending',
-              localRevision: localRevision,
-              remoteRevision: ready.revision,
-              remoteEvent: event,
-            ),
-          )
-          .toList(growable: false);
-      return unchanged(
-        SyncApplyStatus.conflictPending,
-        '设备版本不一致，等待冲突处理',
-        conflicts: conflicts,
-      );
     }
     final pendingConflicts = ready.conflicts
         .where((conflict) => conflict.isPending)
@@ -783,6 +764,13 @@ class CrossDeviceSyncEngine {
       final localEvent = byId[eventId];
       final localEventRevision = localRevisionMap[eventId] ?? 0;
       final tombstone = localTombstoneMap[eventId];
+      // Legacy v1 envelopes only carry global revisions and no tombstones, so
+      // they cannot prove an edit is newer than a v2 delete marker. Preserve
+      // the local deletion and surface a conflict instead of resurrecting.
+      if (fromLegacySchema && tombstone != null) {
+        addConflict(eventId);
+        return false;
+      }
       if (localEventRevision > incomingRevision) {
         addConflict(eventId);
         return false;
@@ -829,6 +817,111 @@ class CrossDeviceSyncEngine {
       return true;
     }
 
+    // A retried request can arrive after the first response was lost. It has
+    // the same transfer revision but an older base revision, so the generic
+    // base-revision guard below would misread it as a concurrent edit. Detect
+    // an exact replay of already-applied state and acknowledge it
+    // idempotently instead of creating conflict records.
+    bool isExactReplay() {
+      bool sameEventJson(
+        Map<String, dynamic> left,
+        Map<String, dynamic> right,
+      ) => canonicalSyncJson(left) == canonicalSyncJson(right);
+      bool hasWork = false;
+      final synthesized = <SyncTombstone>[...ready.tombstones];
+      final explicitIds = ready.tombstones.map((item) => item.eventId).toSet();
+      for (final id in ready.deletedEventIds) {
+        if (explicitIds.contains(id)) {
+          continue;
+        }
+        synthesized.add(
+          SyncTombstone(
+            eventId: id,
+            revision: ready.revision,
+            deviceId: ready.deviceId,
+            deletedAt: ready.generatedAt,
+          ),
+        );
+      }
+      for (final event in ready.events) {
+        final id = event['id'];
+        if (id is! String || id.isEmpty) {
+          continue;
+        }
+        hasWork = true;
+        final rev = ready.eventRevisions[id]?.revision ?? ready.revision;
+        final local = byId[id];
+        if (local == null ||
+            localRevisionMap[id] != rev ||
+            !sameEventJson(local, event)) {
+          return false;
+        }
+      }
+      for (final tombstone in synthesized) {
+        hasWork = true;
+        final localTombstone = localTombstoneMap[tombstone.eventId];
+        if (localTombstone == null ||
+            localTombstone.revision < tombstone.revision ||
+            byId.containsKey(tombstone.eventId)) {
+          return false;
+        }
+      }
+      for (final op in ready.pendingOps) {
+        hasWork = true;
+        final rev = incomingRevisionFor(op.eventId);
+        switch (op.type) {
+          case 'upsert':
+          case 'restore':
+            final local = byId[op.eventId];
+            if (local == null ||
+                localRevisionMap[op.eventId] != rev ||
+                op.event == null ||
+                !sameEventJson(local, op.event!)) {
+              return false;
+            }
+          case 'delete':
+            final localTombstone = localTombstoneMap[op.eventId];
+            if (localTombstone == null ||
+                localTombstone.revision < rev ||
+                byId.containsKey(op.eventId)) {
+              return false;
+            }
+          case 'complete':
+            final local = byId[op.eventId];
+            if (local == null ||
+                localRevisionMap[op.eventId] != rev ||
+                local['completedAt'] != ready.generatedAt) {
+              return false;
+            }
+        }
+      }
+      return hasWork;
+    }
+
+    if (ready.revision == localRevision &&
+        ready.conflicts.isEmpty &&
+        isExactReplay()) {
+      return unchanged(SyncApplyStatus.upToDate, '重复请求，已幂等忽略');
+    }
+    if (!ready.fullSnapshot && ready.baseRevision != localRevision) {
+      final conflicts = ready.events
+          .map(
+            (event) => SyncConflict(
+              conflictId: 'revision-${ready.transferId}-${event['id']}',
+              eventId: event['id']?.toString() ?? '',
+              resolution: 'pending',
+              localRevision: localRevision,
+              remoteRevision: ready.revision,
+              remoteEvent: event,
+            ),
+          )
+          .toList(growable: false);
+      return unchanged(
+        SyncApplyStatus.conflictPending,
+        '设备版本不一致，等待冲突处理',
+        conflicts: conflicts,
+      );
+    }
     // Full snapshots are still bounded by per-event revisions: a stale
     // snapshot must never delete a local event edited offline at a newer
     // revision. Missing local events at <= snapshot revision are tombstoned.

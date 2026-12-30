@@ -4,8 +4,8 @@ import 'package:countdown_days/app/app.dart';
 import 'package:countdown_days/app/liquid_glass_sampled.dart';
 import 'package:countdown_days/app/memory_safe_image.dart';
 import 'package:countdown_days/app/performance_diagnostics.dart';
-import 'package:countdown_days/app/startup_media_check.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_audio_player.dart';
+import 'package:countdown_days/features/countdowns/presentation/startup_media_check.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as glass;
 

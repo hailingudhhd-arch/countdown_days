@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:countdown_days/app/startup_media_check.dart';
 import 'package:countdown_days/features/countdowns/presentation/bundled_sound_catalog.dart';
+import 'package:countdown_days/features/countdowns/presentation/startup_media_check.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

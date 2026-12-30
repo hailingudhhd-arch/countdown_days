@@ -2,7 +2,7 @@
 
 本清单用于 `countdown_days`（倒数日）的正式 GitHub Release 与商店分发前检查。每一项都需要有可核对的命令输出、CI 运行链接或人工验证记录；**未执行的验证不得勾选**。
 
-当前基线：`0.1.2+3`；首次正式 `v*.*.*` 标签尚未推送；最新成功 CI 基线为 run `51963815324`（第三轮审查前，7 个 job），第三轮加入 `summary` 后共 8 个 job。发布负责人应在每次发布前复制本清单到 Release PR 或 Issue 并逐项填写结果。
+当前基线：`0.1.2+3`；首次正式 `v*.*.*` 标签尚未推送；最新已知成功 CI 基线为第十二轮 run `52699398106`（8 个 job）；第十三轮提交后的 CI 结果以对应提交的 Actions 页面为准。发布负责人应在每次发布前复制本清单到 Release PR 或 Issue 并逐项填写结果。
 
 ## 1. 版本与元数据
 
@@ -21,9 +21,12 @@
   - [ ] `dart tool/verify_toolchain.dart` 版本校验通过；
   - [ ] `dart format --output=none --set-exit-if-changed lib test tool` 0 改动；
   - [ ] `flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；
-  - [ ] `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info` 全部通过（当前基线 270 项）；
+  - [ ] `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info` 全部通过（当前测试数量、跳过项与覆盖率见 [测试报告](TEST_REPORT.md)）；
   - [ ] `tool/coverage_report.dart --enforce` 达标：核心业务 ≥ 90%、存储 ≥ 83%、导入导出 ≥ 84%、全量 `lib/` ≥ 82%。
 - [ ] 当前覆盖率记录与最近一次 CI Job Summary/`coverage-report` artifact 一致；没有为凑数字添加无业务断言价值的测试。
+- [ ] 运行 `dart tool/audit/architecture_audit.dart`，分层违规与新增循环依赖均为 0；如改动依赖已提交更新后的 `docs/ARCHITECTURE_DEPENDENCIES.md`。
+- [ ] 运行共享契约与兼容向量校验（`verify_contracts.py`、`verify_compat_vectors.py`、`harmony_app/scripts/verify_compat_vectors.mjs`、`tool/compat/run_compat_lab.py`），结果与 [测试报告](TEST_REPORT.md) 一致；未执行的 Kotlin 侧明确标注。
+- [ ] 如涉及性能、内存或存储改动，附 1k/10k/25k/50k 隔离基准、内存曲线与备份往返结果；与上一基线对比时注明是否同主机/同环境，不把主机 RSS 写成真机 PSS。
 - [ ] 涉及日期、重复周期、存储或导入导出的改动已补充对应边界与异常回归测试。
 - [ ] 未触碰或覆盖本机真实用户数据目录；测试只使用临时目录或内存实现。
 
@@ -39,7 +42,7 @@
   - [ ] `artifact-macos-x64`：`countdown-days-<版本>-macos-x64.zip`
   - [ ] `ci-ios-simulator`：`countdown-days-<版本>-ios-simulator-debug.zip`
 - [ ] 在至少一台 Windows 干净环境执行 Release 构建与 `scripts/package_windows.ps1` 冒烟（安装、启动、检查数据目录、卸载）。
-- [ ] 如本次发布宣称支持某平台真机/模拟器，已附对应设备、系统版本、运行记录；否则发布说明必须保留 [PLATFORM_COMPATIBILITY.md](PLATFORM_COMPATIBILITY.md) 中的“未验证”表述。
+- [ ] 如本次发布宣称支持某平台真机/模拟器，已附对应设备、系统版本、运行记录并运行 `python3 tool/verification/runtime_evidence.py docs/evidence/runtime/host-vm-2026-12-30/manifest.json` 校验证据结构；否则发布说明必须保留 [PLATFORM_COMPATIBILITY.md](PLATFORM_COMPATIBILITY.md) 中的“未验证”表述。
 
 ## 4. 平台签名与分发前置条件
 
@@ -73,7 +76,8 @@
 - [ ] `SECURITY.md` 中的漏洞报告渠道可用且与实际仓库设置一致：截至 2026-12-26 核验，GitHub 私密漏洞报告 API `private-vulnerability-reporting` 返回 `{"enabled":false}`。发布前必须由仓库管理员在 `Settings → Code security → Private vulnerability reporting` 启用，并再次调用该接口确认 `enabled=true`；未启用前保持 `SECURITY.md` 中的“未启用”说明，且不得把正式 Release 标记为已完成发布准备。
 - [ ] `CONTRIBUTING.md` 的首次贡献流程、分支/PR 规范、提交前检查与代码签名要求仍准确；Issue/PR 模板中的命令与 `.github/workflows/ci.yml` 保持一致。
 - [ ] Issue/PR 模板、许可证说明、行为守则（如启用）与仓库实际文件一致。
-- [ ] 文档链接检查无死链：README、ARCHITECTURE、TROUBLESHOOTING、PLATFORM_COMPATIBILITY、PRIVACY、RELEASE_CHECKLIST、DEVELOPMENT、THIRD_PARTY_NOTICES、COUNTDOWN_DAYS_SHOWCASE.pdf。
+- [ ] 文档链接检查无死链：README、ARCHITECTURE、ARCHITECTURE_GOVERNANCE、ARCHITECTURE_DEPENDENCIES、TEST_REPORT、TROUBLESHOOTING、PLATFORM_COMPATIBILITY、PRIVACY、RELEASE_CHECKLIST、DEVELOPMENT、THIRD_PARTY_NOTICES、COUNTDOWN_DAYS_SHOWCASE.pdf。
+- [ ] README、ROADMAP、CHANGELOG、TEST_REPORT、PLATFORM_ACCEPTANCE 的状态一致：测试数量、覆盖率、性能指标与平台验证结论没有互相矛盾的数字；历史报告中的旧数字保留为历史记录并明确标注。
 
 ## 8. 打标签与发布
 
@@ -109,4 +113,4 @@
 5. 除 Windows 本机外，其他平台没有真实设备验证记录；如按预发布（pre-release）发布，必须在 Release Notes 中明确标注。
 6. 仓库跟踪自著 CC0 示例音 `sample_chime.wav`，不跟踪 `暮春.ogg`；发布包若注入可选“暮春”需确认授权与完整性，否则保持默认示例音与静音/本地导入路径。
 7. GitHub 私密漏洞报告功能当前未启用（2026-12-26 通过 API 核验 `enabled=false`），`SECURITY.md` 已如实标注并给出启用前过渡渠道；仓库管理员启用并复核前，此项阻塞正式 Release。
-8. `docs/COUNTDOWN_DAYS_SHOWCASE.pdf` 为第一阶段与第二阶段之前的快照（测试数 227、CI 7 个 job，提交 `576d877` / run `51957093696`），本轮按“已存在不覆盖”要求未修改；正式发布前如继续附带该 PDF，需由发布负责人确认是否重新生成以匹配当前 270 项测试与 8 个 CI job 的现状。
+8. `docs/COUNTDOWN_DAYS_SHOWCASE.pdf` 为第一阶段与第二阶段之前的快照（测试数 227、CI 7 个 job，提交 `576d877` / run `51957093696`），本轮按“已存在不覆盖”要求未修改；正式发布前如继续附带该 PDF，需由发布负责人确认是否重新生成以匹配 [测试报告](TEST_REPORT.md) 的当前测试/覆盖率与 8 个 CI job 的现状。

@@ -99,8 +99,11 @@ def main() -> int:
         ("event-allday-utc", "../valid/countdown-event-allday-utc.json", "event"),
         ("event-with-milestones", "../valid/countdown-event-with-milestones.json", "event"),
         ("store-v2", "../valid/countdown-store-v2.json", "store"),
+        ("store-v1", "../valid/countdown-store-v1.json", "store"),
         ("full-backup-manifest", "../valid/full-backup-manifest.json", "manifest"),
         ("sync-envelope-incremental", "../valid/sync-envelope-incremental.json", "sync"),
+        ("sync-envelope-legacy-v1", "../valid/sync-envelope-legacy-v1.json", "sync"),
+        ("sync-envelope-wear-offline-queue", "../valid/sync-envelope-wear-offline-queue.json", "sync"),
         ("design-tokens", "../../contracts/design-tokens.json", "design-tokens"),
         ("canonical-unicode", "canonical-unicode.json", "canonical-json"),
     ]

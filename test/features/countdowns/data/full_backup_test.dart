@@ -1529,6 +1529,139 @@ void main() {
     expect(target.journalFile.existsSync(), isFalse);
     expect(await _stagingEntries(target), isEmpty);
   });
+
+  test('导出、清理、导入、再次导出的清单与资源引用保持不变量', () async {
+    final source = createEnvironment('roundtrip-source');
+    final cover = await source.coverStore.save(
+      eventId: 'trip',
+      bytes: _pngBytes,
+      extension: 'png',
+    );
+    final sound = await source.audioStore.save(
+      eventId: 'trip',
+      bytes: _mp3Bytes,
+      extension: 'mp3',
+    );
+    final sourceEvents = <CountdownEvent>[
+      _event(
+        'trip',
+        title: '往返不变量',
+        coverImagePath: cover,
+        soundPath: sound,
+        soundName: '提示.mp3',
+      ),
+      _event('plain', title: '纯文本事件'),
+    ];
+    final first = await source.service.exportBackup(sourceEvents);
+    final firstArchive = source.service.parseArchive(first.bytes);
+    final firstManifest = first.manifest;
+
+    // Import into a clean environment (the "清理后恢复" step).
+    final restoredEnv = createEnvironment('roundtrip-restored');
+    final firstImport = await restoredEnv.service.importArchive(
+      repository: restoredEnv.repository,
+      bytes: first.bytes,
+      existing: const <CountdownEvent>[],
+      mode: CountdownImportMode.replace,
+    );
+    expect(firstImport.importedCount, 2);
+    expect(firstImport.cleanupWarnings, isEmpty);
+    final restoredEvents = await restoredEnv.repository.load();
+    expect(restoredEvents, isNotNull);
+
+    // Export again from the restored environment.
+    final second = await restoredEnv.service.exportBackup(restoredEvents!);
+    final secondArchive = restoredEnv.service.parseArchive(second.bytes);
+    final secondManifest = second.manifest;
+
+    List<String> dataSignature(FullBackupManifest manifest) {
+      final rows =
+          manifest.dataFiles
+              .map((entry) => '${entry.role}|${entry.required}')
+              .toList(growable: true)
+            ..sort();
+      return rows;
+    }
+
+    List<String> resourceSignature(FullBackupManifest manifest) {
+      final rows =
+          manifest.resourceFiles
+              .map(
+                (entry) =>
+                    '${entry.role}|${entry.required}|${entry.byteSize}|${entry.sha256}',
+              )
+              .toList(growable: true)
+            ..sort();
+      return rows;
+    }
+
+    List<String> referenceSignature(FullBackupManifest manifest) {
+      final resourceById = <String, FullBackupFileEntry>{
+        for (final entry in manifest.resourceFiles) entry.path: entry,
+      };
+      final rows =
+          manifest.references
+              .map((ref) {
+                final target = resourceById[ref.to];
+                return '${ref.from}|${ref.type}|${target?.role}|${target?.sha256}';
+              })
+              .toList(growable: true)
+            ..sort();
+      return rows;
+    }
+
+    Map<String, Object?> normalizedEvent(CountdownEvent event) {
+      final json = event.toJson();
+      if ((json['coverImagePath'] as String?)?.startsWith('assets/covers/') ??
+          false) {
+        json['coverImagePath'] = '<cover-resource>';
+      }
+      if ((json['soundPath'] as String?)?.startsWith('assets/audio/') ??
+          false) {
+        json['soundPath'] = '<audio-resource>';
+      }
+      return json;
+    }
+
+    expect(dataSignature(secondManifest), dataSignature(firstManifest));
+    expect(resourceSignature(secondManifest), resourceSignature(firstManifest));
+    expect(
+      referenceSignature(secondManifest),
+      referenceSignature(firstManifest),
+    );
+    expect(secondManifest.eventCount, firstManifest.eventCount);
+    expect(secondManifest.coverCount, firstManifest.coverCount);
+    expect(secondManifest.audioCount, firstManifest.audioCount);
+    expect(
+      secondManifest.moduleRevisions.keys.toSet(),
+      firstManifest.moduleRevisions.keys.toSet(),
+    );
+    expect(
+      secondArchive.events.map((event) => event.id).toList()..sort(),
+      firstArchive.events.map((event) => event.id).toList()..sort(),
+    );
+    for (final event in secondArchive.events) {
+      final original = firstArchive.events.firstWhere(
+        (candidate) => candidate.id == event.id,
+      );
+      expect(normalizedEvent(event), normalizedEvent(original));
+    }
+
+    // The second-generation archive must itself restore cleanly.
+    final thirdEnv = createEnvironment('roundtrip-third');
+    final secondImport = await thirdEnv.service.importArchive(
+      repository: thirdEnv.repository,
+      bytes: second.bytes,
+      existing: const <CountdownEvent>[],
+      mode: CountdownImportMode.replace,
+    );
+    expect(secondImport.importedCount, 2);
+    final thirdEvents = (await thirdEnv.repository.load())!;
+    final trip = thirdEvents.firstWhere((event) => event.id == 'trip');
+    expect(await File(trip.coverImagePath!).readAsBytes(), _pngBytes);
+    expect(await File(trip.soundPath!).readAsBytes(), _mp3Bytes);
+    expect(trip.soundName, '提示.mp3');
+  });
 }
 
 class _FullBackupTestEnvironment {

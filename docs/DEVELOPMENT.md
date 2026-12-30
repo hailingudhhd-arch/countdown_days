@@ -2,7 +2,7 @@
 
 本文件面向准备阅读源码、修复问题或扩展功能的开发者。项目使用 Flutter 单代码库，目标平台为 Windows、Linux、macOS、Android、iOS。
 
-配套文档：[架构说明](ARCHITECTURE.md)（源码结构、状态流、存储与导入时序）、[故障排查](TROUBLESHOOTING.md)、[平台兼容性](PLATFORM_COMPATIBILITY.md)、[五平台验收表](PLATFORM_ACCEPTANCE.md)、[隐私政策](PRIVACY.md)、[发布检查清单](RELEASE_CHECKLIST.md)、[第三方组件与素材说明](THIRD_PARTY_NOTICES.md)。
+配套文档：[架构说明](ARCHITECTURE.md)（源码结构、状态流、存储与导入时序）、[模块依赖治理](ARCHITECTURE_GOVERNANCE.md)、[依赖审计快照](ARCHITECTURE_DEPENDENCIES.md)、[测试报告](TEST_REPORT.md)、[故障排查](TROUBLESHOOTING.md)、[平台兼容性](PLATFORM_COMPATIBILITY.md)、[五平台验收表](PLATFORM_ACCEPTANCE.md)、[隐私政策](PRIVACY.md)、[发布检查清单](RELEASE_CHECKLIST.md)、[第三方组件与素材说明](THIRD_PARTY_NOTICES.md)。
 
 ## 环境与工具链
 
@@ -240,10 +240,10 @@ assets/audio/<file>
 
 - `quality` 运行 `flutter test --coverage --coverage-path=coverage/lcov.info --reporter expanded`，失败时输出失败用例注解。
 - `tool/coverage_report.dart` 解析 lcov，按模块统计行覆盖率并生成 Markdown/JSON 摘要；`--enforce` 门槛：核心业务（领域模型 + 控制器）≥ 90%、存储与文件读写 ≥ 83%、JSON 导入导出链路 ≥ 84%、全部 `lib/` ≥ 82%。
-- 本地当前基线（2026-12-28，397 项测试，396 通过 + 1 项仅 Windows 跳过）：核心 92.41%（840/909）、存储 85.57%（1761/2058）、导入导出 85.37%（1459/1709）、整体 86.03%（9751/11335）。
+- 本地当前测试数量、跳过项与覆盖率基线统一记录在 [测试报告](TEST_REPORT.md)；本文件不重复维护数字，避免与 README/报告互相矛盾。
 - CI 上传 `coverage-report` artifact（`lcov.info`、Markdown、JSON、`flutter-test.log`，保留 14 天），并在 Job Summary 展示摘要。
 - GitHub Actions 展示方式评估：采用仓库原生的 Job Summary（`$GITHUB_STEP_SUMMARY` Markdown 表格）+ artifact 下载完整报告，不引入 Codecov/Coveralls 或 PR 评论机器人，避免额外账号、外部令牌与第三方服务依赖；每次运行在 Actions 页面即可看到模块覆盖率、门槛与最低覆盖文件。
-- 核心模块覆盖检查（2026-12-28，397 项测试）：重点文件覆盖率：`countdown_event.dart` 94.26%（312/331，含重复周期与日期规则）、`countdown_controller.dart` 88.56%（302/341，事件管理）、`countdown_repository.dart` 92.99%（199/214，存储）、`countdown_exchange.dart` 89.07%（220/247）、`countdown_store_codec.dart` 91.30%（63/69）、`data_health_check.dart` 85.92%（293/341）、`full_backup.dart` 83.43%（740/887）、`pet_controller.dart` 98.25%（112/114）、`pet_companion.dart` 92.68%（114/123）；重复周期与闰年/月末/夏令时边界由 `test/features/countdowns/domain/` 下对应测试覆盖，不为追求数字新增无业务断言价值的测试。
+- 最新重点文件覆盖率与模块门槛以 CI `coverage-report` artifact 和 [测试报告](TEST_REPORT.md) 为准；重复周期与闰年/月末/夏令时边界由 `test/features/countdowns/domain/` 下对应测试覆盖，不为追求数字新增无业务断言价值的测试。
 
 ### 构建产物归档
 
@@ -280,9 +280,11 @@ dart tool/benchmarks/run_isolated_benchmarks.dart
 COUNTDOWN_INCLUDE_STRESS=1 dart tool/benchmarks/run_isolated_benchmarks.dart
 ```
 
-- 推荐通过 `tool/benchmarks/run_isolated_benchmarks.dart` 运行：每个档位单独启动 `flutter test` 进程；Widget 冷启动与热态也各自独立进程，避免冷启动和 RSS 在档位间累积混表。常规档位 100、1000、2000、5000、10000 条；设置 `COUNTDOWN_INCLUDE_STRESS=1` 追加 20000、50000 条压力档。
+- 推荐通过 `tool/benchmarks/run_isolated_benchmarks.dart` 运行：每个档位单独启动 `flutter test` 进程；Widget 冷启动与热态也各自独立进程，避免冷启动和 RSS 在档位间累积混表。常规档位 100、1000、2000、5000、10000 条；设置 `COUNTDOWN_INCLUDE_STRESS=1` 追加 20000、25000、50000 条压力档。完整 1k/10k/25k/50k 矩阵可用 `COUNTDOWN_BENCH_SCALES=1000,10000,25000,50000 COUNTDOWN_INCLUDE_STRESS=1 dart tool/benchmarks/run_isolated_benchmarks.dart` 运行。
 - 单脚本仍可运行 `flutter test --no-pub tool/benchmarks/event_scale_benchmark_test.dart` 或 `widget_scale_benchmark_test.dart`，每档 3 次取中位数；脚本位于 `tool/` 下，不在常规 `flutter test` 范围内。`build/` 生成产物不提交。
-- 数据指标：JSON 字节/编码/解码、`JsonFileCountdownRepository` 保存/加载、`CountdownController` 初始化、冷/热排序、状态派生与加载后 RSS；Widget 指标：冷/热首页首帧、列表拖动、快速滚动、切日历、连续切月、切回列表、切换排序、搜索耗时与重建 Element 数、计时刷新、编辑页开合、首页冷/热 RSS。
+- 内存曲线：`python3 tool/benchmarks/run_memory_curve.py` 按 1k/10k/25k/50k 四档各启动独立进程记录 RSS 趋势与搜索/排序/过滤 P95，产物为 `build/benchmarks/memory_curve.json/.md`。
+- 完整备份往返：`python3 tool/benchmarks/run_backup_roundtrip.py` 按四档记录 `.cdbak` 导出/导入耗时、归档大小、恢复数量与导入后 RSS，产物为 `build/benchmarks/backup_roundtrip.json/.md`。
+- 数据指标：JSON 字节/编码/解码、`JsonFileCountdownRepository` 保存/加载、`CountdownController` 初始化、冷/热排序、状态派生与加载后 RSS；Widget 指标：冷/热首页首帧、列表拖动、快速滚动、切日历、连续切月、切回列表、切换排序、搜索耗时与重建 Element 数、计时刷新、编辑页开合、首页冷/热 RSS；完整备份指标：`.cdbak` 归档字节、导出/导入耗时、恢复数量与导入后 RSS。
 - 参考结果（2026-12-28，Linux 主机侧隔离进程）：10000 条保存 225–249 ms、加载 216–228 ms、编码约 118–138 ms、解码 149–165 ms；20000 条保存 505.8 ms / 加载 437.4 ms / RSS 321.2 MB；50000 条保存 1060.9 ms / 加载 995.0 ms / RSS 503.0 MB。Widget 热态首帧 10k 约 509 ms、20k 约 613 ms、50k 约 833 ms，50k 连续切月约 3.48 s（主机软件渲染器墙钟，含手势/帧等待）。以上仅用于回归对比，不代表真机帧率、滚动流畅度或移动端内存。
 
 ### 五平台验收
@@ -323,7 +325,8 @@ COUNTDOWN_INCLUDE_STRESS=1 dart tool/benchmarks/run_isolated_benchmarks.dart
 - 每个缺陷修复至少补一项回归测试；日期相关改动补闰年、月末、跨年、跨午夜或 UTC 边界用例。
 - 仓库测试使用 `Directory.systemTemp.createTemp` 并在 `tearDown` 删除目录。
 - 组件测试优先使用内存仓库和确定性时间，不依赖真实时钟与网络。
-- 配置一致性测试位于 `test/tooling_config_test.dart`；修改 `toolchain_versions.json`、`.fvmrc`、`pubspec.yaml` 版本/Dart 约束、安装脚本默认版本、平台应用标识或 `CHANGELOG.md` 版本段时需同步维护。当前测试总数为 567 项（566 通过、1 项仅 Windows 用例在 Linux 跳过；2026-12-30 本轮本地运行）。
+- 配置一致性测试位于 `test/tooling_config_test.dart`；修改 `toolchain_versions.json`、`.fvmrc`、`pubspec.yaml` 版本/Dart 约束、安装脚本默认版本、平台应用标识或 `CHANGELOG.md` 版本段时需同步维护。当前测试总数、跳过原因与覆盖率统一见 [测试报告](TEST_REPORT.md)。
+- 架构依赖规则：修改跨模块 import 或新增布局决策入口后运行 `dart tool/audit/architecture_audit.dart` 并提交更新后的 `docs/ARCHITECTURE_DEPENDENCIES.md`；`test/tooling/architecture_rules_test.dart` 会阻止新的分层反向依赖与循环依赖。
 - 持久化与性能回归测试：`test/app/glass_settings_test.dart`（`.bak` 恢复、损坏副本保留、写入失败保留旧值）、`test/app/app_background_store_test.dart`（10 MB 限制、`.tmp`/`.bak` 原子替换与旧扩展名清理）、`test/features/countdowns/application/countdown_sort_cache_test.dart`（缓存边界/时钟回拨/变更失效与 2000 事件排序预算）、`test/features/countdowns/domain/countdown_date_boundaries_test.dart`（百年闰年、跨年 31 日、系统时间回拨）、`test/features/countdowns/presentation/media_file_checks_test.dart`（封面路径状态缓存）。
 - 并发与健康检查回归测试：`test/features/countdowns/data/countdown_repository_concurrency_test.dart`（并发保存、读写穿插、失败后可恢复与恢复后再保存）、`test/features/countdowns/application/countdown_controller_concurrency_test.dart`（控制器并发新增串行化）、`test/features/countdowns/data/data_health_check_test.dart` 与 `test/features/countdowns/presentation/countdown_data_health_test.dart`（只读健康检查、损坏归档 warning 与脱敏诊断）。
 - 恢复极端边界与长期运行回归：`test/features/countdowns/data/countdown_repository_test.dart`（重复损坏 `.corrupt.N`、主备同时损坏保留、同大小且恢复 mtime 篡改、另一仓库实例篡改、轮转失败重试与恢复失败保留备份）、`test/platform/atomic_file_cleanup_test.dart`（归档编号与符号链接拒绝）、`test/features/countdowns/presentation/countdown_audio_session_test.dart`（50 次快速切歌、旧曲慢加载失败不阻塞新曲）、`test/features/countdowns/presentation/countdown_runtime_resources_test.dart`（50 次首页进入退出资源释放）、`test/features/pet/presentation/pet_completion_reward_batch_test.dart`（批量奖励单次保存/提示与失败重试）。

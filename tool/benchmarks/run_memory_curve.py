@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs the 1k/10k/50k memory curve tiers in isolated Flutter test processes."""
+"""Runs the 1k/10k/25k/50k memory curve tiers in isolated Flutter test processes."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "build" / "benchmarks"
-SCALES = [1000, 10000, 50000]
+SCALES = [1000, 10000, 25000, 50000]
 CYCLES = int(os.environ.get("COUNTDOWN_MEMORY_CURVE_CYCLES", "8"))
 
 
@@ -62,7 +62,7 @@ def main() -> int:
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     markdown = [
-        "# Countdown Days 1k/10k/50k Memory Curve",
+        "# Countdown Days 1k/10k/25k/50k Memory Curve",
         "",
         "| Events | RSS before | First half avg | Second half avg | Sustained delta | Linear slope/cycle | Search P95 | Sort P95 | Filter P95 |",
         "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",

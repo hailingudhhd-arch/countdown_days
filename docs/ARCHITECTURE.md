@@ -5,7 +5,7 @@
 - 版本基线：`pubspec.yaml` 的 `0.1.2+3`（版本名 `0.1.2`，构建号 `3`）
 - 工具链：Flutter `3.47.1`、Dart `3.13.1`，固定值见 `toolchain_versions.json`
 - 应用标识：Android/Linux/Windows 为 `io.github.hailingudhhd.countdown_days`，iOS/macOS Bundle ID 为 `io.github.hailingudhhd.countdownDays`
-- 测试基线：472 项 Flutter 单元/组件测试（471 通过、1 项仅 Windows 用例在 Linux 跳过；2026-12-29 第八轮本地运行，覆盖率门槛通过）
+- 测试基线：当前测试数量、跳过原因与覆盖率以 [测试报告](TEST_REPORT.md) 为准（本文历史数字不再作为基线）；模块依赖规则见 [依赖治理](ARCHITECTURE_GOVERNANCE.md) 与自动生成的 [依赖审计](ARCHITECTURE_DEPENDENCIES.md)
 
 ## 1. 系统上下文
 

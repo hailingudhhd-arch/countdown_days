@@ -1,6 +1,6 @@
 # Countdown Days 五平台验收表
 
-> 最后更新：2026-12-30（第十二轮：稳定性专项仍无真机/模拟器运行证据）
+> 最后更新：2026-12-30（第十三轮：工程稳定性清单落地，仍无真机/模拟器运行证据）
 > 适用发布：所有对外发布版本。  
 > 核心规则：**自动化测试/CI 构建通过不等于真机验收通过。** 未实际执行的项目必须标记“未验证”，不得用构建结果代填。
 
@@ -14,7 +14,7 @@
 | L3 | 真机运行 | 在物理设备上安装并执行第 3 节验收项 | **未验证** |
 | L4 | 正式签名与发布 | Android 正式签名、Windows/macOS 签名与公证、安装包升级验证 | **未验证** |
 
-最近一次已确认的全量 CI 记录：commit `f4cce9a`，GitHub Actions run `52302475381`，8 个 job 全部 success（依赖安全审计、格式/分析/测试/覆盖率、Linux、Android APK、Windows、macOS、iOS simulator、CI 汇总）。第五轮新增的批量奖励事务、损坏归档、恢复边界、健康诊断与隔离基准已在本地 Linux 主机通过全量测试与基准，但 Windows/Android/Linux 桌面真机/模拟器验收及 iOS/macOS 签名安装仍未执行；后续提交的构建结果以对应 commit 的 CI run 为准。
+最近一次已确认的全量 CI 记录：第十二轮 commit `8707c57`，GitHub Actions run `52699398106`，8 个 job 全部 success（依赖安全审计、格式/分析/测试/覆盖率、Linux、Android APK、Windows、macOS、iOS simulator、CI 汇总）；第十三轮提交后的 CI 结果以对应 commit 的 CI run 为准。Windows/Android/Linux 桌面真机/模拟器验收及 iOS/macOS 签名安装仍未执行。
 
 ## 2. 当前五平台验证状态
 
@@ -34,6 +34,13 @@
 - Wear OS：仍为源码与静态测试向量阶段，Gradle 编译、圆屏/方屏模拟器、表冠/触摸交互、离线缓存、手机-手表真实配对均 **未验证**。
 - HarmonyOS：`harmony_app` 已接入键盘高度回调并使 `keyboardInsetVp` 不再固定 0；仅完成 OpenHarmony 5.0.3.135 公共 SDK 的未签名 HAP 预检，官方 HarmonyOS SDK 编译、HAP 签名安装、Stage 生命周期、通知权限、AVPlayer 音频焦点、折叠状态与 `.cdbak` 双向导入导出仍 **阻塞**。
 - Flutter 本机验证：`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题、全量测试 567 项（566 通过、1 项 Windows-only 跳过）；这些仅属于 L0 证据，不改变上表 L2/L3/L4 状态。
+
+## 2.2 第十三轮运行验证进展（2026-12-30）
+
+- 本轮完成架构依赖审计、同步故障注入（修正重复请求幂等与旧版客户端复活墓碑两个真实边界）、备份导出/清理/导入/再导出不变量测试、兼容向量扩展与 1k/10k/25k/50k 性能/内存/备份基线；全部为主机 L0 证据。
+- 五平台 L2/L3/L4 状态仍为 **未验证/阻塞**：当前 Linux 主机无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3；证据清单 `docs/evidence/runtime/host-vm-2026-12-30/manifest.json` 仍为五平台 `blocked`。CI 的 8 个 job 只代表 L1 构建，不等于运行验收。
+- Wear OS 与官方 HarmonyOS 环境仍阻塞；HarmonyOS 仅保留 Round12 的 OpenHarmony 5.0.3.135 公共 SDK 未签名 HAP 预检结果，本轮未改 Harmony 源码，未执行官方 SDK/签名/真机。
+- Flutter 主机验证：`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题、全量测试 575 项（574 通过、1 项 Windows-only 跳过）、覆盖率门槛通过（核心 91.24%、整体 86.37%）、架构审计 0 违规、完整 50k 回归门槛对比 Round10 基线通过；数字与命令统一见 [测试报告](TEST_REPORT.md)。
 
 ## 3. 分平台验收清单
 

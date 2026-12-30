@@ -6,7 +6,7 @@ import 'dart:io';
 ///
 /// Usage (from repository root, with Flutter on PATH or FLUTTER_BIN set):
 ///   dart tool/benchmarks/run_isolated_benchmarks.dart
-/// Optional stress tiers (20,000 and 50,000 events, not run routinely):
+/// Optional stress tiers (20,000, 25,000 and 50,000 events, not run routinely):
 ///   COUNTDOWN_INCLUDE_STRESS=1 dart tool/benchmarks/run_isolated_benchmarks.dart
 Future<void> main() async {
   final flutter = Platform.environment['FLUTTER_BIN'] ?? 'flutter';
@@ -28,7 +28,7 @@ Future<void> main() async {
           2000,
           5000,
           10000,
-          if (includeStress) ...<int>[20000, 50000],
+          if (includeStress) ...<int>[20000, 25000, 50000],
         ];
   final eventRows = <Map<String, Object?>>[];
   final widgetRows = <Map<String, Object?>>[];

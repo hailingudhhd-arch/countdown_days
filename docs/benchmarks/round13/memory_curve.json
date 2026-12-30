@@ -1,0 +1,284 @@
+{
+  "scales": [
+    1000,
+    10000,
+    25000,
+    50000
+  ],
+  "cycles": 8,
+  "rows": [
+    {
+      "generatedAt": "2026-12-30T08:06:54.677727Z",
+      "environment": {
+        "platform": "linux",
+        "operatingSystemVersion": "Linux 6.6.95.bck.4-rc6-amd64 #rc6 SMP Debian 6.6.95.bck.4-rc6 Thu Nov 19 15:10:04 UTC 2026",
+        "dartVersion": "3.13.1 (stable) (Tue Aug 18 01:00:59 2026 -0700) on \"linux_x64\"",
+        "execution": "isolated flutter test host process; RSS is not device PSS"
+      },
+      "eventCount": 1000,
+      "cycles": 8,
+      "rssBeforeMb": 85.91,
+      "rssSamplesMb": [
+        86.285,
+        85.746,
+        85.996,
+        86.246,
+        86.621,
+        86.453,
+        86.703,
+        87.078
+      ],
+      "heapDeltaSamplesMb": [
+        0.375,
+        -0.164,
+        0.086,
+        0.336,
+        0.711,
+        0.543,
+        0.793,
+        1.168
+      ],
+      "firstHalfAvgMb": 86.068,
+      "secondHalfAvgMb": 86.714,
+      "sustainedDeltaMb": 0.646,
+      "linearSlopeMbPerCycle": 0.144,
+      "searchMsP50": 0.255,
+      "searchMsP95": 0.97,
+      "sortMsP50": 0.015,
+      "sortMsP95": 0.043,
+      "filterMsP50": 1.202,
+      "filterMsP95": 5.118,
+      "checksum": 287,
+      "eventLifecycle": {
+        "generation": 1,
+        "liveCount": 1000,
+        "peakLiveCount": 1000,
+        "createdTotal": 1000,
+        "releasedTotal": 0,
+        "mutations": 0,
+        "lastReason": "benchmarkLoad"
+      },
+      "controllerLifecycle": {
+        "generation": 1,
+        "liveCount": 1000,
+        "peakLiveCount": 1000,
+        "createdTotal": 1000,
+        "releasedTotal": 0,
+        "mutations": 0,
+        "lastReason": "load"
+      },
+      "imageCache": {
+        "currentSize": 0,
+        "currentSizeBytes": 0,
+        "liveImageCount": 0,
+        "pendingImageCount": 0
+      },
+      "audioCacheNote": "audio session holds at most one active decoded source; no map cache"
+    },
+    {
+      "generatedAt": "2026-12-30T08:07:00.226934Z",
+      "environment": {
+        "platform": "linux",
+        "operatingSystemVersion": "Linux 6.6.95.bck.4-rc6-amd64 #rc6 SMP Debian 6.6.95.bck.4-rc6 Thu Nov 19 15:10:04 UTC 2026",
+        "dartVersion": "3.13.1 (stable) (Tue Aug 18 01:00:59 2026 -0700) on \"linux_x64\"",
+        "execution": "isolated flutter test host process; RSS is not device PSS"
+      },
+      "eventCount": 10000,
+      "cycles": 8,
+      "rssBeforeMb": 93.215,
+      "rssSamplesMb": [
+        93.672,
+        94.547,
+        96.277,
+        98.793,
+        101.668,
+        103.043,
+        103.043,
+        103.043
+      ],
+      "heapDeltaSamplesMb": [
+        0.457,
+        1.332,
+        3.063,
+        5.578,
+        8.453,
+        9.828,
+        9.828,
+        9.828
+      ],
+      "firstHalfAvgMb": 95.822,
+      "secondHalfAvgMb": 102.699,
+      "sustainedDeltaMb": 6.877,
+      "linearSlopeMbPerCycle": 1.563,
+      "searchMsP50": 1.523,
+      "searchMsP95": 5.952,
+      "sortMsP50": 0.111,
+      "sortMsP95": 0.238,
+      "filterMsP50": 8.708,
+      "filterMsP95": 10.501,
+      "checksum": 3697,
+      "eventLifecycle": {
+        "generation": 1,
+        "liveCount": 10000,
+        "peakLiveCount": 10000,
+        "createdTotal": 10000,
+        "releasedTotal": 0,
+        "mutations": 0,
+        "lastReason": "benchmarkLoad"
+      },
+      "controllerLifecycle": {
+        "generation": 1,
+        "liveCount": 10000,
+        "peakLiveCount": 10000,
+        "createdTotal": 10000,
+        "releasedTotal": 0,
+        "mutations": 0,
+        "lastReason": "load"
+      },
+      "imageCache": {
+        "currentSize": 0,
+        "currentSizeBytes": 0,
+        "liveImageCount": 0,
+        "pendingImageCount": 0
+      },
+      "audioCacheNote": "audio session holds at most one active decoded source; no map cache"
+    },
+    {
+      "generatedAt": "2026-12-30T08:07:06.545694Z",
+      "environment": {
+        "platform": "linux",
+        "operatingSystemVersion": "Linux 6.6.95.bck.4-rc6-amd64 #rc6 SMP Debian 6.6.95.bck.4-rc6 Thu Nov 19 15:10:04 UTC 2026",
+        "dartVersion": "3.13.1 (stable) (Tue Aug 18 01:00:59 2026 -0700) on \"linux_x64\"",
+        "execution": "isolated flutter test host process; RSS is not device PSS"
+      },
+      "eventCount": 25000,
+      "cycles": 8,
+      "rssBeforeMb": 108.48,
+      "rssSamplesMb": [
+        111.848,
+        110.051,
+        110.051,
+        109.516,
+        109.516,
+        110.016,
+        110.016,
+        110.016
+      ],
+      "heapDeltaSamplesMb": [
+        3.492,
+        1.57,
+        1.57,
+        1.035,
+        1.035,
+        1.535,
+        1.535,
+        1.535
+      ],
+      "firstHalfAvgMb": 110.366,
+      "secondHalfAvgMb": 109.891,
+      "sustainedDeltaMb": -0.476,
+      "linearSlopeMbPerCycle": -0.156,
+      "searchMsP50": 3.716,
+      "searchMsP95": 16.162,
+      "sortMsP50": 0.213,
+      "sortMsP95": 0.87,
+      "filterMsP50": 14.475,
+      "filterMsP95": 32.33,
+      "checksum": 12713,
+      "eventLifecycle": {
+        "generation": 1,
+        "liveCount": 25000,
+        "peakLiveCount": 25000,
+        "createdTotal": 25000,
+        "releasedTotal": 0,
+        "mutations": 0,
+        "lastReason": "benchmarkLoad"
+      },
+      "controllerLifecycle": {
+        "generation": 1,
+        "liveCount": 25000,
+        "peakLiveCount": 25000,
+        "createdTotal": 25000,
+        "releasedTotal": 0,
+        "mutations": 0,
+        "lastReason": "load"
+      },
+      "imageCache": {
+        "currentSize": 0,
+        "currentSizeBytes": 0,
+        "liveImageCount": 0,
+        "pendingImageCount": 0
+      },
+      "audioCacheNote": "audio session holds at most one active decoded source; no map cache"
+    },
+    {
+      "generatedAt": "2026-12-30T08:07:12.919610Z",
+      "environment": {
+        "platform": "linux",
+        "operatingSystemVersion": "Linux 6.6.95.bck.4-rc6-amd64 #rc6 SMP Debian 6.6.95.bck.4-rc6 Thu Nov 19 15:10:04 UTC 2026",
+        "dartVersion": "3.13.1 (stable) (Tue Aug 18 01:00:59 2026 -0700) on \"linux_x64\"",
+        "execution": "isolated flutter test host process; RSS is not device PSS"
+      },
+      "eventCount": 50000,
+      "cycles": 8,
+      "rssBeforeMb": 120.387,
+      "rssSamplesMb": [
+        123.141,
+        123.266,
+        123.641,
+        122.922,
+        124.172,
+        124.172,
+        124.422,
+        124.797
+      ],
+      "heapDeltaSamplesMb": [
+        2.754,
+        2.879,
+        3.254,
+        2.535,
+        3.785,
+        3.785,
+        4.035,
+        4.41
+      ],
+      "firstHalfAvgMb": 123.242,
+      "secondHalfAvgMb": 124.391,
+      "sustainedDeltaMb": 1.148,
+      "linearSlopeMbPerCycle": 0.241,
+      "searchMsP50": 6.806,
+      "searchMsP95": 22.529,
+      "sortMsP50": 0.416,
+      "sortMsP95": 1.231,
+      "filterMsP50": 27.456,
+      "filterMsP95": 47.989,
+      "checksum": 25044,
+      "eventLifecycle": {
+        "generation": 1,
+        "liveCount": 50000,
+        "peakLiveCount": 50000,
+        "createdTotal": 50000,
+        "releasedTotal": 0,
+        "mutations": 0,
+        "lastReason": "benchmarkLoad"
+      },
+      "controllerLifecycle": {
+        "generation": 1,
+        "liveCount": 50000,
+        "peakLiveCount": 50000,
+        "createdTotal": 50000,
+        "releasedTotal": 0,
+        "mutations": 0,
+        "lastReason": "load"
+      },
+      "imageCache": {
+        "currentSize": 0,
+        "currentSizeBytes": 0,
+        "liveImageCount": 0,
+        "pendingImageCount": 0
+      },
+      "audioCacheNote": "audio session holds at most one active decoded source; no map cache"
+    }
+  ],
+  "note": "Host-process RSS curves; not device PSS. Each tier runs in a separate process."
+}

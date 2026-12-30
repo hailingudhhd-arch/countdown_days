@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### 稳定维护（第十三轮：工程可靠性清单审计、同步故障修复、备份不变量与四档基线）
+
+- 架构依赖治理：新增 `tool/audit/architecture_rules.dart`、`architecture_audit.dart` 与 `test/tooling/architecture_rules_test.dart`（每次全量测试运行）；当前 72 文件/212 内部 import、0 分层违规、2 个已知循环白名单、0 新增循环、布局决策入口仅首页+引擎 3 处；`startup_media_check.dart` 从 `lib/app` 归位到 `features/countdowns/presentation`；新增 `docs/ARCHITECTURE_GOVERNANCE.md` 与自动生成 `docs/ARCHITECTURE_DEPENDENCIES.md`。
+- 同步 v2 故障修复与注入：修复重复同步请求（同 revision 精确重放、旧 baseRevision）被误判为冲突的问题，现返回 `upToDate` 且 0 应用/无冲突；修复 legacy schema v1 客户端可覆盖本地 v2 墓碑的问题，现保留删除并报告冲突；新增 `test/sync/sync_fault_injection_test.dart` 6 项（重复事件/ops 请求、时钟偏差、legacy v1 墓碑、重启持久离线队列、分块中途退出恢复）。
+- 跨端契约：`shared_contracts/fixtures/compat/vectors.json` 扩至 11 个规范向量（新增 store-v1、sync legacy-v1、Wear 离线队列）与 4 个日期语义；Python 15 checks、JS/ArkTS 16 checks、Dart contracts 12 项、共享契约 9 valid/8 invalid 全部通过；Kotlin 未执行，兼容实验室如实标 `not-run`。
+- 备份不变量：`full_backup_test.dart` 新增“导出→清理→导入→再导出→再次导入”不变量测试（累计 24 项通过），核对 manifest 角色/资源摘要/references 归一与事件 JSON 归一、第二代归档可恢复。
+- 四档性能与内存基线：`run_memory_curve.py` 增加 25,000 档并运行 1k/10k/25k/50k（`docs/benchmarks/round13/memory_curve.*`）；新增 `.cdbak` 导出/导入基准 `backup_roundtrip_benchmark_test.dart` + `run_backup_roundtrip.py`（`backup_roundtrip.*`，50k 导出约 1.6 s、导入约 12.1 s，明确列为下一轮优化项）；隔离事件/Widget 矩阵四档归档（`event_stress_benchmark.*`、`widget_stress_benchmark.*`），`check_regression.dart` 对比 Round10 基线 38/38 通过；全部为主机数据，非真机 PSS/帧时间。
+- 测试与文档一致性：新增 `docs/TEST_REPORT.md` 作为当前测试数量/跳过/覆盖率唯一入口（575 项：574 通过 + 1 Windows-only 跳过；核心 91.24%、存储 85.18%、导入导出 85.25%、整体 86.37%）；清理 CONTRIBUTING/ARCHITECTURE/DEVELOPMENT/RELEASE_CHECKLIST 过期测试数字；RELEASE_CHECKLIST 增加架构/契约/运行证据/性能/文档一致性门禁；新增 `docs/MAINTENANCE_REPORT_2026-12-30_ROUND13.md`，更新 ROADMAP/README/PLATFORM_ACCEPTANCE。
+- 未完成：五平台 L2/L3/L4 运行验收、Wear OS Gradle/模拟器、官方 HarmonyOS SDK/签名/真机、真机 PSS/Dart Heap/Native Heap、无障碍真机、50k 备份导入优化与 Kotlin 契约执行仍 blocked/待办，未用 CI 或主机测试替代真机验收。
+
 ### 稳定维护（第十二轮：设备能力唯一快照、诊断中心页面、无音频默认路径、HarmonyOS 键盘约束）
 
 - 设备能力唯一入口：`DeviceCapabilitySnapshot` 新增 padding/viewInsets/keyboardInset/softwareKeyboardVisible/availableSize 与 `keyboardInset` 变更类型；`AdaptiveDisplayEngine.resolveFromSnapshot` 成为唯一布局解析路径，软键盘可见时强制单栏；`DeviceCapabilityHost` 改由实际宿主 `LayoutBuilder` 尺寸驱动快照，修复测试/嵌入窗口下 MediaQuery 尺寸过期导致布局误判。
