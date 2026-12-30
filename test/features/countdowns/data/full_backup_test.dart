@@ -634,6 +634,282 @@ void main() {
     expect(error.message, contains('解压后超过大小限制'));
   });
 
+  test('ZIP 截断、随机字节、重复条目、条目数超限和声明超大文件均被拒绝', () async {
+    final env = createEnvironment('zip-faults');
+    final valid = _zipBackup(
+      manifest: _manifestJson(eventCount: 0, coverCount: 0, audioCount: 0),
+      countdownsBytes: _encodeV2Events(const <CountdownEvent>[]),
+      covers: const <String, List<int>>{},
+      audio: const <String, List<int>>{},
+      eventDigest: _sha256Hex(_encodeV2Events(const <CountdownEvent>[])),
+    );
+    final truncated = Uint8List.fromList(valid.sublist(0, valid.length ~/ 2));
+    expect(
+      (await _captureBackupError(() => env.service.parseArchive(truncated)))
+          .message,
+      contains('不是有效的 .cdbak'),
+    );
+    expect(
+      (await _captureBackupError(
+        () => env.service.parseArchive(Uint8List.fromList(<int>[0, 1, 2, 3])),
+      )).message,
+      contains('不是有效的 .cdbak'),
+    );
+
+    final duplicate = _zipFiles(<String, Uint8List>{
+      'manifest.json': Uint8List.fromList(
+        utf8.encode(
+          jsonEncode(
+            _manifestJson(eventCount: 0, coverCount: 2, audioCount: 0),
+          ),
+        ),
+      ),
+      'countdowns.json': _encodeV2Events(const <CountdownEvent>[]),
+      'checksums.json': Uint8List.fromList(utf8.encode('{}')),
+      'assets/covers/a.png': Uint8List.fromList(<int>[1]),
+      'assets/covers/b.png': Uint8List.fromList(<int>[2]),
+    });
+    final duplicateBytes = _replaceAsciiFilename(
+      duplicate,
+      'assets/covers/b.png',
+      'assets/covers/a.png',
+    );
+    expect(
+      (await _captureBackupError(
+        () => env.service.parseArchive(duplicateBytes),
+      )).message,
+      contains('重复的文件条目'),
+    );
+
+    final tooMany = Archive();
+    for (var index = 0; index <= maximumFullBackupEntries; index++) {
+      tooMany.add(ArchiveFile.bytes('extra-$index.txt', const <int>[]));
+    }
+    expect(
+      (await _captureBackupError(
+        () => env.service.parseArchive(ZipEncoder().encodeBytes(tooMany)),
+      )).message,
+      contains('条目数量超过上限'),
+    );
+
+    final oversized = Archive()
+      ..add(
+        ArchiveFile.bytes(
+          'assets/covers/oversized.png',
+          Uint8List(maximumFullBackupCoverBytes + 1),
+        ),
+      );
+    expect(
+      (await _captureBackupError(
+        () => env.service.parseArchive(ZipEncoder().encodeBytes(oversized)),
+      )).message,
+      contains('超过大小限制'),
+    );
+  });
+
+  test('事务日志写入失败时拒绝导入且不修改旧数据、资源和暂存目录', () async {
+    DateTime clock() => DateTime.utc(2026, 12, 27, 10, 20, 30);
+    final source = createEnvironment('journal-source', clock: clock);
+    final sourceCover = await source.coverStore.save(
+      eventId: 'event-a',
+      bytes: _pngBytes,
+      extension: 'png',
+    );
+    final sourceSound = await source.audioStore.save(
+      eventId: 'event-a',
+      bytes: _mp3Bytes,
+      extension: 'mp3',
+    );
+    final sourceWorkspace = Directory(source.workspacePath)
+      ..createSync(recursive: true);
+    final sourceBackgrounds = Directory(
+      '${sourceWorkspace.path}${Platform.pathSeparator}backgrounds',
+    )..createSync(recursive: true);
+    final sourceBackground = File(
+      '${sourceBackgrounds.path}${Platform.pathSeparator}'
+      'custom-background.png',
+    )..writeAsBytesSync(const <int>[0x89, 0x50, 0x4E, 0x47, 1, 2]);
+    File(
+      '${sourceWorkspace.path}${Platform.pathSeparator}$fullBackupPetFileName',
+    ).writeAsStringSync(
+      jsonEncode(PetCompanion.starter(DateTime.utc(2026, 12, 27)).toJson()),
+    );
+    File(
+      '${sourceWorkspace.path}${Platform.pathSeparator}'
+      '$fullBackupSettingsFileName',
+    ).writeAsStringSync(
+      jsonEncode(<String, Object>{
+        'schemaVersion': 2,
+        'backgroundPath': sourceBackground.path,
+      }),
+    );
+    final exported = await source.service.exportBackup(<CountdownEvent>[
+      _event(
+        'event-a',
+        coverImagePath: sourceCover,
+        soundPath: sourceSound,
+        soundName: '礼花.mp3',
+      ),
+    ]);
+
+    final env = createEnvironment('journal-failure');
+    final oldCover = await env.coverStore.save(
+      eventId: 'old-event',
+      bytes: const <int>[9, 8, 7, 6],
+      extension: 'png',
+    );
+    final oldEvent = _event('old-event', coverImagePath: oldCover);
+    await env.repository.save(<CountdownEvent>[oldEvent]);
+    final oldWorkspace = Directory(env.workspacePath)
+      ..createSync(recursive: true);
+    final oldSettingsFile =
+        File(
+          '${oldWorkspace.path}${Platform.pathSeparator}'
+          '$fullBackupSettingsFileName',
+        )..writeAsStringSync(
+          jsonEncode(<String, Object>{'schemaVersion': 2, 'transparency': 0.4}),
+        );
+    final oldSettingsBytes = await oldSettingsFile.readAsBytes();
+    final journalBlocker = Directory(env.journalFile.path);
+    await journalBlocker.create(recursive: true);
+
+    final error = await _captureBackupError(
+      () => env.service.importArchive(
+        repository: env.repository,
+        bytes: exported.bytes,
+        existing: <CountdownEvent>[oldEvent],
+        mode: CountdownImportMode.replace,
+      ),
+    );
+
+    expect(error.message, contains('无法写入完整备份事务日志'));
+    expect(error.failureState, FullBackupFailureState.unchanged);
+    final loaded = await env.repository.load();
+    expect(loaded, isNotNull);
+    expect(loaded!.map((event) => event.id), <String>['old-event']);
+    expect(await File(oldCover).readAsBytes(), <int>[9, 8, 7, 6]);
+    expect(await oldSettingsFile.readAsBytes(), oldSettingsBytes);
+    expect(await _stagingEntries(env), isEmpty);
+  });
+
+  test('提交后回读不一致时回滚事件、资源以及 v2 模块文件', () async {
+    DateTime clock() => DateTime.utc(2026, 12, 27, 10, 20, 30);
+    final source = createEnvironment('postcommit-source', clock: clock);
+    final sourceCover = await source.coverStore.save(
+      eventId: 'event-a',
+      bytes: _pngBytes,
+      extension: 'png',
+    );
+    final sourceSound = await source.audioStore.save(
+      eventId: 'event-a',
+      bytes: _mp3Bytes,
+      extension: 'mp3',
+    );
+    final sourceWorkspace = Directory(source.workspacePath)
+      ..createSync(recursive: true);
+    final sourceBackgrounds = Directory(
+      '${sourceWorkspace.path}${Platform.pathSeparator}backgrounds',
+    )..createSync(recursive: true);
+    final sourceBackground = File(
+      '${sourceBackgrounds.path}${Platform.pathSeparator}'
+      'custom-background.png',
+    )..writeAsBytesSync(const <int>[0x89, 0x50, 0x4E, 0x47, 3, 4]);
+    File(
+      '${sourceWorkspace.path}${Platform.pathSeparator}$fullBackupPetFileName',
+    ).writeAsStringSync(
+      jsonEncode(<String, Object>{
+        ...PetCompanion.starter(DateTime.utc(2026, 12, 27)).toJson(),
+        'coins': 9999,
+      }),
+    );
+    File(
+      '${sourceWorkspace.path}${Platform.pathSeparator}'
+      '$fullBackupSettingsFileName',
+    ).writeAsStringSync(
+      jsonEncode(<String, Object>{
+        'schemaVersion': 2,
+        'backgroundPath': sourceBackground.path,
+        'transparency': 0.9,
+      }),
+    );
+    final exported = await source.service.exportBackup(<CountdownEvent>[
+      _event(
+        'event-a',
+        coverImagePath: sourceCover,
+        soundPath: sourceSound,
+        soundName: '礼花.mp3',
+      ),
+    ]);
+
+    final env = createEnvironment('postcommit-failure', clock: clock);
+    final oldCover = await env.coverStore.save(
+      eventId: 'old-event',
+      bytes: const <int>[9, 8, 7, 6],
+      extension: 'png',
+    );
+    final oldEvent = _event('old-event', coverImagePath: oldCover);
+    final oldWorkspace = Directory(env.workspacePath)
+      ..createSync(recursive: true);
+    final oldBackgrounds = Directory(
+      '${oldWorkspace.path}${Platform.pathSeparator}backgrounds',
+    )..createSync(recursive: true);
+    final oldBackground = File(
+      '${oldBackgrounds.path}${Platform.pathSeparator}'
+      'custom-background.png',
+    )..writeAsBytesSync(const <int>[0x89, 0x50, 0x4E, 0x47, 5, 6]);
+    final oldPetFile =
+        File(
+          '${oldWorkspace.path}${Platform.pathSeparator}$fullBackupPetFileName',
+        )..writeAsStringSync(
+          jsonEncode(<String, Object>{
+            ...PetCompanion.starter(DateTime.utc(2026, 12, 27)).toJson(),
+            'coins': 11,
+          }),
+        );
+    final oldSettingsFile =
+        File(
+          '${oldWorkspace.path}${Platform.pathSeparator}'
+          '$fullBackupSettingsFileName',
+        )..writeAsStringSync(
+          jsonEncode(<String, Object>{
+            'schemaVersion': 2,
+            'backgroundPath': oldBackground.path,
+            'transparency': 0.4,
+          }),
+        );
+    final oldPetBytes = await oldPetFile.readAsBytes();
+    final oldSettingsBytes = await oldSettingsFile.readAsBytes();
+    final oldBackgroundBytes = await oldBackground.readAsBytes();
+    await env.repository.save(<CountdownEvent>[oldEvent]);
+    final repository = _CorruptingReloadRepository(env.repository);
+    repository.corruptNextLoad = true;
+
+    final error = await _captureBackupError(
+      () => env.service.importArchive(
+        repository: repository,
+        bytes: exported.bytes,
+        existing: <CountdownEvent>[oldEvent],
+        mode: CountdownImportMode.replace,
+      ),
+    );
+
+    expect(error.message, contains('提交结果校验失败'));
+    expect(error.failureState, FullBackupFailureState.rolledBack);
+    final loaded = await env.repository.load();
+    expect(loaded!.map((event) => event.id), <String>['old-event']);
+    expect(await File(oldCover).readAsBytes(), <int>[9, 8, 7, 6]);
+    expect(await oldPetFile.readAsBytes(), oldPetBytes);
+    expect(await oldSettingsFile.readAsBytes(), oldSettingsBytes);
+    expect(await oldBackground.readAsBytes(), oldBackgroundBytes);
+    expect(
+      await File(
+        '${oldWorkspace.path}${Platform.pathSeparator}sounds'
+        '${Platform.pathSeparator}event-a.mp3',
+      ).exists(),
+      isFalse,
+    );
+  });
+
   test('资源写入成功但 JSON 提交失败时回滚并保留原资源', () async {
     final env = createEnvironment('commit-failure');
     final oldCover = await env.coverStore.save(
@@ -1750,6 +2026,33 @@ class _FailingSaveRepository implements CountdownRepository {
     }
     await _inner.save(events);
   }
+
+  @override
+  Future<String?> createBackupSnapshot(
+    List<CountdownEvent> events, {
+    String reason = 'pre-import',
+  }) {
+    return _inner.createBackupSnapshot(events, reason: reason);
+  }
+}
+
+class _CorruptingReloadRepository implements CountdownRepository {
+  _CorruptingReloadRepository(this._inner);
+
+  final CountdownRepository _inner;
+  bool corruptNextLoad = false;
+
+  @override
+  Future<List<CountdownEvent>?> load() async {
+    if (corruptNextLoad) {
+      corruptNextLoad = false;
+      return <CountdownEvent>[];
+    }
+    return _inner.load();
+  }
+
+  @override
+  Future<void> save(List<CountdownEvent> events) => _inner.save(events);
 
   @override
   Future<String?> createBackupSnapshot(

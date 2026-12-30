@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+### 稳定维护（第十四轮：发布前定点整改、升级兼容与功能冻结）
+
+- 真实缺陷修复：`GlassSettings` 保存时 `schemaVersion` 改为最后写入 2（旧 schemaVersion 1 不再被原有字段覆盖）；`CountdownController` 排序缓存加入时区/UTC 签名，运行中切换时区或回拨/跨日后不再复用旧顺序；`AppBackgroundStore` 新增 `recover`，主背景文件缺失或为空时从 `.bak` 恢复并清理 `.tmp`，启动时主备均失效则清除过期 `backgroundPath`，临时 I/O 异常保留路径重试。
+- 移动端文件导出：新增 `lib/platform/mobile_file_export.dart`（MethodChannel `countdown_days/export`）；Android `MainActivity.kt` 接入 `ACTION_CREATE_DOCUMENT` 系统保存面板并校验回调、并发与参数，iOS `AppDelegate.swift` 接入 `UIDocumentPickerViewController(forExporting:asCopy:true)`；完整备份与 JSON 导出在 Android/iOS 使用系统保存位置，旧原生壳缺插件时回退私有 `exports` 目录；`content://`/iOS 平台标记显示友好位置文案。原生代码尚未经本机 Android SDK/Xcode 编译或真机点按，仅由 Dart 测试与待推送 CI 覆盖。
+- 测试补强（新增 16 项，全量 575 → **591 项：590 通过 + 1 Windows-only 跳过**）：
+  - ZIP 故障注入：截断包、随机字节、重复条目、条目数超过 5000、单文件声明解压超限。
+  - 导入事务：事务日志路径被占位时写入失败不改旧数据/资源/暂存；提交后回读不一致回滚事件、资源与 v2 宠物/设置/背景。
+  - 缓存一致性与恢复：时区/UTC 签名切换使排序缓存重建且热缓存仍复用；背景主文件缺失/为空恢复、主备均无返回 null 清 `.tmp`、有效主图保留且拒绝非受管路径、启动清理失效偏好。
+  - 移动导出：通道参数透传、用户取消返回 null、空文件名拒绝、原生错误传播、位置文案与 `content://` 成功弹窗。
+  - 升级兼容：`test/migration/legacy_upgrade_compatibility_test.dart` 覆盖旧版本 schemaVersion 1 事件/设置、背景、封面、音频与旧 v1 `.cdbak` 升级到新版本后逐项保留，导出 v2 完整备份并在干净环境恢复成功。
+- 性能复测：Round14 四档基准归档 `docs/benchmarks/round14/`，`check_regression.dart` 对比 Round10 基线 **38/38 通过**（搜索重建 2033 Element；50k Widget 冷/热首帧 2929.4/1173.0 ms、冷/热首页 RSS 260.4/288.1 MB）；首次运行宿主机基础 RSS 整体偏高（50k 热态绝对 RSS 超门槛）已在报告披露，先单跑后完整重跑四档，最终结果通过；50k 完整备份导出 2.0 s / 导入 15.3 s（无媒体，复跑 17.1 s），导入耗时偏慢仍列为发布前观察/优化项，未改备份主链路、不宣称已解决。
+- 文档与冻结：新增 `docs/MAINTENANCE_REPORT_2026-12-30_ROUND14.md` 与 `docs/RELEASE_FREEZE_CHECKLIST.md`；更新 `docs/TEST_REPORT.md`（591 项、核心 91.37%、存储 85.33%、导入导出 85.75%、整体 86.55%、`mobile_file_export.dart` 100%）、README、ROADMAP、RELEASE_CHECKLIST、PLATFORM_ACCEPTANCE 与自动生成 `docs/ARCHITECTURE_DEPENDENCIES.md`（73 文件 / 213 import / 0 违规 / 2 已知循环）。**功能开发冻结生效**：停止新增功能，只接受 P0 发布阻断修复、验收证据补充与文档纠错。冻结条件 1–4、6 本地已通过，条件 5（五平台构建）与 7（推送后远端 CI 成功）待本次提交在 GitHub Actions 确认，不预填结果。
+- 验证：`dart format --output=none --set-exit-if-changed lib test tool` 176 文件 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题；全量测试 591 项（590 通过 + 1 Windows-only 跳过）；覆盖率门槛通过；架构审计 0 违规；共享契约 9 valid/8 invalid、兼容向量 Python 15 / JS 16 / Dart 12、Harmony 逻辑/Token/布局、兼容实验室 4/4（Kotlin `not-run`）、运行时证据校验 `{'blocked': 5}` 全部通过。五平台真实运行、移动端导出真机点按、Wear OS 编译/模拟器、官方 HarmonyOS SDK/签名/真机、真机 PSS/Dart Heap/Native Heap 与无障碍验收仍 blocked。
+
 ### 稳定维护（第十三轮：工程可靠性清单审计、同步故障修复、备份不变量与四档基线）
 
 - 架构依赖治理：新增 `tool/audit/architecture_rules.dart`、`architecture_audit.dart` 与 `test/tooling/architecture_rules_test.dart`（每次全量测试运行）；当前 72 文件/212 内部 import、0 分层违规、2 个已知循环白名单、0 新增循环、布局决策入口仅首页+引擎 3 处；`startup_media_check.dart` 从 `lib/app` 归位到 `features/countdowns/presentation`；新增 `docs/ARCHITECTURE_GOVERNANCE.md` 与自动生成 `docs/ARCHITECTURE_DEPENDENCIES.md`。

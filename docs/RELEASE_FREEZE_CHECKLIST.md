@@ -1,0 +1,42 @@
+# 功能冻结与发布准备检查单（Round14）
+
+冻结日期：2026-12-30  
+冻结基线：`main` 分支 Round14 提交（报告见 [第十四轮维护报告](MAINTENANCE_REPORT_2026-12-30_ROUND14.md)）。
+
+## 1. 冻结规则
+
+- 自本清单生效起**停止新增功能**；只允许 P0 发布阻断缺陷修复、验收证据补充与文档纠错。
+- 新增用户功能必须先由用户明确解除冻结，不得以“顺手优化”为名绕过。
+- 本清单是**开发冻结门禁**，不等同于正式发布签收；正式发布仍需补齐第 4 节平台与真机验收证据。
+
+## 2. 冻结条件核对
+
+| # | 条件 | 要求 | 当前状态 | 证据位置 |
+|---:|---|---|---|---|
+| 1 | 静态分析无错误和警告 | `dart format --output=none --set-exit-if-changed lib test tool` 与 `flutter analyze --no-pub --fatal-infos --fatal-warnings` 通过 | 通过 | `docs/TEST_REPORT.md` 第 1 节、Round14 报告第 5 节 |
+| 2 | 自动化测试全部通过，平台跳过项有明确原因 | 全量 Flutter 测试无失败；唯一跳过项必须登记原因与重启用条件 | 通过：591 项（590 通过 + 1 Windows-only 跳过） | `docs/TEST_REPORT.md` 第 1、3 节 |
+| 3 | 备份、恢复、导入和导出异常测试通过 | ZIP 损坏/超限、导入提交前后异常、恢复日志、设置/背景回退、移动导出 Dart 通道测试全部通过 | 通过 | `docs/TEST_REPORT.md` 第 1、4 节；Round14 报告第 3 节 |
+| 4 | 50,000 条事件性能没有未解释的明显回归 | 同主机对比 Round10 基线回归门槛通过；任何超限/波动须有数据解释与重新测量记录 | 通过：38/38；首次 RSS 基线漂移与重跑记录见 Round14 报告第 6 节；50k 备份导入仍慢，单列为发布前观察项 | `docs/benchmarks/round14/regression_gate.md` |
+| 5 | 五平台构建成功 | 远端 GitHub Actions 中 Android APK、iOS 模拟器、Windows、Linux、macOS 与质量/汇总 job 全部 success | 待本次提交推送后验证（本机无 Android SDK/Xcode，不预填） | 仓库最新提交的 GitHub Actions run |
+| 6 | README、ROADMAP、CHANGELOG 状态一致 | 三处均写明 Round14、591 项测试、冻结状态、最新基线与阻塞项 | 通过 | `README.md`、`ROADMAP.md`、`CHANGELOG.md` 顶部 |
+| 7 | 本地修改推送后，远端 CI 成功 | 本次提交推送 `main` 后的 Actions run conclusion 为 success（8/8） | 待本次提交推送后验证 | 仓库最新提交的 GitHub Actions run |
+
+**状态口径**：只有上表 7 项全部为“通过”，才可对外声明“达到冻结条件并转入正式发布准备”；5、7 未完成前只能写“开发冻结已生效，发布门禁待远端 CI 确认”。
+
+## 3. 冻结后允许/禁止清单
+
+| 允许 | 禁止 |
+|---|---|
+| 修复导致无法发布、数据损坏或构建失败的 P0 缺陷 | 新页面、新功能、新同步能力、新主题/视觉特性 |
+| 补测已存在的发布阻断路径，且不改变功能语义 | 以“提高覆盖率”为由无限扩写测试或重构 |
+| 补齐真机/模拟器证据、截图、运行日志与发布说明 | 用主机测试、CI 构建或公共 SDK 预检冒充真机验收 |
+| 纠正文档数字、链接、错别字 | 改写 git 历史、隐藏 known issue 或回退用户数据兼容 |
+
+## 4. 发布准备阶段必须补齐（不改变冻结条件）
+
+1. **移动端导出真机验证**：Android（API 24+ 与较新版本）和 iOS 15+ 至少各一台真机/模拟器点按系统保存面板，验证 `content://` / “文件”应用导出、取消、写入失败与旧壳回退。
+2. **五平台真实运行证据**：按 `docs/PLATFORM_ACCEPTANCE.md` 补齐 Windows、Android、iOS、macOS、Linux L2/L3/L4 证据，更新运行 manifest。
+3. **平台构建与安装**：Wear OS Gradle/模拟器/配对同步；官方 HarmonyOS SDK、HAP 签名安装与真机；Kotlin 契约向量 `not-run` 清零。
+4. **真机资源与无障碍**：PSS/Dart Heap/Native Heap、VoiceOver/TalkBack、系统字体 1.3 倍以上、高对比、减少动画、键盘全程。
+5. **已知性能项**：明确是否接受 50k 完整备份导入约 15 s 的发布风险；若需要优化，应作为独立发布阻断修复实施并复测，不混入新功能。
+6. **发布签收**：完成 `docs/RELEASE_CHECKLIST.md` 全部条目，确定版本号/标签与发布说明后再正式发布。

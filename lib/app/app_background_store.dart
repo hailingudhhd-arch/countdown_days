@@ -15,6 +15,10 @@ const int maximumBackgroundBytes = 10 * 1024 * 1024;
 abstract interface class AppBackgroundStore {
   Future<String> save({required List<int> bytes, required String extension});
 
+  /// Returns a readable managed path, restoring the previous image from its
+  /// `.bak` copy when the primary file is missing or empty.
+  Future<String?> recover(String path);
+
   Future<void> delete(String path);
 }
 
@@ -38,6 +42,9 @@ class FileAppBackgroundStore implements AppBackgroundStore {
 
   @override
   Future<void> delete(String path) => _enqueue(() => _delete(path));
+
+  @override
+  Future<String?> recover(String path) => _enqueue(() => _recover(path));
 
   Future<String> _save(Uint8List bytes, String extension) async {
     final directory = await _backgroundDirectory(create: true);
@@ -114,7 +121,7 @@ class FileAppBackgroundStore implements AppBackgroundStore {
   static Future<void> _deleteQuietly(File file) =>
       deleteTemporaryArtifactQuietly(file);
 
-  Future<void> _delete(String path) async {
+  Future<File> _managedFile(String path) async {
     final directory = await _backgroundDirectory();
     final file = File(path).absolute;
     final expectedParent = Directory(directory.path).absolute.path;
@@ -129,11 +136,55 @@ class FileAppBackgroundStore implements AppBackgroundStore {
         'Background path is not managed.',
       );
     }
+    return file;
+  }
+
+  Future<void> _delete(String path) async {
+    final file = await _managedFile(path);
     if (await file.exists()) {
       await file.delete();
     }
     await _deleteQuietly(File('${file.path}.bak'));
     await _deleteQuietly(File('${file.path}.tmp'));
+  }
+
+  Future<String?> _recover(String path) async {
+    final file = await _managedFile(path);
+    if (await _isUsableImageFile(file)) {
+      return file.path;
+    }
+    final backup = File('${file.path}.bak');
+    if (await _isUsableImageFile(backup)) {
+      try {
+        await _deleteQuietly(file);
+        await backup.rename(file.path);
+        await _deleteQuietly(File('${file.path}.tmp'));
+        return file.path;
+      } on FileSystemException {
+        try {
+          if (!await _isUsableImageFile(file) &&
+              await _isUsableImageFile(backup)) {
+            await backup.copy(file.path);
+            return file.path;
+          }
+        } on FileSystemException {
+          // Keep the original failure; the caller falls back to the default
+          // background while the backup remains recoverable.
+        }
+        rethrow;
+      }
+    }
+    await _deleteQuietly(File('${file.path}.tmp'));
+    return null;
+  }
+
+  static Future<bool> _isUsableImageFile(File file) async {
+    try {
+      final type = await FileSystemEntity.type(file.path, followLinks: false);
+      return type == FileSystemEntityType.file && await file.length() > 0;
+    } on FileSystemException {
+      return false;
+    }
   }
 
   Future<Directory> _backgroundDirectory({bool create = false}) async {
@@ -213,5 +264,13 @@ class MemoryAppBackgroundStore implements AppBackgroundStore {
     }
     _images.remove(path);
     _currentPath = null;
+  }
+
+  @override
+  Future<String?> recover(String path) async {
+    if (path != _currentPath || !_images.containsKey(path)) {
+      return null;
+    }
+    return path;
   }
 }

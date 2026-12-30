@@ -8,6 +8,8 @@
 
 工程名为 `countdown_days`，应用显示名为“倒数日”。应用标识统一为 `io.github.hailingudhhd.countdown_days`（Android、Linux、Windows 单实例互斥量）与 `io.github.hailingudhhd.countdownDays`（iOS/macOS Bundle ID，沿用 Flutter 对 Apple 平台的 camelCase 规则），单元测试 Bundle ID 为 `io.github.hailingudhhd.countdownDays.RunnerTests`。各平台应用版本统一由 `pubspec.yaml` 的 `version`（当前 `0.1.2+3`）生成，Windows 安装脚本默认版本为 `0.1.2`。
 
+**当前状态（2026-12-30，Round14）**：发布前定点整改完成，**功能开发冻结已生效**，进入正式发布准备；只接受 P0 发布阻断修复与验收证据补充，不再新增功能。当前主机验证：591 项测试（590 通过 + 1 Windows-only 跳过）、覆盖率核心 91.37%/整体 86.55%、架构 0 违规、50k 回归门槛 38/38 通过。五平台真实运行、移动端导出真机点按、Wear OS 编译/模拟器、官方 HarmonyOS SDK/签名/真机、真机内存与无障碍验收仍 blocked，不得把主机测试当作发布签收。冻结条件与发布前缺口见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)。
+
 ## 当前产品起点
 
 2026-10-17 控件交互已接入同一开源光学核心：按钮按压、开关和滑杆拖动的真实折射、色散、高光与弹簧已运行检查；修复透明手柄黑角，保留极致透明和鼠标透镜。桌面正式程序与安装包/APK 已同步。平台限制与开源调研见 [液态玻璃开源界面调研记录](docs/liquid-glass-open-source-audit.md)，早期本机验证记录未随开源仓库发布。
@@ -136,6 +138,12 @@ Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整�
 - **四档性能基线**：新增 25,000 档内存曲线与 `.cdbak` 导出/导入基准；四档事件/Widget 隔离矩阵归档 `docs/benchmarks/round13/`，50k 回归门槛对比 Round10 基线 **38/38 通过**；50k 完整备份导入约 12.1 s（无媒体，导出 1.6 s）明确列为下一轮优化项，主机 RSS/软件渲染器数据不冒充真机 PSS 或 GPU 帧时间。
 - **文档统一**：新增 [测试报告](docs/TEST_REPORT.md) 作为当前测试数字唯一入口（575 项：574 通过 + 1 Windows-only 跳过；核心 91.24%、整体 86.37%），清理 CONTRIBUTING/ARCHITECTURE/DEVELOPMENT/RELEASE_CHECKLIST 过期数字，并更新 ROADMAP 与发布门禁。五平台真实运行、Wear OS 编译/模拟器、官方 HarmonyOS SDK/签名/真机、真机内存分项与无障碍验收仍 blocked。详见 [第十三轮维护报告](docs/MAINTENANCE_REPORT_2026-12-30_ROUND13.md)。
 
+2026-12-30 第十四轮（发布前定点整改、升级兼容与功能冻结）：
+
+- **P0 补强**：新增 ZIP 截断/随机字节/重复条目/5000 条目上限/单文件声明超限故障注入；新增事务日志写入失败不改旧数据、提交后回读不一致回滚事件/资源/v2 模块；事件排序缓存加入时区/UTC 签名失效（修复运行中切时区后复用旧顺序）；旧设置 schemaVersion 1 保存升级为 2（原实现仍写 1），并新增背景主文件缺失/为空时从 `.bak` 恢复、失效偏好启动清理。
+- **P1 与升级兼容**：Android `ACTION_CREATE_DOCUMENT` 与 iOS `UIDocumentPickerViewController` 接入系统保存面板，Dart 通道/取消/失败/旧壳回退与 `content://` 友好文案测试通过（原生仅 CI 构建，未真机点按）；新增旧版本安装→新版本加载/保存→v2 完整备份→干净恢复升级兼容测试，事件、设置、背景、封面、音频与旧 v1 `.cdbak` 完整保留。
+- **门禁与冻结**：全量 **591 项（590 通过 + 1 Windows-only 跳过）**，覆盖率核心 91.37%、存储 85.33%、导入导出 85.75%、整体 86.55%；50k 回归门槛对比 Round10 基线 38/38 通过，四档基准归档 `docs/benchmarks/round14/`（首次宿主机 RSS 漂移与重跑记录在报告中披露，50k 备份导入约 15.3 s 列为发布前观察项）；新增 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)，开发冻结生效。五平台构建与推送后 CI 以本次提交的 Actions 为准，真机/Wear/官方 HarmonyOS/内存分项仍 blocked。详见 [第十四轮维护报告](docs/MAINTENANCE_REPORT_2026-12-30_ROUND14.md)。
+
 ## 构建主机矩阵
 
 | 目标 | 本地构建主机 | 关键工具 |
@@ -198,6 +206,7 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | 2026-12-30 | 第十一轮（提交 `26082ad`，CI run `52675249476` 8/8 成功） | 558（557 通过 + 1 跳过） | 新增：设备能力仲裁 12+1、sync v2 冲突 8、生命周期/分页 6、诊断中心 5、兼容性实验室等 | `DeviceCapabilitySnapshot`/仲裁器/Host、sync v2 事件级 revision+墓碑+离线队列、1k/10k/50k 主机 RSS 曲线、设计 Token v2、Debug/Profile 诊断采集核心、Python/JS/Dart 兼容性实验室、运行时证据校验器与独立 CI 模板；`dart format` 0 改动、`flutter analyze` 0 问题；五平台真机/模拟器、Wear 编译运行、HarmonyOS 官方 SDK/签名全部 blocked |
 | 2026-12-30 | 第十二轮稳定性专项（提交见 `git log`） | 567（566 通过 + 1 跳过） | 新增：键盘快照与布局单栏 2、Host 键盘/宿主尺寸 2、诊断页面 2、诊断集成 1、声音目录重写 3 与 `app_test` 动态断言 | 设备能力唯一快照（keyboardInset/softwareKeyboardVisible/availableSize、`resolveFromSnapshot`、Host 用实际 `LayoutBuilder` 尺寸）、Debug/Profile 工程诊断页面与 JSON 导出、`sample_chime.wav` 自著 CC0 示例音与无音频降级、HarmonyOS `keyboardInsetVp` 接入键盘高度并单栏；OpenHarmony 预检 BUILD SUCCESSFUL（未签名）；五平台运行/Wear 编译/官方 HarmonyOS/50k 真机内存仍 blocked |
 | 2026-12-30 | 第十三轮（提交见 `git log`，基于 `8707c57`） | 575（574 通过 + 1 跳过） | 新增：架构审计 1、同步故障注入 6、备份往返不变量 1 | 架构依赖审计 0 违规/2 已知循环；同步修复重复请求幂等与 legacy v1 墓碑保护；兼容向量 11 个；四档内存/备份/事件/Widget 基线归档 `docs/benchmarks/round13/`，50k 回归对比 Round10 基线 38/38 通过；`dart format` 0 改动、`flutter analyze` 0 问题、覆盖率门槛通过（核心 91.24%、整体 86.37%）；50k 备份导入 12.1 s 列为待优化；五平台运行/Wear/官方 HarmonyOS/真机内存仍 blocked |
+| 2026-12-30 | 第十四轮（发布前定点整改与功能冻结） | 591（590 通过 + 1 跳过） | 新增：ZIP 故障 1、导入事务前/后异常 2、时区缓存 1、背景恢复 4、启动失效路径清理 1、移动导出通道/文案 6、旧版本整机升级兼容 1 | 修复旧设置 schemaVersion 1 保存未升级与切时区后排序缓存未失效；背景 `.bak` 自动恢复；Android/iOS 系统保存面板与旧壳回退；全量 591 项、覆盖率核心 91.37%/整体 86.55%、架构 73 文件/213 import/0 违规、Round14 四档基准与 50k 门槛 38/38；开发冻结生效；五平台真机/Wear/官方 HarmonyOS/50k 备份导入优化仍为发布前待办 |
 
 
 新终端会继承已经保存的用户级环境变量。可随时运行检查：
@@ -272,7 +281,7 @@ macOS/Linux：
 
 数据规模基准（常规 100 / 1000 / 2000 / 5000 / 10000 条事件；设置 `COUNTDOWN_INCLUDE_STRESS=1` 追加 20000 / 25000 / 50000 压力档；不随常规全量测试运行）：
 
-四档 1k/10k/25k/50k 性能、内存曲线与完整备份往返基线（2026-12-30 第十三轮归档见 [benchmarks/round13](docs/benchmarks/round13/)）：
+四档 1k/10k/25k/50k 性能、内存曲线与完整备份往返基线（2026-12-30 第十四轮复测归档见 [benchmarks/round14](docs/benchmarks/round14/)；上一轮见 [benchmarks/round13](docs/benchmarks/round13/)）：
 
 ```bash
 python3 tool/benchmarks/run_memory_curve.py
@@ -281,7 +290,7 @@ COUNTDOWN_BENCH_SCALES=1000,10000,25000,50000 COUNTDOWN_INCLUDE_STRESS=1 dart to
 dart tool/benchmarks/check_regression.dart --current build/benchmarks --baseline tool/benchmarks/baselines/round10_baseline.json
 ```
 
-完整备份导入 50k 档当前主机无媒体约 12.1 s、导出约 1.6 s，作为下一轮优化基线，不代表真机存储性能。当前测试数量、覆盖率与阻塞项统一见 [测试报告](docs/TEST_REPORT.md)。
+Round14 50k 回归门槛 38/38 通过（冷/热首页 RSS 260.4/288.1 MB，搜索重建 2033 Element）；完整备份导入 50k 档本轮主机无媒体约 15.3 s、导出约 2.0 s，仍作为发布前观察/优化项，不代表真机存储性能。当前测试数量、覆盖率与阻塞项统一见 [测试报告](docs/TEST_REPORT.md)。
 
 ```powershell
 .\work\toolchains\flutter\bin\dart.bat tool/benchmarks/run_isolated_benchmarks.dart
@@ -381,6 +390,8 @@ work/           本地 SDK 与临时文件，不提交
 - [模块依赖审计（自动生成）](docs/ARCHITECTURE_DEPENDENCIES.md)
 - [2026-12-30 稳定维护报告（第十二轮：设备能力唯一快照、诊断中心页面、无音频默认路径、HarmonyOS 键盘约束）](docs/MAINTENANCE_REPORT_2026-12-30_ROUND12.md)
 - [2026-12-30 稳定维护报告（第十三轮：工程可靠性清单审计、同步故障修复、备份不变量与四档基线）](docs/MAINTENANCE_REPORT_2026-12-30_ROUND13.md)
+- [2026-12-30 稳定维护报告（第十四轮：发布前定点整改、升级兼容与功能冻结）](docs/MAINTENANCE_REPORT_2026-12-30_ROUND14.md)
+- [功能冻结检查单（Round14：冻结条件、允许/禁止清单与发布前待补证据）](docs/RELEASE_FREEZE_CHECKLIST.md)
 - [响应式 UI 架构（宽度断点、双形态交互与尺寸矩阵）](docs/RESPONSIVE_UI_ARCHITECTURE.md)
 - [隐私政策](docs/PRIVACY.md)
 - [发布检查清单](docs/RELEASE_CHECKLIST.md)

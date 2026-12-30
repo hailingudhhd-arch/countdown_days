@@ -142,4 +142,96 @@ void main() {
       expect(await tmpBlocker.exists(), isTrue);
     },
   );
+
+  test('recover restores a missing primary background from backup', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'countdown-background-recover-missing-',
+    );
+    addTearDown(() async {
+      if (await temporaryDirectory.exists()) {
+        await temporaryDirectory.delete(recursive: true);
+      }
+    });
+    final store = FileAppBackgroundStore(
+      directoryProvider: () async => temporaryDirectory,
+    );
+    final path = await store.save(bytes: <int>[1, 2, 3], extension: 'png');
+    await store.save(bytes: <int>[4, 5, 6, 7], extension: 'png');
+    await File(path).delete();
+
+    final recovered = await store.recover(path);
+
+    expect(recovered, path);
+    expect(await File(path).readAsBytes(), <int>[1, 2, 3]);
+    expect(await File('$path.bak').exists(), isFalse);
+  });
+
+  test('recover replaces an empty primary background from backup', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'countdown-background-recover-empty-',
+    );
+    addTearDown(() async {
+      if (await temporaryDirectory.exists()) {
+        await temporaryDirectory.delete(recursive: true);
+      }
+    });
+    final store = FileAppBackgroundStore(
+      directoryProvider: () async => temporaryDirectory,
+    );
+    final path = await store.save(bytes: <int>[1, 2, 3], extension: 'png');
+    await store.save(bytes: <int>[4, 5, 6, 7], extension: 'png');
+    await File(path).writeAsBytes(const <int>[]);
+
+    final recovered = await store.recover(path);
+
+    expect(recovered, path);
+    expect(await File(path).readAsBytes(), <int>[1, 2, 3]);
+    expect(await File('$path.bak').exists(), isFalse);
+  });
+
+  test('recover returns null when primary and backup are both gone', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'countdown-background-recover-none-',
+    );
+    addTearDown(() async {
+      if (await temporaryDirectory.exists()) {
+        await temporaryDirectory.delete(recursive: true);
+      }
+    });
+    final store = FileAppBackgroundStore(
+      directoryProvider: () async => temporaryDirectory,
+    );
+    final path = await store.save(bytes: <int>[1, 2, 3], extension: 'png');
+    await store.delete(path);
+    await File('$path.tmp').writeAsBytes(const <int>[9]);
+
+    final recovered = await store.recover(path);
+
+    expect(recovered, isNull);
+    expect(await File('$path.tmp').exists(), isFalse);
+  });
+
+  test('recover keeps a valid primary and rejects unmanaged paths', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'countdown-background-recover-valid-',
+    );
+    addTearDown(() async {
+      if (await temporaryDirectory.exists()) {
+        await temporaryDirectory.delete(recursive: true);
+      }
+    });
+    final store = FileAppBackgroundStore(
+      directoryProvider: () async => temporaryDirectory,
+    );
+    final path = await store.save(bytes: <int>[1, 2, 3], extension: 'png');
+    await store.save(bytes: <int>[4, 5, 6, 7], extension: 'png');
+
+    expect(await store.recover(path), path);
+    expect(await File(path).readAsBytes(), <int>[4, 5, 6, 7]);
+    expect(await File('$path.bak').readAsBytes(), <int>[1, 2, 3]);
+    await expectLater(
+      store.recover('${temporaryDirectory.path}/outside.png'),
+      throwsArgumentError,
+    );
+  });
 }

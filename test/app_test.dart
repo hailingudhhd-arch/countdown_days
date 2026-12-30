@@ -389,6 +389,30 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('clears a stale background path on startup when recovery fails', (
+    tester,
+  ) async {
+    final settingsStore = MemoryGlassSettingsStore();
+    final backgroundStore = MemoryAppBackgroundStore();
+    await settingsStore.saveBackgroundPath('memory://custom-background.png');
+    await tester.pumpWidget(
+      App(
+        now: DateTime(2026, 8, 21),
+        repository: MemoryCountdownRepository(initialEvents: const []),
+        glassSettingsStore: settingsStore,
+        backgroundStore: backgroundStore,
+        launchAtStartupService: MemoryLaunchAtStartupService(
+          isSupported: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(await settingsStore.loadBackgroundPath(), isNull);
+    expect(find.byKey(const ValueKey('liquid-glass-settings')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('can turn the music waveform on and off', (tester) async {
     final event = CountdownEvent(
       id: 'music-waveform',

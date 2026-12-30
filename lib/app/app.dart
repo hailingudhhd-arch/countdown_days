@@ -532,6 +532,30 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     }
   }
 
+  Future<String?> _resolveBackgroundPath(String? storedPath) async {
+    final path = storedPath?.trim();
+    if (path == null || path.isEmpty) {
+      return null;
+    }
+    try {
+      final recovered = await _backgroundStore.recover(path);
+      if (recovered != null) {
+        return recovered;
+      }
+    } on Object {
+      // A temporary read/rename error should not erase the preference: keep the
+      // path so the image fallback renders and a later launch can retry.
+      return path;
+    }
+    try {
+      await _glassSettingsStore.saveBackgroundPath(null);
+    } on Object {
+      // The missing image already fell back to the default; clearing the stale
+      // preference is best-effort.
+    }
+    return null;
+  }
+
   Future<void> _loadGlassPreferences() async {
     try {
       final values = await Future.wait<Object?>(<Future<Object?>>[
@@ -547,9 +571,9 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         _glassSettingsStore.loadButtonBounceEnabled(),
         _glassSettingsStore.loadBackgroundPresetId(),
       ]);
+      final backgroundPath = await _resolveBackgroundPath(values[1] as String?);
       if (mounted) {
         final transparency = values[0] as double?;
-        final backgroundPath = values[1] as String?;
         final visualizerEnabled = values[2] as bool?;
         final lensShaderEnabled = values[3] as bool;
         final lensIntensity = values[4] as double;

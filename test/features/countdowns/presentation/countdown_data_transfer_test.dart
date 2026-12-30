@@ -170,6 +170,55 @@ void main() {
     expect(decoded.events.map((event) => event.id), <String>['b']);
   });
 
+  testWidgets('mobile content URI export shows a friendly destination', (
+    tester,
+  ) async {
+    final controller = CountdownController(
+      repository: MemoryCountdownRepository(
+        initialEvents: <CountdownEvent>[
+          _event(id: 'a', title: '生日', targetAt: DateTime(2027, 1, 1)),
+        ],
+      ),
+    );
+    await controller.initialize();
+    const deviceUri =
+        'content://com.android.providers.downloads.documents/document/42';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                key: const ValueKey('open-export'),
+                onPressed: () {
+                  showCountdownExportFlow(
+                    context,
+                    controller,
+                    clock: () => DateTime(2026, 12, 26, 21, 5, 9),
+                    saver: ({required suggestedName, required content}) async {
+                      return deviceUri;
+                    },
+                  );
+                },
+                child: const Text('导出'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('open-export')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('export-json-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('导出成功'), findsOneWidget);
+    expect(find.textContaining('系统文件选择器所选位置'), findsOneWidget);
+    expect(find.textContaining(deviceUri), findsNothing);
+  });
+
   testWidgets('import preview marks duplicate events in the file', (
     tester,
   ) async {

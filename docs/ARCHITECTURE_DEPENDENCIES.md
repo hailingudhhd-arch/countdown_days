@@ -1,7 +1,7 @@
 # Countdown Days 模块依赖审计（自动生成）
 
-- 扫描 Dart 文件：72
-- 内部 import：212
+- 扫描 Dart 文件：73
+- 内部 import：213
 - 分层违规：0
 - 文件级循环依赖：2（已知/白名单 2，新增 0）
 - 布局决策入口：3 处
@@ -29,7 +29,7 @@
 | `features/presentation` | `features/data` | 8 |
 | `features/presentation` | `features/domain` | 10 |
 | `features/presentation` | `features/presentation` | 18 |
-| `features/presentation` | `platform` | 4 |
+| `features/presentation` | `platform` | 5 |
 | `main` | `app` | 4 |
 | `main` | `features/presentation` | 2 |
 | `platform` | `features/domain` | 1 |
@@ -61,8 +61,8 @@
 ## 界面层平台分支审计清单
 
 - `features/countdowns/presentation/countdown_audio_backend_io.dart:34: if (Platform.isAndroid) {`
-- `features/countdowns/presentation/countdown_data_transfer_dialogs.dart:152: if (Platform.isAndroid || Platform.isIOS) {`
-- `features/countdowns/presentation/countdown_data_transfer_dialogs.dart:186: if (Platform.isAndroid || Platform.isIOS) {`
+- `features/countdowns/presentation/countdown_data_transfer_dialogs.dart:153: if (Platform.isAndroid || Platform.isIOS) {`
+- `features/countdowns/presentation/countdown_data_transfer_dialogs.dart:182: if (Platform.isAndroid || Platform.isIOS) {`
 - `features/countdowns/presentation/countdown_home_screen.dart:1230: if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {`
 - `features/countdowns/presentation/countdown_home_screen.dart:316: } else if (Platform.isAndroid &&`
 - `features/countdowns/presentation/countdown_home_screen.dart:5893: Platform.isWindows &&`

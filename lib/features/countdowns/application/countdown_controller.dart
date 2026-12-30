@@ -62,6 +62,7 @@ class CountdownController extends ChangeNotifier {
   List<CountdownEvent>? _sortedEventsCache;
   DateTime? _sortedEventsEvaluatedAt;
   DateTime? _sortedEventsValidUntil;
+  int? _sortedEventsClockZone;
 
   Future<void> _mutationQueue = Future<void>.value();
   Future<void>? _initializationFuture;
@@ -98,8 +99,11 @@ class CountdownController extends ChangeNotifier {
     final validUntil = _sortedEventsValidUntil;
     final clockMovedBack =
         evaluatedAt != null && currentTime.isBefore(evaluatedAt);
+    final clockZoneChanged =
+        evaluatedAt != null &&
+        _sortedEventsClockZone != _clockZoneSignature(currentTime);
     final stillValid = validUntil == null || currentTime.isBefore(validUntil);
-    if (cached != null && !clockMovedBack && stillValid) {
+    if (cached != null && !clockMovedBack && !clockZoneChanged && stillValid) {
       return cached;
     }
     if (_events.isEmpty) {
@@ -107,6 +111,7 @@ class CountdownController extends ChangeNotifier {
       _sortedEventsCache = empty;
       _sortedEventsEvaluatedAt = currentTime;
       _sortedEventsValidUntil = null;
+      _sortedEventsClockZone = _clockZoneSignature(currentTime);
       return empty;
     }
 
@@ -162,6 +167,7 @@ class CountdownController extends ChangeNotifier {
     _sortedEventsCache = sorted;
     _sortedEventsEvaluatedAt = currentTime;
     _sortedEventsValidUntil = nextBoundary;
+    _sortedEventsClockZone = _clockZoneSignature(currentTime);
     return sorted;
   }
 
@@ -169,6 +175,15 @@ class CountdownController extends ChangeNotifier {
     _sortedEventsCache = null;
     _sortedEventsEvaluatedAt = null;
     _sortedEventsValidUntil = null;
+    _sortedEventsClockZone = null;
+  }
+
+  static int _clockZoneSignature(DateTime time) {
+    // Timezone changes alter local calendar fields without necessarily moving
+    // the absolute instant backwards (for example travelling across zones).
+    // Include both the UTC offset and the UTC/local flag so cached ordering
+    // and day boundaries are recomputed after a zone change.
+    return (time.timeZoneOffset.inMinutes + 24 * 60) * 2 + (time.isUtc ? 1 : 0);
   }
 
   static DateTime _startOfNextDay(DateTime target, DateTime reference) {

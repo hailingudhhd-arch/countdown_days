@@ -4,13 +4,14 @@
 
 状态说明：`已完成` 已有代码与本机可复现验证；`进行中` 部分实现或仍缺设备/环境验证；`阻塞` 当前执行环境无法完成，需指定硬件/系统环境；`暂缓` 明确移出当前路线图，不再作为下一阶段待办。
 
-最后更新：2026-12-30（第十三轮：对应用户 20 项工程稳定性清单完成主机侧审计、缺口修复与四档基线）。
+最后更新：2026-12-30（第十四轮：发布前定点整改、升级兼容与功能冻结）。
 
 ## 当前基线
 
-- Flutter 五平台源码与 CI 构建（`ci.yml` 8 个 job）保持通过（Round12 `8707c57` run `52699398106` 8/8）；本机 Linux 主机完成 `dart format`、`flutter analyze --no-pub --fatal-infos --fatal-warnings`、全量 Flutter 测试 **575 项（574 通过、1 项 Windows-only 跳过）**、覆盖率门槛（核心 91.24%、整体 86.37%）、架构审计 0 违规、50k 回归门槛对比 Round10 基线 38/38 通过；当前数字唯一入口见 [测试报告](docs/TEST_REPORT.md)。
-- 统一设备能力层、sync v2 事件级版本/墓碑/幂等、**1k/10k/25k/50k 主机 RSS/事件/Widget/备份四档基线**、设计 Token v2 与 Debug/Profile 诊断中心已有代码底座；Round13 新增模块依赖自动审计、同步重复请求幂等与旧版墓碑保护、备份往返不变量、兼容向量扩至 11 个。
-- **五平台真实运行、`wear_app` 编译与模拟器、官方 HarmonyOS SDK/签名/真机仍未验收**；当前仅完成 OpenHarmony 公共 SDK 未签名 HAP 预检，不能写成五平台或双原生端可用。
+- **功能开发冻结已生效（Round14）**，进入正式发布准备：只接受 P0 发布阻断修复与验收证据补充，不再新增功能；冻结条件与发布前待补项见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)。
+- Flutter 五平台源码与 CI 构建保持通过（上一已确认 Round13 `0977678` run `52712004041` 8/8；Round14 本次提交推送后以最新 Actions 为准）；本机 Linux 主机完成 `dart format`、`flutter analyze --no-pub --fatal-infos --fatal-warnings`、全量 Flutter 测试 **591 项（590 通过、1 项 Windows-only 跳过）**、覆盖率门槛（核心 91.37%、存储 85.33%、导入导出 85.75%、整体 86.55%）、架构审计 0 违规（73 文件 / 213 内部 import / 2 已知循环）、50k 回归门槛对比 Round10 基线 38/38 通过；当前数字唯一入口见 [测试报告](docs/TEST_REPORT.md)。
+- 统一设备能力层、sync v2 事件级版本/墓碑/幂等、**1k/10k/25k/50k 主机 RSS/事件/Widget/备份四档基线**、设计 Token v2 与 Debug/Profile 诊断中心已有代码底座；Round14 补齐 ZIP/导入事务/时区缓存/背景恢复/移动导出/旧版本升级兼容测试与实现，修复旧设置 schemaVersion 未升级等真实缺陷。
+- **五平台真实运行、移动端导出真机点按、`wear_app` 编译与模拟器、官方 HarmonyOS SDK/签名/真机仍未验收**；当前仅完成 OpenHarmony 公共 SDK 未签名 HAP 预检与 GitHub Actions L1 构建，不能写成五平台或双原生端可用。50k 完整备份导入 Round14 复测约 15.3 s，仍为发布前观察项。
 
 ## 第一阶段：架构收敛（当前优先）
 
@@ -22,7 +23,7 @@
 | 折叠/展开/半折叠、旋转、窗口尺寸变化 | 进行中 | 追踪器已有事件分类与回归；本轮补键盘变化不误记 `windowResize`。真机连续折叠、自由窗口拖动、外接屏热插拔与多窗口切换仍待第三阶段设备验证 |
 | 折叠姿态与分屏状态竞争 | 进行中 | revision 指纹归一化与去重已测；需要设备级高频切换/监听器释放 soak 证据 |
 | 外接屏断开降级 | 进行中 | 仲裁器与诊断字段支持 `externalDisplayActive`；真实外接屏路径待设备验证 |
-| 模块依赖治理与自动审计 | 已完成（静态） | `tool/audit/architecture_rules.dart` / `architecture_audit.dart` + `test/tooling/architecture_rules_test.dart`：72 文件、212 内部 import、0 层违规、2 个已知循环白名单、0 新增循环；设备决策入口仅首页+引擎 3 处，7 处界面平台分支列入审计清单；`startup_media_check.dart` 归位 feature presentation；见 [依赖治理](docs/ARCHITECTURE_GOVERNANCE.md) 与自动生成 [依赖审计](docs/ARCHITECTURE_DEPENDENCIES.md) |
+| 模块依赖治理与自动审计 | 已完成（静态） | `tool/audit/architecture_rules.dart` / `architecture_audit.dart` + `test/tooling/architecture_rules_test.dart`：73 文件、213 内部 import、0 层违规、2 个已知循环白名单、0 新增循环；设备决策入口仅首页+引擎 3 处，7 处界面平台分支列入审计清单；`startup_media_check.dart` 归位 feature presentation；见 [依赖治理](docs/ARCHITECTURE_GOVERNANCE.md) 与自动生成 [依赖审计](docs/ARCHITECTURE_DEPENDENCIES.md) |
 
 ## 第二阶段：跨端一致性
 
@@ -60,10 +61,12 @@
 | 图片/音频/页面控制器释放 | 进行中 | 已有图片缓存上限、单播放器会话、50 次进页/退页释放回归；需真机长时与 50k 规模下 RSS/PSS 复测 |
 | 无障碍与视觉降级 | 进行中 | 设计 Token v2 含字体缩放钳制/减少动画/高对比/触控目标；已有 1.3 倍字体 golden 与低端玻璃降级三档；屏幕阅读器语义、键盘全程操作、1.3 倍以上全页面矩阵与低性能设备帧率/功耗仍待真机验收 |
 | 首次安装与无音频默认路径 | 已完成 | 新克隆含自著 CC0 `assets/audio/library/sample_chime.wav`；启动 `runStartupMediaCheck` 不阻塞不抛错；`resolveAvailableBundledSoundPaths` 按 `AssetManifest` 过滤缺失项；`暮春.ogg` 可选且缺失时隐藏并保留静音/本地导入；`assets/licenses/AUDIO-NOTICES.md`、README、DEVELOPMENT 与测试同步更新 |
-| 1k/10k/25k/50k 内存曲线与备份往返基线 | 已完成（主机） | Round13 新增 25k 档；`docs/benchmarks/round13/memory_curve.*`、`backup_roundtrip.*`；50k 备份导出 1.6 s / 导入 12.1 s（无媒体）明确列为待优化，不宣称通过历史上限 |
-| 1k/10k/25k/50k 隔离事件/Widget 矩阵与回归门槛 | 已完成（主机） | Round13 四档冷热分进程归档 `event_stress_benchmark.*`、`widget_stress_benchmark.*`；`check_regression.dart` 对比 Round10 基线 38/38 通过，搜索重建 Element 在 25k/50k 维持 2033 |
-| 完整备份不变量 | 已完成（主机） | `full_backup_test.dart` 新增导出→清理→导入→再导出→再次导入不变量（24 项全过）；manifest 角色/摘要/引用与事件 JSON 归一一致 |
-| 测试质量与文档一致性 | 进行中 | Round13 新增 [测试报告](docs/TEST_REPORT.md) 统一当前 575 项（574 通过+1 Windows-only 跳过）、覆盖率与跳过登记；清理 CONTRIBUTING/ARCHITECTURE/DEVELOPMENT/RELEASE_CHECKLIST 过期数字；重复/脆弱测试自动扫描未实现 |
+| 1k/10k/25k/50k 内存曲线与备份往返基线 | 已完成（主机） | Round14 复测归档 `docs/benchmarks/round14/memory_curve.*`、`backup_roundtrip.*`；50k 备份导出 2.0 s / 导入 15.3 s（无媒体，复跑 17.1 s）仍列为发布前观察/优化项，不宣称通过历史目标；首次宿主机 RSS 漂移与重跑记录写入 Round14 报告 |
+| 1k/10k/25k/50k 隔离事件/Widget 矩阵与回归门槛 | 已完成（主机） | Round14 四档冷热分进程归档 `docs/benchmarks/round14/event_stress_benchmark.*`、`widget_stress_benchmark.*`；`check_regression.dart` 对比 Round10 基线 38/38 通过，搜索重建 Element 在 25k/50k 维持 2033；冷/热首页 RSS 260.4/288.1 MB |
+| 完整备份不变量 | 已完成（主机） | `full_backup_test.dart` 新增导出→清理→导入→再导出→再次导入不变量；Round14 增加 ZIP 故障注入（截断/随机字节/重复条目/5000 条目上限/声明超限）、事务日志写入失败与提交后回读不一致回滚测试 |
+| 旧版本升级兼容性 | 已完成（主机） | `test/migration/legacy_upgrade_compatibility_test.dart`：旧 schemaVersion 1 事件/设置、背景、封面、音频与旧 v1 `.cdbak` 升级到新版本逐项保留；修复旧设置保存仍写 schemaVersion 1 缺陷；升级后导出 v2 完整备份并在干净环境恢复成功 |
+| 移动端文件导出 | 进行中（待真机） | Android `ACTION_CREATE_DOCUMENT` 与 iOS `UIDocumentPickerViewController` 系统保存面板已实现，Dart 通道/取消/错误/旧壳回退/`content://` 文案测试通过；Android/iOS 真机与模拟器点按仍 blocked，仅待 CI 编译 |
+| 测试质量与文档一致性 | 已完成（本轮） | Round14 [测试报告](docs/TEST_REPORT.md) 统一当前 591 项（590 通过+1 Windows-only 跳过）、覆盖率与跳过登记；README/ROADMAP/CHANGELOG/TEST_REPORT/RELEASE_FREEZE_CHECKLIST/RELEASE_CHECKLIST/PLATFORM_ACCEPTANCE 同步 Round14 与冻结状态；重复/脆弱测试自动扫描未实现 |
 | 首次贡献体验 | 已完成 | `docs/DEVELOPMENT.md` 增补首次运行、无音频路径、诊断中心开关、Wear/Harmony/契约命令；媒体资源规则写入开发约定 |
 
 ## 暂缓与移出当前路线图（不再作为下一阶段待办）
@@ -91,3 +94,4 @@
 2. 每个阶段先补测试与文档，再扩展界面入口；改动必须先有可复现证据。
 3. 涉及持久化格式的改动必须向后兼容，并提供回退路径。
 4. 无法在本机验证的平台改动在 PR、验收表和报告中明确标注；CI 构建成功不等于真机验收通过。
+5. Round14 起进入功能冻结：只允许 P0 发布阻断修复、验收证据补充与文档纠错；解除冻结需用户明确同意，正式发布以 [发布检查清单](docs/RELEASE_CHECKLIST.md) 与 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md) 全部满足为准。

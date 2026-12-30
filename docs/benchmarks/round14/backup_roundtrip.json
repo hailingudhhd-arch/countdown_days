@@ -1,0 +1,62 @@
+{
+  "generatedAt": "2026-12-30T09:34:10.505025Z",
+  "environment": {
+    "platform": "linux",
+    "osVersion": "Linux 6.6.95.bck.4-rc6-amd64 #rc6 SMP Debian 6.6.95.bck.4-rc6 Thu Nov 19 15:10:04 UTC 2026",
+    "dartVersion": "3.13.1 (stable) (Tue Aug 18 01:00:59 2026 -0700) on \"linux_x64\"",
+    "execution": "flutter test host .cdbak export/import; no media resources; in-memory ZIP"
+  },
+  "scales": [
+    1000,
+    10000,
+    25000,
+    50000
+  ],
+  "rows": [
+    {
+      "eventCount": 1000,
+      "archiveBytes": 18710,
+      "archiveMb": 0.0,
+      "exportMs": 101.1,
+      "importMs": 454.5,
+      "restoredCount": 1000,
+      "importedCount": 1000,
+      "rssAfterImportMb": 159.3,
+      "manifestVersion": 2
+    },
+    {
+      "eventCount": 10000,
+      "archiveBytes": 174023,
+      "archiveMb": 0.2,
+      "exportMs": 460.7,
+      "importMs": 3021.9,
+      "restoredCount": 10000,
+      "importedCount": 10000,
+      "rssAfterImportMb": 205.8,
+      "manifestVersion": 2
+    },
+    {
+      "eventCount": 25000,
+      "archiveBytes": 434282,
+      "archiveMb": 0.4,
+      "exportMs": 1054.9,
+      "importMs": 7615.7,
+      "restoredCount": 25000,
+      "importedCount": 25000,
+      "rssAfterImportMb": 394.7,
+      "manifestVersion": 2
+    },
+    {
+      "eventCount": 50000,
+      "archiveBytes": 867718,
+      "archiveMb": 0.8,
+      "exportMs": 2026.9,
+      "importMs": 15329.2,
+      "restoredCount": 50000,
+      "importedCount": 50000,
+      "rssAfterImportMb": 364.6,
+      "manifestVersion": 2
+    }
+  ],
+  "note": "Host-side .cdbak timing without cover/audio resources; not device storage or battery measurement."
+}

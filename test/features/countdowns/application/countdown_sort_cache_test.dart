@@ -266,6 +266,44 @@ void main() {
   );
 
   test(
+    'switching the clock timezone or UTC flag invalidates the cached order',
+    () async {
+      var currentTime = DateTime(2026, 12, 30, 23, 30);
+      final timed = CountdownEvent(
+        id: 'timed',
+        title: '时区变化后的定时事件',
+        targetAt: DateTime(2026, 12, 31, 1),
+        createdAt: DateTime(2026, 12, 1),
+        allDay: false,
+      );
+      final allDay = _allDay('all-day', DateTime(2026, 12, 31));
+      final controller = CountdownController(
+        repository: MemoryCountdownRepository(
+          initialEvents: <CountdownEvent>[allDay, timed],
+        ),
+        clock: () => currentTime,
+      );
+      await controller.initialize();
+
+      final localCache = controller.events;
+      expect(localCache.map((event) => event.id), <String>['all-day', 'timed']);
+      expect(identical(localCache, controller.events), isTrue);
+
+      // Same absolute instant, but the clock now carries UTC's timezone
+      // signature. Real device timezone changes alter timeZoneOffset; this
+      // deterministic switch exercises the same invalidation branch.
+      currentTime = currentTime.toUtc();
+      final zoneCache = controller.events;
+      expect(identical(localCache, zoneCache), isFalse);
+      expect(identical(zoneCache, controller.events), isTrue);
+      expect(
+        zoneCache.every((event) => event.statusAt(currentTime).isPast == false),
+        isTrue,
+      );
+    },
+  );
+
+  test(
     'sorts 2000 events with warm-cache reuse under a generous budget',
     () async {
       final base = DateTime(2026, 12, 28, 8);

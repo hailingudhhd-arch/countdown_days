@@ -220,7 +220,7 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
       final file = await _file(createDirectory: true);
       await _writeSettingsFile(
         file,
-        jsonEncode(<String, Object?>{'schemaVersion': 2, ...existing}),
+        jsonEncode(<String, Object?>{...existing, 'schemaVersion': 2}),
       );
     });
     _writeQueue = operation.catchError((Object _) {});

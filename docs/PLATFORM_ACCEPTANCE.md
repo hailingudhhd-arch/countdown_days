@@ -1,6 +1,6 @@
 # Countdown Days 五平台验收表
 
-> 最后更新：2026-12-30（第十三轮：工程稳定性清单落地，仍无真机/模拟器运行证据）
+> 最后更新：2026-12-30（第十四轮：发布前定点整改、升级兼容与功能冻结，仍无真机/模拟器运行证据）
 > 适用发布：所有对外发布版本。  
 > 核心规则：**自动化测试/CI 构建通过不等于真机验收通过。** 未实际执行的项目必须标记“未验证”，不得用构建结果代填。
 
@@ -14,7 +14,7 @@
 | L3 | 真机运行 | 在物理设备上安装并执行第 3 节验收项 | **未验证** |
 | L4 | 正式签名与发布 | Android 正式签名、Windows/macOS 签名与公证、安装包升级验证 | **未验证** |
 
-最近一次已确认的全量 CI 记录：第十二轮 commit `8707c57`，GitHub Actions run `52699398106`，8 个 job 全部 success（依赖安全审计、格式/分析/测试/覆盖率、Linux、Android APK、Windows、macOS、iOS simulator、CI 汇总）；第十三轮提交后的 CI 结果以对应 commit 的 CI run 为准。Windows/Android/Linux 桌面真机/模拟器验收及 iOS/macOS 签名安装仍未执行。
+最近一次已确认的全量 CI 记录：第十三轮 commit `0977678`，GitHub Actions run `52712004041`，8 个 job 全部 success（依赖安全审计、格式/分析/测试/覆盖率、Linux、Android APK、Windows、macOS、iOS simulator、CI 汇总）；第十四轮提交后的 CI 结果以对应 commit 的 CI run 为准。Windows/Android/Linux 桌面真机/模拟器验收及 iOS/macOS 签名安装仍未执行。
 
 ## 2. 当前五平台验证状态
 
@@ -41,6 +41,16 @@
 - 五平台 L2/L3/L4 状态仍为 **未验证/阻塞**：当前 Linux 主机无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3；证据清单 `docs/evidence/runtime/host-vm-2026-12-30/manifest.json` 仍为五平台 `blocked`。CI 的 8 个 job 只代表 L1 构建，不等于运行验收。
 - Wear OS 与官方 HarmonyOS 环境仍阻塞；HarmonyOS 仅保留 Round12 的 OpenHarmony 5.0.3.135 公共 SDK 未签名 HAP 预检结果，本轮未改 Harmony 源码，未执行官方 SDK/签名/真机。
 - Flutter 主机验证：`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题、全量测试 575 项（574 通过、1 项 Windows-only 跳过）、覆盖率门槛通过（核心 91.24%、整体 86.37%）、架构审计 0 违规、完整 50k 回归门槛对比 Round10 基线通过；数字与命令统一见 [测试报告](TEST_REPORT.md)。
+
+## 2.3 第十四轮运行验证进展（2026-12-30）
+
+- **开发冻结生效**：发布前定点整改完成，停止新增功能；五平台 L2/L3/L4 状态仍为 **未验证/阻塞**，证据清单 `docs/evidence/runtime/host-vm-2026-12-30/manifest.json` 仍为五平台 `blocked`；GitHub Actions 的 8 个 job 仅代表 L1 构建，不等于运行验收。
+- **移动端文件导出（仅 L0/待 L1 编译）**：Android `MainActivity.kt` 接入 `ACTION_CREATE_DOCUMENT` 系统保存面板并处理回调、并发与参数校验；iOS `AppDelegate.swift` 接入 `UIDocumentPickerViewController(forExporting:asCopy:true)`；Dart 通道/取消/错误/旧壳回退/`content://` 文案测试通过。**本机无 Android SDK/Xcode，未编译、未在模拟器或真机点按系统保存面板**，需在 CI 构建后补 Android API 24+ 与 iOS 15+ 实机/模拟器验证。
+- **升级兼容（主机 L0）**：新增旧版本整机升级测试（旧 schemaVersion 1 事件/设置、背景、封面、音频、旧 v1 `.cdbak` → 新版本加载、保存升级、导出 v2 完整备份、干净环境恢复），逐项保留；修复旧设置保存仍写 schemaVersion 1 的真实缺陷。该证据是主机文件级测试，**不等于 Windows/Android/iOS 安装包覆盖升级实测**。
+- **设置与背景恢复（主机 L0）**：背景主文件缺失/为空从 `.bak` 恢复，主备均无时启动清除失效 `backgroundPath`；临时 I/O 异常保留路径重试；真机存储权限/后台被杀场景未验证。
+- **性能（主机）**：Round14 四档基准 `docs/benchmarks/round14/`，50k 回归对比 Round10 基线 38/38 通过；50k 完整备份导入约 15.3 s 仍偏慢，列发布前观察项；PSS/Dart Heap/Native Heap 真机分项仍 blocked。
+- **Wear OS / HarmonyOS**：Wear 仍未 Gradle 编译/模拟器运行；HarmonyOS 无非官方 SDK 之外的更新，官方 HarmonyOS SDK 编译、HAP 签名安装与真机仍阻塞，OpenHarmony 公共 SDK 预检不代表官方验收。
+- Flutter 主机验证：`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题、全量测试 591 项（590 通过、1 项 Windows-only 跳过）、覆盖率门槛通过（核心 91.37%、整体 86.55%）、架构审计 73 文件/213 import/0 违规、兼容向量与旧版升级测试通过；数字与命令统一见 [测试报告](TEST_REPORT.md) 与 [功能冻结检查单](RELEASE_FREEZE_CHECKLIST.md)。
 
 ## 3. 分平台验收清单
 

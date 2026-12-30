@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:countdown_days/features/countdowns/application/countdown_controller.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_exchange.dart';
@@ -7,9 +6,11 @@ import 'package:countdown_days/features/countdowns/data/full_backup.dart';
 import 'package:countdown_days/features/countdowns/data/storage_directory.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:countdown_days/platform/atomic_file_cleanup.dart';
+import 'package:countdown_days/platform/mobile_file_export.dart';
 import 'package:countdown_days/platform/platform_io.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 const int countdownImportMaxBytes = 20 * 1024 * 1024;
 const String countdownImportSizeErrorMessage = 'JSON 文件不能超过 20 MB';
@@ -150,14 +151,11 @@ Future<String?> saveCountdownFullBackupFile({
     targetName = '$targetName.$fullBackupFileExtension';
   }
   if (Platform.isAndroid || Platform.isIOS) {
-    final root = await getCountdownApplicationSupportDirectory();
-    final directory = Directory(
-      '${root.path}${Platform.pathSeparator}countdown_days'
-      '${Platform.pathSeparator}exports',
+    return _saveMobileCountdownExport(
+      suggestedName: targetName,
+      bytes: bytes,
+      mimeType: 'application/zip',
     );
-    final file = File('${directory.path}${Platform.pathSeparator}$targetName');
-    await writeCountdownExportBytes(file, bytes);
-    return file.path;
   }
 
   final location = await getSaveLocation(
@@ -181,19 +179,12 @@ Future<String?> saveCountdownJsonFile({
   required String suggestedName,
   required String content,
 }) async {
-  // file_selector currently has no system save dialog on Android/iOS, so keep
-  // exports inside the app's private data directory on those targets.
   if (Platform.isAndroid || Platform.isIOS) {
-    final root = await getCountdownApplicationSupportDirectory();
-    final directory = Directory(
-      '${root.path}${Platform.pathSeparator}countdown_days'
-      '${Platform.pathSeparator}exports',
+    return _saveMobileCountdownExport(
+      suggestedName: suggestedName,
+      bytes: Uint8List.fromList(utf8.encode(content)),
+      mimeType: 'application/json',
     );
-    final file = File(
-      '${directory.path}${Platform.pathSeparator}$suggestedName',
-    );
-    await writeCountdownExportFile(file, content);
-    return file.path;
   }
 
   final location = await getSaveLocation(
@@ -249,6 +240,33 @@ Future<void> writeCountdownExportBytes(File target, List<int> bytes) async {
   } on Object {
     await deleteTemporaryArtifactQuietly(temporary);
     rethrow;
+  }
+}
+
+Future<String?> _saveMobileCountdownExport({
+  required String suggestedName,
+  required Uint8List bytes,
+  required String mimeType,
+}) async {
+  try {
+    return await saveCountdownMobileExportFile(
+      suggestedName: suggestedName,
+      bytes: bytes,
+      mimeType: mimeType,
+    );
+  } on MissingPluginException {
+    // Older native shells without the export channel keep the previous
+    // private exports directory as a non-blocking fallback.
+    final root = await getCountdownApplicationSupportDirectory();
+    final directory = Directory(
+      '${root.path}${Platform.pathSeparator}countdown_days'
+      '${Platform.pathSeparator}exports',
+    );
+    final file = File(
+      '${directory.path}${Platform.pathSeparator}$suggestedName',
+    );
+    await writeCountdownExportBytes(file, bytes);
+    return file.path;
   }
 }
 
@@ -339,7 +357,7 @@ Future<void> showCountdownExportFlow(
     context,
     title: '导出成功',
     message:
-        '已导出 ${result.exportedCount} 条事件到：\n${result.path}\n\n文件名：${result.suggestedName}',
+        '已导出 ${result.exportedCount} 条事件到：\n${describeCountdownExportLocation(result.path)}\n\n文件名：${result.suggestedName}',
   );
 }
 
@@ -528,7 +546,7 @@ Future<void> showCountdownFullBackupExportFlow(
         '${result.manifest.audioCount} 个自定义音频'
         '${result.manifest.resourceFiles.any((entry) => entry.role == 'background') ? '、背景图片' : ''}。\n\n'
         '文件名：${result.fileName}\n'
-        '保存位置：\n$path\n\n'
+        '保存位置：\n${describeCountdownExportLocation(path)}\n\n'
         '备份包格式版本：${result.manifest.formatVersion}\n'
         '统一 Manifest 已记录全部数据与资源的大小、SHA-256、引用关系及快照版本。',
   );

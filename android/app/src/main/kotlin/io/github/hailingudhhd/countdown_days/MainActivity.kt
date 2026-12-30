@@ -1,6 +1,7 @@
 package io.github.hailingudhhd.countdown_days
 
 import android.Manifest
+import android.app.Activity
 import android.app.AlarmManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,16 +10,21 @@ import android.os.Build
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private companion object {
         const val STORAGE_CHANNEL = "countdown_days/storage"
         const val ALARM_CHANNEL = "countdown_days/android_alarm"
+        const val EXPORT_CHANNEL = "countdown_days/export"
         const val NOTIFICATION_PERMISSION_REQUEST = 41027
+        const val EXPORT_DOCUMENT_REQUEST = 41028
     }
 
     private var notificationPermissionResult: MethodChannel.Result? = null
+    private var exportResult: MethodChannel.Result? = null
+    private var exportBytes: ByteArray? = null
     private var previewAudioController: AndroidPreviewAudioController? = null
     private var wearSyncBridge: WearPhoneSyncBridge? = null
 
@@ -30,6 +36,17 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             if (call.method == "getApplicationSupportDirectory") {
                 result.success(filesDir.absolutePath)
+            } else {
+                result.notImplemented()
+            }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            EXPORT_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "saveFile") {
+                startSaveDocument(call, result)
             } else {
                 result.notImplemented()
             }
@@ -87,6 +104,94 @@ class MainActivity : FlutterActivity() {
 
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun startSaveDocument(call: MethodCall, result: MethodChannel.Result) {
+        if (exportResult != null) {
+            result.error(
+                "export_active",
+                "Another export is already waiting for a save location",
+                null,
+            )
+            return
+        }
+        val suggestedName = call.argument<String>("suggestedName")?.trim().orEmpty()
+        val bytes = call.argument<ByteArray>("bytes")
+        if (bytes == null) {
+            result.error("invalid_arguments", "suggestedName and bytes are required", null)
+            return
+        }
+        if (suggestedName.isEmpty() ||
+            suggestedName.contains('/') ||
+            suggestedName.contains('\\') ||
+            suggestedName.contains('\u0000')
+        ) {
+            result.error("invalid_arguments", "suggestedName and bytes are required", null)
+            return
+        }
+        val mimeType = call.argument<String>("mimeType")
+            ?.trim()
+            .takeUnless { it.isNullOrEmpty() }
+            ?: "application/octet-stream"
+        try {
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = mimeType
+                putExtra(Intent.EXTRA_TITLE, suggestedName)
+            }
+            exportBytes = bytes
+            exportResult = result
+            startActivityForResult(intent, EXPORT_DOCUMENT_REQUEST)
+        } catch (error: Throwable) {
+            clearExportRequest()
+            result.error(
+                "export_failed",
+                error.message ?: "Unable to open the system save dialog",
+                null,
+            )
+        }
+    }
+
+    private fun clearExportRequest() {
+        exportResult = null
+        exportBytes = null
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != EXPORT_DOCUMENT_REQUEST) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val result = exportResult
+        val bytes = exportBytes
+        clearExportRequest()
+        if (result == null) {
+            return
+        }
+        if (resultCode != Activity.RESULT_OK) {
+            result.success(null)
+            return
+        }
+        val uri = data?.data
+        if (uri == null) {
+            result.success(null)
+            return
+        }
+        try {
+            val output = contentResolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Unable to open the selected destination")
+            output.use { stream ->
+                stream.write(bytes ?: ByteArray(0))
+                stream.flush()
+            }
+            result.success(uri.toString())
+        } catch (error: Throwable) {
+            result.error(
+                "export_failed",
+                error.message ?: "Unable to write the exported file",
+                null,
+            )
         }
     }
 
@@ -167,6 +272,12 @@ class MainActivity : FlutterActivity() {
             null,
         )
         notificationPermissionResult = null
+        exportResult?.error(
+            "activity_destroyed",
+            "The export save dialog was interrupted",
+            null,
+        )
+        clearExportRequest()
         super.onDestroy()
     }
 }
