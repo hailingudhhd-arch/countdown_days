@@ -1,0 +1,231 @@
+# Pending activation: copy to .github/workflows/runtime-five-platform.yml with
+# a token that has the `workflow` scope. Fully independent from ci.yml so a
+# runtime-smoke failure never changes the existing five-platform build result.
+# Each job captures environment info, launch log, step logs and a real
+# screenshot, then validates its manifest with tool/verification/runtime_evidence.py.
+name: Five-Platform Runtime Evidence
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 18 * * 0'
+
+permissions:
+  contents: read
+
+jobs:
+  android-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: ./.github/actions/setup-toolchain
+      - run: flutter pub get
+      - name: Build debug APK
+        run: |
+          mkdir -p runtime-evidence/android
+          flutter build apk --debug 2>&1 | tee runtime-evidence/android/build.log
+      - name: Boot Android emulator, install, launch, screenshot and logcat
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb install -r build/app/outputs/flutter-apk/app-debug.apk | tee runtime-evidence/android/install.log
+            adb shell am start -W -n io.github.hailingudhhd.countdown_days/.MainActivity | tee runtime-evidence/android/launch.log
+            sleep 8
+            adb exec-out screencap -p > runtime-evidence/android/screenshot.png
+            adb shell pidof io.github.hailingudhhd.countdown_days | tee runtime-evidence/android/pid.txt
+            adb logcat -d -t 400 > runtime-evidence/android/logcat.log
+            adb shell dumpsys package io.github.hailingudhhd.countdown_days > runtime-evidence/android/package.log
+      - name: Record environment and manifest
+        if: always()
+        run: |
+          echo "os=$RUNNER_OS $(uname -a)" > runtime-evidence/android/environment.txt
+          python3 tool/verification/assemble_manifest.py --platform android --dir runtime-evidence/android \
+            --status "${{ job.status == 'success' && 'passed' || 'failed' }}" \
+            --reason "${{ job.status == 'success' ? '' : 'See uploaded step logs' }}" \
+            --commit "$GITHUB_SHA" --os "android-emulator-api34" --runner "$RUNNER_OS" \
+            --launch-log launch.log --screenshot screenshot.png \
+            --step "build|flutter build apk --debug|build.log|${{ job.status == 'success' && 'passed' || 'failed' }}" \
+            --step "install-launch|adb install + am start|launch.log|${{ job.status == 'success' && 'passed' || 'failed' }}"
+          python3 tool/verification/runtime_evidence.py --allow-partial runtime-evidence/android/manifest.json || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: runtime-android
+          path: runtime-evidence/android
+
+  ios-runtime:
+    runs-on: macos-14
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-toolchain
+        with:
+          xcode: 'true'
+      - run: flutter pub get
+      - name: Build simulator app
+        run: |
+          mkdir -p runtime-evidence/ios
+          flutter build ios --simulator --debug 2>&1 | tee runtime-evidence/ios/build.log
+      - name: Boot simulator, install, launch, screenshot
+        run: |
+          set -euo pipefail
+          DEVICE=$(xcrun simctl list devices available | grep -m1 -E 'iPhone .* \(' | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" build/ios/iphonesimulator/Runner.app
+          xcrun simctl launch "$DEVICE" io.github.hailingudhhd.countdownDays | tee runtime-evidence/ios/launch.log
+          sleep 8
+          xcrun simctl io "$DEVICE" screenshot runtime-evidence/ios/screenshot.png
+          xcrun simctl spawn "$DEVICE" log show --last 2m --style compact > runtime-evidence/ios/system.log
+      - name: Record environment and manifest
+        if: always()
+        run: |
+          echo "os=$RUNNER_OS $(sw_vers)" > runtime-evidence/ios/environment.txt
+          python3 tool/verification/assemble_manifest.py --platform ios --dir runtime-evidence/ios \
+            --status "${{ job.status == 'success' && 'passed' || 'failed' }}" \
+            --reason "${{ job.status == 'success' ? '' : 'See uploaded step logs' }}" \
+            --commit "$GITHUB_SHA" --os "ios-simulator" --runner "$RUNNER_OS" \
+            --launch-log launch.log --screenshot screenshot.png \
+            --step "build|flutter build ios --simulator --debug|build.log|${{ job.status == 'success' && 'passed' || 'failed' }}" \
+            --step "launch|simctl install + launch|launch.log|${{ job.status == 'success' && 'passed' || 'failed' }}"
+          python3 tool/verification/runtime_evidence.py --allow-partial runtime-evidence/ios/manifest.json || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: runtime-ios
+          path: runtime-evidence/ios
+
+  windows-runtime:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-toolchain
+      - run: flutter pub get
+      - name: Build Windows app
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force runtime-evidence/windows | Out-Null
+          flutter build windows --debug *> runtime-evidence/windows/build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Launch, screenshot, enumerate package files
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem build/windows/x64/runner/Debug -Filter *.exe | Select-Object -First 1).FullName
+          $p = Start-Process $exe -PassThru -RedirectStandardOutput runtime-evidence/windows/launch.log -RedirectStandardError runtime-evidence/windows/stderr.log
+          Start-Sleep -Seconds 8
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $bmp.Save((Join-Path $PWD 'runtime-evidence/windows/screenshot.png'))
+          "pid=$($p.Id)" | Out-File runtime-evidence/windows/pid.txt
+          Get-ChildItem (Split-Path $exe) | Out-File runtime-evidence/windows/package-files.txt
+          Stop-Process -Id $p.Id -Force
+      - name: Record environment and manifest
+        if: always()
+        shell: pwsh
+        run: |
+          "$env:RUNNER_OS $env:RUNNER_IMAGE_NAME" | Out-File runtime-evidence/windows/environment.txt
+          $status = "${{ job.status == 'success' && 'passed' || 'failed' }}"
+          $reason = if ($status -eq 'passed') { '' } else { 'See uploaded step logs' }
+          python tool/verification/assemble_manifest.py --platform windows --dir runtime-evidence/windows --status $status --reason $reason --commit "$env:GITHUB_SHA" --os windows --runner "$env:RUNNER_OS" --launch-log launch.log --screenshot screenshot.png --step "build|flutter build windows --debug|build.log|$status" --step "launch|Start-Process + screenshot|launch.log|$status"
+          python tool/verification/runtime_evidence.py --allow-partial runtime-evidence/windows/manifest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: runtime-windows
+          path: runtime-evidence/windows
+
+  linux-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-toolchain
+      - name: Install Linux desktop build and capture dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb imagemagick xdotool
+      - run: flutter pub get
+      - name: Build Linux app
+        run: |
+          mkdir -p runtime-evidence/linux
+          flutter build linux --debug 2>&1 | tee runtime-evidence/linux/build.log
+      - name: Run under Xvfb, capture screenshot and launch log
+        run: |
+          set -euo pipefail
+          BIN=$(find build/linux/x64/debug/bundle -maxdepth 1 -type f -executable | head -1)
+          test -n "$BIN"
+          xvfb-run -a -s "-screen 0 1280x800x24" bash -c "\"$BIN\" > runtime-evidence/linux/launch.log 2>&1 & echo \$! > runtime-evidence/linux/pid.txt; sleep 8; import -window root runtime-evidence/linux/screenshot.png; kill \$(cat runtime-evidence/linux/pid.txt) || true"
+          test -s runtime-evidence/linux/launch.log
+          test -s runtime-evidence/linux/screenshot.png
+      - name: Record environment and manifest
+        if: always()
+        run: |
+          echo "$RUNNER_OS $(uname -a)" > runtime-evidence/linux/environment.txt
+          python3 tool/verification/assemble_manifest.py --platform linux --dir runtime-evidence/linux \
+            --status "${{ job.status == 'success' && 'passed' || 'failed' }}" \
+            --reason "${{ job.status == 'success' ? '' : 'See uploaded step logs' }}" \
+            --commit "$GITHUB_SHA" --os "ubuntu-xvfb" --runner "$RUNNER_OS" \
+            --launch-log launch.log --screenshot screenshot.png \
+            --step "build|flutter build linux --debug|build.log|${{ job.status == 'success' && 'passed' || 'failed' }}" \
+            --step "launch|xvfb-run app + screenshot|launch.log|${{ job.status == 'success' && 'passed' || 'failed' }}"
+          python3 tool/verification/runtime_evidence.py --allow-partial runtime-evidence/linux/manifest.json || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: runtime-linux
+          path: runtime-evidence/linux
+
+  macos-runtime:
+    runs-on: macos-14
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-toolchain
+        with:
+          xcode: 'true'
+      - run: flutter pub get
+      - name: Build macOS app
+        run: |
+          mkdir -p runtime-evidence/macos
+          flutter build macos --debug 2>&1 | tee runtime-evidence/macos/build.log
+      - name: Launch, screenshot and inspect sandbox/permissions
+        run: |
+          set -euo pipefail
+          APP=$(find build/macos/Build/Products/Debug -maxdepth 1 -name '*.app' | head -1)
+          test -n "$APP"
+          open -n "$APP" --stdout runtime-evidence/macos/launch.log --stderr runtime-evidence/macos/stderr.log
+          sleep 8
+          screencapture -x runtime-evidence/macos/screenshot.png
+          codesign -d --entitlements :- "$APP" > runtime-evidence/macos/entitlements.log 2>&1 || true
+          ls -la "$HOME/Library/Containers" > runtime-evidence/macos/containers.log 2>&1 || true
+          log show --last 1m --style compact > runtime-evidence/macos/system.log || true
+      - name: Record environment and manifest
+        if: always()
+        run: |
+          echo "$RUNNER_OS $(sw_vers)" > runtime-evidence/macos/environment.txt
+          python3 tool/verification/assemble_manifest.py --platform macos --dir runtime-evidence/macos \
+            --status "${{ job.status == 'success' && 'passed' || 'failed' }}" \
+            --reason "${{ job.status == 'success' ? '' : 'See uploaded step logs' }}" \
+            --commit "$GITHUB_SHA" --os "macos" --runner "$RUNNER_OS" \
+            --launch-log launch.log --screenshot screenshot.png \
+            --step "build|flutter build macos --debug|build.log|${{ job.status == 'success' && 'passed' || 'failed' }}" \
+            --step "launch|open app + screencapture|launch.log|${{ job.status == 'success' && 'passed' || 'failed' }}"
+          python3 tool/verification/runtime_evidence.py --allow-partial runtime-evidence/macos/manifest.json || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: runtime-macos
+          path: runtime-evidence/macos

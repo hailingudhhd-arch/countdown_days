@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+### 稳定维护（第十一轮：跨平台工程收敛、能力仲裁、事件级同步、50k 内存曲线、兼容性实验室）
+
+- 设备能力仲裁：新增 `DeviceCapabilitySnapshot`/`CapabilityArbiter`/`DeviceCapabilityTracker`/`DeviceCapabilityHost`，固定物理显示 > 系统窗口 > 窗口尺寸 > 应用策略优先级，支持运行时旋转/分屏/折叠/窗口拖动/外接显示器变化、冲突记录与 revision 历史；修复注入 tracker 不更新与 Scope 默认不订阅问题；新增 12 项仲裁单测 + 1 项旋转 Widget 测试。
+- 跨端同步：sync v2 增加 per-event `eventRevisions` 与 `tombstones`；`CrossDeviceSyncEngine` 与 Wear `WearSyncEngine` 实现事件级冲突、删除 vs 编辑保护、旧 deletedEventIds 兼容、重复 opId 幂等、离线队列幂等 ack 与指数重试；schema/contract/verifier/fixture 与 Wear 模型同步更新；新增 8 项冲突测试。
+- 50k 内存治理：新增事件生命周期统计与 `EventPager`（60 条分页、加载更多入口）；新增 1k/10k/50k 独立进程内存曲线基准（16 cycles，归档 `docs/benchmarks/round11/`），三档均无事件对象累积，主机 RSS 仍有 0.24–0.54 MB/cycle 慢漂移（非真机 PSS）。
+- 设计 Token v2：增补 spacingScale/typographyScale/elevation/motionCurves/accessibility/deviceProfile 新字段；新增 `UnifiedDesignTokens`/`AccessibilityPolicy`（字体缩放钳制、减少动态、高对比关闭玻璃、触控目标）；HarmonyOS ArkTS 89 个数值 Token + 4 主题 + 动效曲线对拍通过。
+- Debug 性能诊断中心：新增 `performance_diagnostics.dart`（帧耗时/RSS 环形缓冲、Widget 重建统计、操作耗时、图片/音频缓存统计、JSON 导出），`COUNTDOWN_DIAGNOSTICS` 编译开关 + `kDebugMode` 双重门禁，Release 完全 no-op；新增 5 项测试。
+- 兼容性实验室：新增 8 个 canonical/SHA-256 向量与 4 个日期语义向量，Python/Dart/JS-ArkTS 兼容侧三方通过；Kotlin Wear 测试源码就绪但本机未执行；新增 `tool/compat/run_compat_lab.py` 与独立 CI 模板 `tool/ci/compat-lab-workflow.yml`。
+- 运行时证据：新增 `tool/verification/runtime_evidence.py` 校验器、`assemble_manifest.py`、独立五平台运行时工作流模板与 `docs/evidence/runtime/host-vm-2026-12-30/manifest.json`（五平台全部 blocked，如实记录缺 clang++/GTK3、Android SDK、Xcode、Windows 主机）。
+- Wear OS：新增最近事件快速切换条与 `WearQuickSwitch` 纯逻辑/测试源码；CI 模板扩展 round/square 模拟器矩阵与离线重启截图；本机无 JDK17/Android SDK，未编译、未运行。
+- HarmonyOS：设计 Token 扩展后 OpenHarmony 公共 SDK 预检重新编译成功（unsigned HAP，deviceRun=not-run）；官方 HarmonyOS SDK/签名/安装/真机仍未验收。
+- 文档：新增 `docs/MAINTENANCE_REPORT_2026-12-30_ROUND11.md`、`docs/benchmarks/round11/*`、`tool/verification/README.md`；更新 PLATFORM_ACCEPTANCE、DESIGN_TOKENS、ADAPTIVE_DISPLAY_ARCHITECTURE。
+
 ### 稳定维护（第十轮：统一设备能力、阔直板/大折叠/三折叠、Wear OS 独立工程与跨端同步）
 
 - 统一设备能力架构：新增 `device_capability.dart`、`display_topology.dart`、`adaptive_display_engine.dart`；屏幕/折叠/手表/窗口能力与布局决策分离；外屏强制单栏；半折叠桌面姿态、低高度、可用宽度不足与面板不足逐级回退；折痕间距 `max(creaseGap, 12)`。

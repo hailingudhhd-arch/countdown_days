@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "description": "Cross-language compatibility vectors: Python, Dart, JS/ArkTS-compatible, Kotlin must produce identical canonical JSON, SHA-256, and date semantics.",
+  "canonicalization": "recursive key sort, compact separators, UTF-8, non-ASCII preserved, lowercase hex SHA-256",
+  "vectors": [
+    {
+      "name": "event-timed-offset",
+      "kind": "event",
+      "file": "../valid/countdown-event-timed-offset.json",
+      "canonical": "{\"allDay\":false,\"colorValue\":4280366035,\"createdAt\":\"2026-12-29T08:00:00+08:00\",\"emoji\":\"🌏\",\"id\":\"offset-1\",\"isPinned\":false,\"repeatRule\":\"none\",\"targetAt\":\"2027-01-01T00:00:00+08:00\",\"title\":\"带时区发布\"}",
+      "sha256": "34c4fe64fdcf12eeb04e62b9945c0ccfb2a950eb8832768d91b9849ffdfb5248"
+    },
+    {
+      "name": "event-allday-utc",
+      "kind": "event",
+      "file": "../valid/countdown-event-allday-utc.json",
+      "canonical": "{\"allDay\":true,\"colorValue\":4285096100,\"createdAt\":\"2026-12-29T08:00:00Z\",\"emoji\":\"📅\",\"id\":\"allday-utc-1\",\"isPinned\":false,\"repeatRule\":\"yearly\",\"targetAt\":\"2027-01-01T00:00:00Z\",\"title\":\"全天日期保留\"}",
+      "sha256": "82ee92c9372961d9743c516513e3b8466162734cb1a846dc1eb9c9ad2b29047d"
+    },
+    {
+      "name": "event-with-milestones",
+      "kind": "event",
+      "file": "../valid/countdown-event-with-milestones.json",
+      "canonical": "{\"allDay\":false,\"colorValue\":4280391411,\"createdAt\":\"2026-12-29T08:00:00+08:00\",\"emoji\":\"⌛️\",\"id\":\"milestone-vector-1\",\"isPinned\":true,\"milestones\":[{\"label\":\"100 天\",\"targetAt\":\"2027-02-09T09:30:00+08:00\"},{\"label\":\"周年\",\"targetAt\":\"2028-06-01T09:30:00+08:00\"}],\"note\":\"包含 \\\"引号\\\" 与换行\\n第二行\",\"repeatRule\":\"yearly\",\"targetAt\":\"2027-06-01T09:30:00+08:00\",\"title\":\"里程碑与 Unicode ⌛️\"}",
+      "sha256": "f9b6ce087221c64dff327dd412c86f549dfb6e11349f3a226abfe65d97b04caa"
+    },
+    {
+      "name": "store-v2",
+      "kind": "store",
+      "file": "../valid/countdown-store-v2.json",
+      "canonical": "{\"events\":[{\"allDay\":true,\"colorValue\":4285096100,\"createdAt\":\"2026-12-01T09:30:00.000\",\"emoji\":\"🎉\",\"id\":\"sample-all-day\",\"isPinned\":true,\"milestones\":[{\"label\":\"排练\",\"targetAt\":\"2026-12-31T00:00:00.000\"}],\"note\":\"跨年计划和年度回顾\",\"repeatRule\":\"yearly\",\"targetAt\":\"2027-01-01T00:00:00.000\",\"title\":\"新年倒计时\"},{\"allDay\":false,\"colorValue\":4280366035,\"createdAt\":\"2026-12-29T08:00:00.000\",\"emoji\":\"🚀\",\"id\":\"sample-timed\",\"isPinned\":false,\"repeatRule\":\"none\",\"targetAt\":\"2027-03-15T14:30:00.000\",\"title\":\"产品发布\"}],\"integrity\":{\"algorithm\":\"sha256\",\"digest\":\"33e7888a961fce0322e6376f750fb98b9300ac001febda8819b8d06c34d69e24\"},\"schemaVersion\":2}",
+      "sha256": "e0ae2fe77efee3aa6f1ecae44894cc98673532d4c66bee6ddb6b794d92ff8580"
+    },
+    {
+      "name": "full-backup-manifest",
+      "kind": "manifest",
+      "file": "../valid/full-backup-manifest.json",
+      "canonical": "{\"appName\":\"倒数日\",\"appVersion\":\"1.0.0+1\",\"audioCount\":1,\"coverCount\":1,\"createdAt\":\"2026-12-29T02:00:00.000Z\",\"dataFiles\":[{\"byteSize\":676,\"path\":\"countdowns.json\",\"required\":true,\"role\":\"events\",\"sha256\":\"618f5b78544e2f4ad61230948d41a0e6a28d5dcff39cfffb6bb98383e3a8f5ad\"},{\"byteSize\":25,\"path\":\"pet-companion.v1.json\",\"required\":true,\"role\":\"pet\",\"sha256\":\"a4a9281bf07b526dbbd2d2c756a436cf6dd3a141055a2d7ff98d9a4082ef8dd7\"},{\"byteSize\":22,\"path\":\"glass-settings.v1.json\",\"required\":true,\"role\":\"settings\",\"sha256\":\"275b586bee758571c51a6146b5ed2c5a954712cf043c06c74eb545f2f7a4fed9\"}],\"eventCount\":2,\"format\":\"countdown-days-full-backup\",\"formatVersion\":2,\"moduleRevisions\":{\"events\":\"618f5b78544e2f4ad61230948d41a0e6a28d5dcff39cfffb6bb98383e3a8f5ad\",\"pet\":\"a4a9281bf07b526dbbd2d2c756a436cf6dd3a141055a2d7ff98d9a4082ef8dd7\",\"settings\":\"275b586bee758571c51a6146b5ed2c5a954712cf043c06c74eb545f2f7a4fed9\"},\"references\":[{\"from\":\"sample-all-day\",\"to\":\"assets/covers/sample-all-day.jpg\",\"type\":\"event_cover\"},{\"from\":\"sample-timed\",\"to\":\"assets/audio/sample-timed.mp3\",\"type\":\"event_sound\"}],\"resourceFiles\":[{\"byteSize\":13,\"path\":\"assets/covers/sample-all-day.jpg\",\"required\":false,\"role\":\"cover\",\"sha256\":\"60c65a30689df94fb07714beda0e0314ecb03a67906e24be94b1c87de322d7bf\"},{\"byteSize\":13,\"path\":\"assets/audio/sample-timed.mp3\",\"required\":false,\"role\":\"audio\",\"sha256\":\"c8c89a7283fe10583f08619ed19d685da4a31d2d378e15d2487e62453f022305\"}],\"snapshotAttempt\":1}",
+      "sha256": "a2a00c5cec632c37a22262b4edfcc3ba611eb2f956bbd4604333d0982fc6d053"
+    },
+    {
+      "name": "sync-envelope-incremental",
+      "kind": "sync",
+      "file": "../valid/sync-envelope-incremental.json",
+      "canonical": "{\"baseRevision\":4,\"chunkCount\":1,\"chunkIndex\":0,\"conflicts\":[{\"conflictId\":\"conflict-1\",\"eventId\":\"wear-shared-1\",\"localEvent\":{\"allDay\":true,\"colorValue\":4285096100,\"createdAt\":\"2026-05-01T08:00:00.000\",\"emoji\":\"📅\",\"id\":\"wear-legacy-1\",\"isPinned\":false,\"repeatRule\":\"none\",\"targetAt\":\"2026-06-01T00:00:00.000\",\"title\":\"旧手表记录\"},\"localRevision\":3,\"remoteEvent\":{\"allDay\":false,\"colorValue\":4280391411,\"createdAt\":\"2026-12-29T09:00:00.000+08:00\",\"emoji\":\"⌚\",\"id\":\"wear-future-1\",\"isPinned\":false,\"repeatRule\":\"yearly\",\"targetAt\":\"2027-01-01T09:00:00.000+08:00\",\"title\":\"手表新增\"},\"remoteRevision\":4,\"resolution\":\"pending\"}],\"deletedEventIds\":[\"wear-legacy-0\"],\"deviceId\":\"wear-sim-round-01\",\"eventRevisions\":{\"wear-future-1\":{\"deviceId\":\"wear-sim-round-01\",\"revision\":5,\"updatedAt\":\"2026-12-29T09:00:00.000Z\"}},\"events\":[{\"allDay\":false,\"colorValue\":4280391411,\"createdAt\":\"2026-12-29T09:00:00.000+08:00\",\"emoji\":\"⌚\",\"id\":\"wear-future-1\",\"isPinned\":false,\"repeatRule\":\"yearly\",\"targetAt\":\"2027-01-01T09:00:00.000+08:00\",\"title\":\"手表新增\"}],\"format\":\"countdown-days-sync-envelope\",\"fullSnapshot\":false,\"generatedAt\":\"2026-12-29T09:00:00.000Z\",\"payloadSha256\":\"6a0274066080403a3f62e0bdf3621b4a6eb77b804fa33be3815a0275df94d0b7\",\"pendingOps\":[{\"baseRevision\":4,\"createdAt\":\"2026-12-29T09:00:00.000Z\",\"event\":{\"allDay\":false,\"colorValue\":4280391411,\"createdAt\":\"2026-12-29T09:00:00.000+08:00\",\"emoji\":\"⌚\",\"id\":\"wear-future-1\",\"isPinned\":false,\"repeatRule\":\"yearly\",\"targetAt\":\"2027-01-01T09:00:00.000+08:00\",\"title\":\"手表新增\"},\"eventId\":\"wear-future-1\",\"opId\":\"op-1\",\"type\":\"upsert\"}],\"protocolVersion\":2,\"resources\":[{\"byteSize\":12345,\"path\":\"assets/sounds/alert.wav\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}],\"revision\":5,\"schemaVersion\":2,\"sourcePlatform\":\"wearos\",\"tombstones\":[{\"deletedAt\":\"2026-12-29T09:00:00.000Z\",\"deviceId\":\"wear-sim-round-01\",\"eventId\":\"wear-legacy-0\",\"revision\":5}],\"transferId\":\"transfer-0001\"}",
+      "sha256": "00196ad36388546cbde98d8c4c32f58403114ac416a3ba4a05b971439a15c59b"
+    },
+    {
+      "name": "design-tokens",
+      "kind": "design-tokens",
+      "file": "../../contracts/design-tokens.json",
+      "canonical": "{\"accessibility\":{\"highContrast\":{\"disableGlass\":true,\"minimumContrastRatio\":7,\"outlineWidth\":2,\"scrimAlpha\":0.64},\"minimumTouchTarget\":48,\"reduceMotion\":{\"crossFadeOnly\":true,\"disableParallax\":true,\"disableShaderMotion\":true,\"durationScale\":0.01},\"textScaling\":{\"maxScale\":2,\"minScale\":0.85,\"supported\":[0.85,1,1.15,1.3,1.5,2]},\"wearMinimumTouchTarget\":40},\"brandHighlight\":[\"#66FFFFFF\",\"#00FFFFFF\"],\"breakpoints\":{\"compactTabletMinWidth\":600,\"desktopMinWidth\":1200,\"eventGridMinWidth\":1360,\"homeHeaderHeight\":72,\"keyboardVisibilityThreshold\":80,\"minimumAvailableHeightForExtendedRail\":520,\"minimumContentHeightForEditorSidePanel\":420,\"minimumContentHeightForEventGrid\":480,\"minimumContentHeightForMultiPaneHome\":460,\"minimumContentHeightForSplitCalendar\":360,\"minimumWindowHeightForEditorSidePanel\":492,\"minimumWindowHeightForEventGrid\":620,\"minimumWindowHeightForMultiPaneHome\":560,\"minimumWindowHeightForSplitCalendar\":480,\"mobileNavigationBarHeight\":80,\"tabletMinWidth\":840},\"deviceProfiles\":{\"largeDisplay\":{\"cardRadius\":30,\"contentMaxWidth\":1720,\"density\":\"comfortable\",\"glassTier\":\"high\",\"minimumTouchTarget\":44,\"motionCurve\":\"emphasized\",\"pageHorizontal\":20,\"shadowTier\":\"card\"},\"standard\":{\"cardRadius\":30,\"contentMaxWidth\":1720,\"density\":\"comfortable\",\"glassTier\":\"high\",\"minimumTouchTarget\":44,\"motionCurve\":\"standard\",\"pageHorizontal\":20,\"shadowTier\":\"card\"},\"wear\":{\"bodySizeSp\":14,\"bottomPaddingRound\":32,\"cardRadius\":22,\"glassTier\":\"none\",\"horizontalPaddingRound\":28,\"horizontalPaddingSquare\":15,\"minimumTouchTarget\":40,\"motionCurve\":\"exit\",\"shadowTier\":\"wear\",\"titleSizeSp\":18,\"topPaddingRound\":28,\"usesBlur\":false,\"usesFlatOled\":true},\"wideSlabLandscape\":{\"cardRadius\":24,\"contentMaxWidth\":760,\"density\":\"compact\",\"glassTier\":\"balanced\",\"minimumTouchTarget\":44,\"motionCurve\":\"standard\",\"pageHorizontal\":14,\"shadowTier\":\"low\"},\"wideSlabPortrait\":{\"cardRadius\":26,\"contentMaxWidth\":460,\"density\":\"comfortable\",\"glassTier\":\"balanced\",\"minimumTouchTarget\":44,\"motionCurve\":\"standard\",\"pageHorizontal\":16,\"shadowTier\":\"low\"}},\"elevation\":{\"card\":{\"alpha\":0.14,\"blur\":24,\"offsetY\":8},\"dialog\":{\"alpha\":0.22,\"blur\":40,\"offsetY\":18},\"low\":{\"alpha\":0.08,\"blur\":12,\"offsetY\":2},\"none\":{\"alpha\":0,\"blur\":0,\"offsetY\":0},\"scrimAlpha\":0.32,\"wear\":{\"alpha\":0,\"blur\":0,\"offsetY\":0}},\"liquidGlassFallback\":{\"balancedBlurScale\":0.65,\"enabled\":true,\"honorsSystemDisableAnimations\":true,\"lowTierBlurSigma\":0,\"lowTierFillAlpha\":0.94,\"lowTierMotionScale\":0,\"lowTierShadowLayers\":0,\"minCpuCoresForShader\":6,\"minMemoryMbForShader\":6144},\"motion\":{\"countdownSwitchForwardMs\":180,\"countdownSwitchReverseMs\":140,\"hoverMs\":180,\"pageForwardMs\":240,\"pageReverseMs\":200,\"pressMs\":140},\"motionCurves\":{\"emphasized\":[0.2,0,0,1],\"exit\":[0.4,0,1,1],\"linear\":[0,0,1,1],\"spring\":{\"damping\":28,\"mass\":1,\"stiffness\":380},\"standard\":[0.2,0,0,1]},\"radii\":{\"badge\":15,\"card\":30,\"dialog\":28,\"header\":30,\"listTile\":20,\"pill\":999,\"popupMenu\":20,\"sheetTop\":30,\"snackBar\":18},\"spacing\":{\"card\":16,\"pageHorizontal\":20},\"spacingScale\":{\"lg\":16,\"md\":12,\"sm\":8,\"xl\":24,\"xs\":4,\"xxl\":32},\"themes\":{\"aurora\":{\"gradient\":[\"#6558F5\",\"#9A6BFF\",\"#FF8DB8\"],\"label\":\"极光\",\"seed\":\"#6558F5\",\"stops\":[0,0.52,1]},\"mint\":{\"gradient\":[\"#008A6C\",\"#2AC7A0\",\"#B6F2D9\"],\"label\":\"薄荷\",\"seed\":\"#008F70\",\"stops\":[0,0.55,1]},\"ocean\":{\"gradient\":[\"#0068C9\",\"#27A8FF\",\"#7BE8F2\"],\"label\":\"海湾\",\"seed\":\"#0077D9\",\"stops\":[0,0.54,1]},\"sunset\":{\"gradient\":[\"#E2552B\",\"#FF914D\",\"#FFD36E\"],\"label\":\"落日\",\"seed\":\"#D95F2B\",\"stops\":[0,0.55,1]}},\"tokenSetRevision\":2,\"typography\":{\"appBarTitleLetterSpacing\":-0.4,\"appBarTitleSize\":22,\"appBarTitleWeight\":\"w800\"},\"typographyScale\":{\"body\":{\"letterSpacing\":0,\"lineHeight\":22,\"size\":15,\"weight\":\"w400\"},\"caption\":{\"letterSpacing\":0.1,\"lineHeight\":16,\"size\":12,\"weight\":\"w500\"},\"display\":{\"letterSpacing\":-0.8,\"lineHeight\":40,\"size\":34,\"weight\":\"w800\"},\"headline\":{\"letterSpacing\":-0.6,\"lineHeight\":32,\"size\":26,\"weight\":\"w800\"},\"overline\":{\"letterSpacing\":0.6,\"lineHeight\":14,\"size\":11,\"weight\":\"w700\"},\"subtitle\":{\"letterSpacing\":-0.1,\"lineHeight\":24,\"size\":17,\"weight\":\"w600\"},\"title\":{\"letterSpacing\":-0.4,\"lineHeight\":28,\"size\":22,\"weight\":\"w800\"}},\"version\":1}",
+      "sha256": "b0b0cc20d5f95d6bf779e51c10b22a16c584b769c710b48dedfbd12b488f78dc"
+    },
+    {
+      "name": "canonical-unicode",
+      "kind": "canonical-json",
+      "file": "canonical-unicode.json",
+      "canonical": "{\"a\":{\"emoji\":\"⌚\",\"nested\":[3,2,1],\"β\":\"希腊字母\"},\"boolFalse\":false,\"boolTrue\":true,\"emptyArr\":[],\"emptyObj\":{},\"integer\":4280391411,\"negative\":-42,\"nullValue\":null,\"unicodeEscape\":\"line1\\nline2\\t\\\"quote\\\"\\\\slash\",\"z\":\"最后\"}",
+      "sha256": "e31d7b6059f7894a2609c0a10f94d198a0ef1468a76c1d6a1ade3a958ac871a3"
+    }
+  ],
+  "dateSemantics": [
+    {
+      "name": "offset-plus-8",
+      "input": "2027-01-01T00:00:00+08:00",
+      "allDay": false,
+      "repeatRule": "none",
+      "epochMs": 1798732800000,
+      "utcIso": "2026-12-31T16:00:00.000Z",
+      "dateKey": "2027-01-01",
+      "milestones": [],
+      "milestoneOffsets": []
+    },
+    {
+      "name": "utc-z",
+      "input": "2027-01-01T00:00:00Z",
+      "allDay": true,
+      "repeatRule": "yearly",
+      "epochMs": 1798761600000,
+      "utcIso": "2027-01-01T00:00:00.000Z",
+      "dateKey": "2027-01-01",
+      "milestones": [],
+      "milestoneOffsets": []
+    },
+    {
+      "name": "milestones-offset",
+      "input": "2027-06-01T09:30:00+08:00",
+      "allDay": false,
+      "repeatRule": "yearly",
+      "epochMs": 1811813400000,
+      "utcIso": "2027-06-01T01:30:00.000Z",
+      "dateKey": "2027-06-01",
+      "milestones": [
+        {
+          "label": "100 天",
+          "targetAt": "2027-02-09T09:30:00+08:00"
+        },
+        {
+          "label": "周年",
+          "targetAt": "2028-06-01T09:30:00+08:00"
+        }
+      ],
+      "milestoneOffsets": [
+        {
+          "label": "100 天",
+          "offsetMs": -9676800000
+        },
+        {
+          "label": "周年",
+          "offsetMs": 31622400000
+        }
+      ]
+    },
+    {
+      "name": "negative-offset",
+      "input": "2026-12-31T23:30:00-05:00",
+      "allDay": false,
+      "repeatRule": "none",
+      "epochMs": 1798777800000,
+      "utcIso": "2027-01-01T04:30:00.000Z",
+      "dateKey": "2026-12-31",
+      "milestones": [],
+      "milestoneOffsets": []
+    }
+  ]
+}

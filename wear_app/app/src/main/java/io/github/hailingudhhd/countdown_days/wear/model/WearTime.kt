@@ -81,6 +81,29 @@ data class WearHomeSnapshot(
     val milestones: List<MilestoneEntry>,
 )
 
+object WearQuickSwitch {
+    /** Pure helper for the wrist home quick-switch strip; null selects today's default. */
+    fun resolve(
+        defaultToday: TodayCountdown,
+        recent: List<Pair<WearEvent, Long?>>,
+        index: Int?,
+    ): TodayCountdown {
+        if (index == null || index !in recent.indices) return defaultToday
+        val (event, days) = recent[index]
+        return TodayCountdown(
+            event = event,
+            days = days,
+            headline = when {
+                days == null -> "日期待定"
+                days == 0L -> "就是今天"
+                days > 0L -> "还有 $days 天"
+                else -> "已过 ${-days} 天"
+            },
+            subline = "${event.emoji} ${event.title}",
+        )
+    }
+}
+
 object WearHomePlanner {
     fun build(
         events: List<WearEvent>,

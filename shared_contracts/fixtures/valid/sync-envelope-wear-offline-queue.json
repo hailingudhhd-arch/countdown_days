@@ -47,5 +47,13 @@
   "transferId": "transfer-0002",
   "chunkIndex": 0,
   "chunkCount": 1,
-  "payloadSha256": "005528950ef0fd3a7a4a0f197cfc1ad8905ebeca72c5cebbda41009780c8b606"
+  "payloadSha256": "84912d0a22468b64980591a70aa8d2153561af3d8387b830e31337a9eee868fe",
+  "eventRevisions": {
+    "wear-legacy-1": {
+      "revision": 1,
+      "deviceId": "wear-sim-square-02",
+      "updatedAt": "2026-12-29T09:00:00.000Z"
+    }
+  },
+  "tombstones": []
 }

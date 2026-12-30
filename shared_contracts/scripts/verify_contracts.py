@@ -63,6 +63,27 @@ def expect_invalid(validator, document, label: str) -> None:
         fail(f"{label} should fail schema validation")
 
 
+SYNC_PAYLOAD_KEYS = (
+    "schemaVersion",
+    "sourcePlatform",
+    "baseRevision",
+    "revision",
+    "events",
+    "deletedEventIds",
+    "pendingOps",
+    "conflicts",
+    "resources",
+)
+
+
+def sync_payload(doc):
+    payload = {key: doc[key] for key in SYNC_PAYLOAD_KEYS}
+    if doc.get("schemaVersion", 2) >= 2:
+        payload["eventRevisions"] = doc.get("eventRevisions", {})
+        payload["tombstones"] = doc.get("tombstones", [])
+    return payload
+
+
 def main() -> None:
     contract = load(ROOT / "contracts" / "platform-contract.json")
     event_schema = load(SCHEMAS / "countdown-event.schema.json")
@@ -116,6 +137,11 @@ def main() -> None:
         fail("sync operation types disagree with contract")
     if sync_schema["properties"]["conflicts"]["items"]["properties"]["resolution"]["enum"] != sync_contract["conflictResolutions"]:
         fail("sync conflict resolutions disagree with contract")
+    for key in ("eventRevisions", "tombstones", "retryPolicy", "idempotency", "deviceIdentity"):
+        if key not in sync_contract:
+            fail(f"sync contract missing {key}")
+        if key in ("eventRevisions", "tombstones") and key not in sync_schema["properties"]:
+            fail(f"sync schema missing {key}")
 
     # Valid fixtures: schema + semantics.
     store_v2 = load(VALID / "countdown-store-v2.json")
@@ -209,17 +235,6 @@ def main() -> None:
     # Cross-device sync envelopes: schema shape, canonical digest, conflict
     # semantics, chunk bounds, and legacy schemaVersion=1 upcast.
     sync_validator = validators["sync"]
-    sync_payload_keys = (
-        "schemaVersion",
-        "sourcePlatform",
-        "baseRevision",
-        "revision",
-        "events",
-        "deletedEventIds",
-        "pendingOps",
-        "conflicts",
-        "resources",
-    )
     sync_names = (
         "sync-envelope-incremental.json",
         "sync-envelope-wear-offline-queue.json",
@@ -232,9 +247,32 @@ def main() -> None:
             fail(f"{name} revision regressed")
         if doc["chunkIndex"] >= doc["chunkCount"]:
             fail(f"{name} chunk index is outside chunk count")
-        payload = {key: doc[key] for key in sync_payload_keys}
-        if doc["payloadSha256"] != digest(payload):
+        if doc["schemaVersion"] >= 2 and (
+            "eventRevisions" not in doc or "tombstones" not in doc
+        ):
+            fail(f"{name} must declare eventRevisions and tombstones")
+        if doc["payloadSha256"] != digest(sync_payload(doc)):
             fail(f"{name} payload digest does not match canonical payload")
+        for event_id, metadata in doc.get("eventRevisions", {}).items():
+            if not event_id or not isinstance(metadata, dict):
+                fail(f"{name} invalid eventRevisions entry")
+            if not isinstance(metadata.get("revision"), int) or metadata["revision"] < 1:
+                fail(f"{name} eventRevisions revision must be positive")
+            if not metadata.get("deviceId"):
+                fail(f"{name} eventRevisions deviceId is required")
+            if not DATE_TIME.match(metadata.get("updatedAt", "")):
+                fail(f"{name} eventRevisions updatedAt is malformed")
+        tombstone_ids = []
+        for tombstone in doc.get("tombstones", []):
+            tombstone_ids.append(tombstone.get("eventId"))
+            if not isinstance(tombstone.get("revision"), int) or tombstone["revision"] < 1:
+                fail(f"{name} tombstone revision must be positive")
+            if not tombstone.get("deviceId"):
+                fail(f"{name} tombstone deviceId is required")
+            if not DATE_TIME.match(tombstone.get("deletedAt", "")):
+                fail(f"{name} tombstone deletedAt is malformed")
+        if len(tombstone_ids) != len(set(tombstone_ids)):
+            fail(f"{name} tombstones must be unique by eventId")
         for event in doc["events"]:
             expect_valid(validators["event"], event, f"{name} event {event.get('id')}")
         for op in doc["pendingOps"]:
@@ -252,7 +290,9 @@ def main() -> None:
         fail("legacy sync fixture must use schemaVersion=1")
     upcast = json.loads(json.dumps(legacy))
     upcast["schemaVersion"] = 2
-    upcast["payloadSha256"] = digest({key: upcast[key] for key in sync_payload_keys})
+    upcast["eventRevisions"] = {}
+    upcast["tombstones"] = []
+    upcast["payloadSha256"] = digest(sync_payload(upcast))
     expect_valid(sync_validator, upcast, "legacy v1 upcast to v2")
     if upcast["events"] != legacy["events"]:
         fail("legacy v1 migration must not rewrite event fields")
@@ -273,8 +313,7 @@ def main() -> None:
     for name in ("sync-envelope-bad-digest.json", "sync-envelope-bad-chunk.json"):
         doc = load(INVALID / name)
         expect_valid(sync_validator, doc, f"{name} (shape)")
-        payload = {key: doc[key] for key in sync_payload_keys}
-        if doc["payloadSha256"] == digest(payload):
+        if doc["payloadSha256"] == digest(sync_payload(doc)):
             fail(f"{name} should not contain a matching payload digest")
         if name.endswith("bad-chunk.json") and doc["chunkIndex"] < doc["chunkCount"]:
             fail("sync-envelope-bad-chunk.json should violate chunk bounds")

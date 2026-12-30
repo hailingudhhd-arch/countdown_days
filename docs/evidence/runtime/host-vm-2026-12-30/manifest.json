@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-30T00:00:00Z",
+  "commit": "uncommitted-round11-working-tree",
+  "host": {
+    "environmentId": "vm",
+    "os": "linux",
+    "note": "Only execution environment available; no GUI desktop session, no Android SDK, no Xcode/Windows host."
+  },
+  "platforms": [
+    {
+      "platform": "linux",
+      "status": "blocked",
+      "reason": "Linux desktop runtime smoke not executed: flutter build linux fails because clang++ and GTK 3 development headers are absent; see linux_build_attempt.log. Host has xvfb-run/xdotool/import but no built binary.",
+      "evidence": [
+        "environment.txt",
+        "flutter_doctor.txt",
+        "linux_build_attempt.log"
+      ]
+    },
+    {
+      "platform": "android",
+      "status": "blocked",
+      "reason": "No Android SDK, adb, emulator or Wear OS emulator in this Linux VM; APK install/launch/storage/audio runtime checks cannot be produced here."
+    },
+    {
+      "platform": "ios",
+      "status": "blocked",
+      "reason": "Requires macOS host with Xcode and an iOS Simulator; current environment is Linux only."
+    },
+    {
+      "platform": "windows",
+      "status": "blocked",
+      "reason": "Requires a Windows host to build/install/upgrade/uninstall the Windows package; current environment is Linux only."
+    },
+    {
+      "platform": "macos",
+      "status": "blocked",
+      "reason": "Requires a macOS host for sandbox/file-permission runtime checks; current environment is Linux only."
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "environment.txt",
+      "sha256": "3d34ddd70fb28468cecb37397d4cd8c5380a03a880c91ad94389ea0683b2eb16"
+    },
+    {
+      "path": "flutter_doctor.txt",
+      "sha256": "7e44caf5bf292b60b8e1944724b26af7d85fa0c41f57226bf71ad989c0c72c2e"
+    },
+    {
+      "path": "linux_build_attempt.log",
+      "sha256": "6cc66eaf1bdce35af08956645fae66b491aa2721437a239e7d43d8e59d948d75"
+    }
+  ]
+}

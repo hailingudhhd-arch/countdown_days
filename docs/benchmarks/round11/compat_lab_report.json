@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-30T00:00:00Z",
+  "vectorsSha256": "28b2a41045d9c7a059364c3a9ecf92a264be6aabec65fa3fd456e5e9f7d0578a",
+  "vectorsCount": 8,
+  "platforms": {
+    "python": "executed",
+    "dartFlutter": "executed",
+    "jsArktsCompatible": "executed",
+    "kotlinWear": "source-added-not-executed-in-this-host (needs JDK17+Android SDK)"
+  },
+  "checks": [
+    {
+      "name": "python-reference",
+      "command": [
+        "python3",
+        "shared_contracts/scripts/verify_compat_vectors.py"
+      ],
+      "exitCode": 0,
+      "stdout": "PASS compat vectors (python): 12 checks\n",
+      "stderr": ""
+    },
+    {
+      "name": "js-arkts-compatible",
+      "command": [
+        "node",
+        "harmony_app/scripts/verify_compat_vectors.mjs"
+      ],
+      "exitCode": 0,
+      "stdout": "PASS compat vectors (js/arkts-compatible): 13 checks\n",
+      "stderr": ""
+    },
+    {
+      "name": "dart-flutter",
+      "command": [
+        "flutter",
+        "test",
+        "--no-pub",
+        "test/contracts/cross_language_compat_test.dart"
+      ],
+      "exitCode": 0,
+      "stdout": "00:00 +0: loading /home/user/Doubao/chats/38450788656343298/countdown_days/test/contracts/cross_language_compat_test.dart\n00:00 +0: compat vectors: canonical JSON and SHA-256 match Python/JS\n00:00 +1: compat vectors: date semantics match Python/JS\n00:00 +2: compat vectors: sync fixture payload digest matches envelope\n00:00 +3: All tests passed!\n",
+      "stderr": ""
+    },
+    {
+      "name": "shared-contracts-python",
+      "command": [
+        "python3",
+        "shared_contracts/scripts/verify_contracts.py"
+      ],
+      "exitCode": 0,
+      "stdout": "PASS shared contracts: schemas aligned, 9 valid fixtures and 8 invalid fixtures checked\n",
+      "stderr": ""
+    }
+  ],
+  "passed": true
+}

@@ -32,6 +32,10 @@ jobs:
         run: .contract-venv/bin/python shared_contracts/scripts/verify_contracts.py
       - name: Verify HarmonyOS contract vectors (Node)
         run: node harmony_app/scripts/verify_contract_logic.mjs
+      - name: Verify cross-language compatibility vectors (Python + JS/ArkTS)
+        run: |
+          python3 shared_contracts/scripts/verify_compat_vectors.py
+          node harmony_app/scripts/verify_compat_vectors.mjs
       - name: Verify ArkUI design token parity (Node)
         run: node harmony_app/scripts/verify_design_tokens.mjs
       - name: Verify HarmonyOS Stage project static constraints

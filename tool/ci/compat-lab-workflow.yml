@@ -1,0 +1,66 @@
+# Pending activation: copy to .github/workflows/compat-lab.yml with a token
+# that has the `workflow` scope. Kept separate from ci.yml so a compatibility
+# lab or Wear/Harmony failure cannot break the existing five-platform build.
+name: Cross-Language Data Compatibility Lab
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-lab-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compat-vectors:
+    name: Python / Dart / JS-ArkTS golden vector parity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Python schema validator
+        run: python3 -m pip install --disable-pip-version-check jsonschema
+      - uses: ./.github/actions/setup-toolchain
+      - run: flutter pub get
+      - name: Run compatibility lab (Python + Node/ArkTS-compatible + Dart)
+        run: python3 tool/compat/run_compat_lab.py
+      - name: Verify schema and all shared fixtures
+        run: python3 shared_contracts/scripts/verify_contracts.py
+      - name: Upload compat lab report and golden vectors
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compat-lab-report
+          path: |
+            build/compat/lab_report.json
+            shared_contracts/fixtures/compat/vectors.json
+          if-no-files-found: error
+
+  wear-kotlin-vectors:
+    name: Kotlin Wear canonical JSON / SHA-256 / date vector test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run Wear JVM tests (including WearCompatVectorsTest)
+        working-directory: wear_app
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon testDebugUnitTest
+      - name: Upload Wear test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wear-compat-test-report
+          path: wear_app/app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore

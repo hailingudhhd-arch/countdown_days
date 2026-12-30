@@ -61,3 +61,10 @@ DisplaySnapshot（窗口尺寸、DPR、文字缩放、内边距、viewInsets、D
 ## 4. 验证边界
 
 主机 Widget 测试与 golden 只证明逻辑布局、列数、折痕间距、文本保持和渲染基准；**不能代替**真实三折叠/大折叠/阔直板/手表设备的折痕传感器、转轴姿态、窗口连续缩放、GPU 帧时间与触控体验验收。真机验收清单见 `docs/PLATFORM_ACCEPTANCE.md` 第 9 节。
+
+## 第十一轮：统一能力快照与仲裁
+
+- 新增 `lib/app/device_capability_snapshot.dart`，布局输入收敛为 `DeviceCapabilitySnapshot`：屏幕几何、窗口尺寸、铰链/折痕（DisplayFeature）、姿态、输入设备、系统特性、决策日志与指纹。
+- 仲裁优先级固定为：`physicalDisplay`（物理显示/铰链/外接显示）> `systemWindow`（系统窗口/分屏/多窗口）> `windowMetrics`（窗口逻辑尺寸/方向）> `appLayoutPolicy`（应用布局策略）。同优先级保留先声明项并记录冲突，每个被覆盖决定均可在 `decisions` 中追溯。
+- `AdaptiveDisplayEngine.resolve` 只消费快照生成 `AdaptiveDisplayPlan`，布局层不判断具体品牌或机型；`DeviceCapabilityHost` 监听 MediaQuery/metrics 实时更新，旋转/分屏/折叠/窗口拖动/外接显示器均递增 revision 并广播事件；`DeviceCapabilitySnapshotScope.maybeOf` 默认可订阅重建。
+- 设备识别负责提供能力，布局引擎负责决定界面；Wear OS 使用独立 `WearLayoutPolicy`，不把手机 UI 缩小塞入手表。

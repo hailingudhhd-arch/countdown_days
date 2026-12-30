@@ -283,3 +283,19 @@
 | A11Y10-01 | 字体缩放/主题/无障碍 | 系统字体缩放 1.3/更大、高对比/深色主题、减少动态效果、屏幕阅读器下关键页面可读可操作 | 部分（textScale 1.3 golden；其余真机未测） |
 
 **第十轮验收结论**：提交 `9a1869c` 的 GitHub Actions Cross-platform CI run `52517238189` 8/8 任务成功（含 Android APK 与五个原平台构建，不代表 Wear/鸿蒙编译）；Flutter 全量测试 520 项（519 通过、1 项 Windows-only 跳过）、覆盖率门槛通过（核心 93.01%、全部 `lib/` 86.18%），共享契约 8 合法/8 非法 fixture、Harmony 契约/Token/静态检查通过；Flutter golden 7 张基准已生成并比对；50k 主机绝对门槛 18 项超限但同机 round6 对照无 CPU 路径回退、热态 RSS 高出同机对照 4.4%，真机 PSS 未测；独立 Wear OS 工程源码/wrapper/测试已补齐但**未编译、未安装、未运行**；手机-手表真实同步、Wear 圆/方模拟器截图、折叠/三折叠/阔直板真机、HarmonyOS 官方 SDK/真机全部未完成。不得把本轮写成“多设备适配验收完成”。
+
+## 10. 第十一轮跨平台工程收敛状态（2026-12-30）
+
+| 验收项 | 本轮状态 | 证据与限制 |
+| --- | --- | --- |
+| 统一设备能力仲裁层 | 代码 + 单测/旋转 Widget 测试通过；真机未验证 | `DeviceCapabilitySnapshot`、优先级/冲突记录、Host 运行时更新；见 `docs/MAINTENANCE_REPORT_2026-12-30_ROUND11.md` |
+| 事件级同步冲突 | Dart/Python/JS 契约通过；Wear Kotlin 未编译 | per-event revision、tombstone、离线队列幂等、重试策略；8 项冲突测试通过 |
+| 50k 内存曲线 | 主机 RSS 基准归档；真机 PSS 未验证 | `docs/benchmarks/round11/memory_curve.json`；三档均无事件对象累积，RSS 仍有小幅正斜率 |
+| 五平台运行时证据 | **全部阻塞，未通过** | `docs/evidence/runtime/host-vm-2026-12-30/manifest.json`；Linux 缺 clang++/GTK3 dev，无 Android SDK/Xcode/Windows 主机 |
+| Wear OS Android 13 模拟器 | **未验证（未编译/未运行）** | 源码已有圆/方屏布局、快速切换、旋钮/触控/实体键、离线缓存；模板扩展 round/square 矩阵，但本机无 JDK17/Android SDK |
+| HarmonyOS 官方 SDK/签名/安装 | **未完成** | 仅 OpenHarmony 5.0.3 公共 SDK 预检 HAP 成功（unsigned、deviceRun=not-run） |
+| 跨语言兼容性实验室 | Python/JS/Dart 通过；Kotlin 源码未执行 | 8 canonical + 4 日期向量；`shared_contracts/fixtures/compat/vectors.json` |
+| Debug 性能诊断中心 | 代码 + 5 项测试通过 | Release 双重门禁关闭；环形缓冲帧/RSS/重建/操作/缓存/JSON 导出 |
+| 设计 Token v2 | 数值对拍通过；真机视觉未验证 | spacing/typography/elevation/motionCurves/accessibility；89 个数值 token + 4 主题 ArkTS 对拍通过 |
+
+**第十一轮验收结论**：本地 Flutter 静态分析与全量测试通过、共享契约与兼容性实验室 Python/JS/Dart 通过；但用户门槛中的 Wear OS 模拟器运行、HarmonyOS 官方 SDK 编译及安装、五平台可复核运行证据在本主机均无法完成，已逐项记录为阻塞/未验证，不得视为通过。

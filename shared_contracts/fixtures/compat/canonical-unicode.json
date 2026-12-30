@@ -1,0 +1,20 @@
+{
+  "z": "最后",
+  "a": {
+    "β": "希腊字母",
+    "emoji": "⌚",
+    "nested": [
+      3,
+      2,
+      1
+    ]
+  },
+  "emptyObj": {},
+  "emptyArr": [],
+  "boolFalse": false,
+  "boolTrue": true,
+  "nullValue": null,
+  "integer": 4280391411,
+  "negative": -42,
+  "unicodeEscape": "line1\nline2\t\"quote\"\\slash"
+}

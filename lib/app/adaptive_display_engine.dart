@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show DisplayFeature;
 
 import 'package:countdown_days/app/device_capability.dart';
+import 'package:countdown_days/app/device_capability_snapshot.dart';
 import 'package:countdown_days/app/display_topology.dart';
 import 'package:countdown_days/app/foldable_capability.dart';
 import 'package:countdown_days/app/responsive_layout.dart';
@@ -13,6 +14,7 @@ enum AdaptivePaneMode { single, dual, triple }
 /// Complete layout decision derived from device capabilities and topology.
 class AdaptiveDisplayPlan {
   const AdaptiveDisplayPlan({
+    required this.snapshot,
     required this.capability,
     required this.topology,
     required this.wideSlab,
@@ -27,6 +29,8 @@ class AdaptiveDisplayPlan {
     required this.goldenSlug,
   });
 
+  /// The single revisioned capability input consumed by this plan.
+  final DeviceCapabilitySnapshot snapshot;
   final DeviceCapability capability;
   final DisplayTopology topology;
   final WideSlabLayout wideSlab;
@@ -69,31 +73,35 @@ class AdaptiveDisplayEngine {
     bool? isSplitScreen,
     bool isResizable = true,
     Size? displaySize,
+    DeviceCapabilitySnapshot? capabilitySnapshot,
+    DeviceCapabilitySignals signals = const DeviceCapabilitySignals(),
   }) {
-    final snapshot =
-        foldSnapshot ??
-        resolveFoldableSnapshot(
-          windowSize: windowSize,
-          displayFeatures: displayFeatures,
-          padding: padding,
-          viewInsets: viewInsets,
-        );
-    final capability = DeviceCapability.resolve(
-      windowSize: windowSize,
-      devicePixelRatio: devicePixelRatio,
-      padding: padding,
-      viewInsets: viewInsets,
-      displayFeatures: displayFeatures,
-      foldSnapshot: snapshot,
-      foldRole: foldRole,
-      isWatch: isWatch,
-      watchShape: watchShape,
-      isMultiWindow: isMultiWindow,
-      isSplitScreen: isSplitScreen,
-      isResizable: isResizable,
-      displaySize: displaySize,
-    );
-    final topology = DisplayTopology.fromCapability(capability, snapshot);
+    final usableSnapshot =
+        capabilitySnapshot != null &&
+            capabilitySnapshot.windowSize == windowSize
+        ? capabilitySnapshot
+        : DeviceCapabilitySnapshotArbiter.resolve(
+            input: DeviceCapabilityInput(
+              windowSize: windowSize,
+              displaySize: displaySize,
+              devicePixelRatio: devicePixelRatio,
+              padding: padding,
+              viewInsets: viewInsets,
+              displayFeatures: displayFeatures,
+              foldSnapshot: foldSnapshot,
+              foldRole: foldRole,
+              isWatch: isWatch,
+              watchShape: watchShape,
+              isMultiWindow: isMultiWindow,
+              isSplitScreen: isSplitScreen,
+              isResizable: isResizable,
+              textScale: textScale,
+              signals: signals,
+            ),
+          );
+    final capability = usableSnapshot.capability;
+    final topology = usableSnapshot.topology;
+    final snapshot = usableSnapshot.foldSnapshot;
     final wideSlab = capability.screen.wideSlab;
     final base = ResponsiveLayout.fromWidth(
       windowSize.width,
@@ -111,7 +119,7 @@ class AdaptiveDisplayEngine {
     final availableWidth = layout.wideSlab?.availableWidth ?? windowSize.width;
 
     AdaptivePaneMode paneMode;
-    if (isWatch ||
+    if (capability.watch.isWatch ||
         topology.isTabletop ||
         topology.paneAssignments.isEmpty ||
         !layout.hasKnownHeight ||
@@ -149,7 +157,7 @@ class AdaptiveDisplayEngine {
         ? math.max(creaseGap > 0 ? creaseGap : 12.0, 12.0)
         : 0.0;
 
-    final goldenSlug = isWatch
+    final goldenSlug = capability.watch.isWatch
         ? (capability.watch.isRound ? 'watch_round' : 'watch_square')
         : paneMode == AdaptivePaneMode.triple
         ? 'triple_panel_${topology.posture.name}'
@@ -158,6 +166,7 @@ class AdaptiveDisplayEngine {
         : wideSlab.goldenSlug;
 
     return AdaptiveDisplayPlan(
+      snapshot: usableSnapshot,
       capability: capability,
       topology: topology,
       wideSlab: wideSlab,

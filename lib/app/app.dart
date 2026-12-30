@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:countdown_days/app/app_background_store.dart';
 import 'package:countdown_days/app/app_theme.dart';
 import 'package:countdown_days/app/background_catalog.dart';
+import 'package:countdown_days/app/device_capability_snapshot.dart';
 import 'package:countdown_days/app/foldable_capability.dart';
 import 'package:countdown_days/app/glass_settings.dart';
 import 'package:countdown_days/app/jelly_button.dart';
@@ -10,6 +11,7 @@ import 'package:countdown_days/app/launch_at_startup_service.dart';
 import 'package:countdown_days/app/liquid_glass.dart';
 import 'package:countdown_days/app/liquid_glass_design.dart';
 import 'package:countdown_days/app/memory_safe_image.dart';
+import 'package:countdown_days/app/performance_diagnostics.dart';
 import 'package:countdown_days/app/windows_background_bridge.dart';
 import 'package:countdown_days/features/countdowns/application/countdown_controller.dart';
 import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
@@ -185,6 +187,9 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       playerFactory: widget.audioPlayerFactory,
       onPlaybackError: _showAudioPlaybackError,
     );
+    PerformanceDiagnosticsCenter.instance.audioStatsProvider = () =>
+        _audioSession.diagnosticsSnapshot;
+    PerformanceDiagnosticsCenter.instance.attach();
     if (Platform.isAndroid && widget.repository == null) {
       _controller.addListener(_queueAndroidAlarmSync);
       _wearSyncBinding = WearSyncBinding.attach(_controller);
@@ -230,6 +235,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    PerformanceDiagnosticsCenter.instance.detach();
     _androidAlarmSyncTimer?.cancel();
     if (Platform.isAndroid && widget.repository == null) {
       _controller.removeListener(_queueAndroidAlarmSync);
@@ -482,7 +488,9 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         // Flutter owns only the client area below that native title bar.
         return GlassMotionScope(
           buttonBounceEnabled: _buttonBounceEnabled,
-          child: FoldableCapabilityHost(child: content),
+          child: DeviceCapabilityHost(
+            child: FoldableCapabilityHost(child: content),
+          ),
         );
       },
     );

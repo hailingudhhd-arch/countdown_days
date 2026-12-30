@@ -1,0 +1,22 @@
+{
+  "id": "milestone-vector-1",
+  "title": "里程碑与 Unicode ⌛️",
+  "targetAt": "2027-06-01T09:30:00+08:00",
+  "allDay": false,
+  "repeatRule": "yearly",
+  "emoji": "⌛️",
+  "colorValue": 4280391411,
+  "isPinned": true,
+  "createdAt": "2026-12-29T08:00:00+08:00",
+  "note": "包含 \"引号\" 与换行\n第二行",
+  "milestones": [
+    {
+      "label": "100 天",
+      "targetAt": "2027-02-09T09:30:00+08:00"
+    },
+    {
+      "label": "周年",
+      "targetAt": "2028-06-01T09:30:00+08:00"
+    }
+  ]
+}

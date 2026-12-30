@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Countdown Days cross-device sync envelope v2",
+  "title": "Countdown Days cross-device sync envelope v2 (per-event revisions + tombstones)",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -211,6 +211,67 @@
     "payloadSha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
+    },
+    "eventRevisions": {
+      "description": "Per-event logical clock keyed by eventId; devices increment only the events they edit.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "deviceId",
+          "updatedAt"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "tombstones": {
+      "description": "Retained delete markers preventing long-offline devices from resurrecting events.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "eventId",
+          "revision",
+          "deviceId",
+          "deletedAt"
+        ],
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "deletedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
     }
   }
 }

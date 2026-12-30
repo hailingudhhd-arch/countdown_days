@@ -170,10 +170,16 @@
       "merged"
     ],
     "payloadDigestAlgorithm": "sha256",
-    "payloadDigestScope": "canonical JSON of {schemaVersion, sourcePlatform, baseRevision, revision, events, deletedEventIds, pendingOps, conflicts, resources}",
+    "payloadDigestScope": "canonical JSON of {schemaVersion, sourcePlatform, baseRevision, revision, events, deletedEventIds, pendingOps, conflicts, resources, eventRevisions, tombstones} for schemaVersion>=2; legacy v1 scope omits the last two fields",
     "payloadDigestCanonicalization": "recursive key sort, compact separators, UTF-8, lowercase hex SHA-256",
     "incrementalPolicy": "baseRevision must match receiver revision; changed or deleted entities are listed explicitly; mismatched baseRevision opens a conflict envelope instead of overwriting",
     "legacyMigration": "schemaVersion 1 envelopes are upcast to schemaVersion 2 without changing event fields, then the payload digest is recomputed",
-    "chunkRecovery": "chunkIndex is zero-based and below chunkCount; incomplete transfers are discarded and resumed from last committed revision"
+    "chunkRecovery": "chunkIndex is zero-based and below chunkCount; incomplete transfers are discarded and resumed from last committed revision",
+    "eventRevisions": "per-event logical clock: map eventId -> {revision, deviceId, updatedAt}; increment only the edited event",
+    "tombstones": "retained delete markers {eventId, revision, deviceId, deletedAt}; newer edit vs older delete becomes a pending conflict",
+    "conflictDetection": "global baseRevision mismatch opens pending conflict; per-event equal revision with different canonical JSON also opens pending conflict and freezes the apply; delete vs newer local edit never deletes local data",
+    "idempotency": "duplicate opId within an envelope is skipped; retrying the same revision returns upToDate; acking an already-acknowledged opId is a no-op",
+    "retryPolicy": "exponential backoff 1s..5min, max 6 attempts; caller persists attempt count and resumes from last acknowledged revision/opId",
+    "deviceIdentity": "every envelope carries a non-empty deviceId; per-event revision and tombstone records retain the editing/deleting deviceId"
   }
 }

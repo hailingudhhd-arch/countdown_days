@@ -85,5 +85,20 @@
   "transferId": "transfer-0001",
   "chunkIndex": 0,
   "chunkCount": 1,
-  "payloadSha256": "513001ae3a8e21611cc6c3afdce27546f10c4bd70ba73a4f06409fe8c258db84"
+  "payloadSha256": "6a0274066080403a3f62e0bdf3621b4a6eb77b804fa33be3815a0275df94d0b7",
+  "eventRevisions": {
+    "wear-future-1": {
+      "revision": 5,
+      "deviceId": "wear-sim-round-01",
+      "updatedAt": "2026-12-29T09:00:00.000Z"
+    }
+  },
+  "tombstones": [
+    {
+      "eventId": "wear-legacy-0",
+      "revision": 5,
+      "deviceId": "wear-sim-round-01",
+      "deletedAt": "2026-12-29T09:00:00.000Z"
+    }
+  ]
 }

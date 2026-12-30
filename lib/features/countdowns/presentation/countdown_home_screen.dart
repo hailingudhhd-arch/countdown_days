@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:countdown_days/app/adaptive_display_engine.dart';
 import 'package:countdown_days/app/background_catalog.dart';
+import 'package:countdown_days/app/device_capability_snapshot.dart';
 import 'package:countdown_days/app/foldable_capability.dart';
 import 'package:countdown_days/app/glass_motion.dart';
 import 'package:countdown_days/app/interaction_effects.dart';
@@ -12,6 +13,7 @@ import 'package:countdown_days/app/liquid_glass.dart';
 import 'package:countdown_days/app/liquid_glass_controls.dart';
 import 'package:countdown_days/app/liquid_glass_design.dart';
 import 'package:countdown_days/app/memory_safe_image.dart';
+import 'package:countdown_days/app/performance_diagnostics.dart';
 import 'package:countdown_days/app/platform_file_image.dart';
 import 'package:countdown_days/app/responsive_layout.dart';
 import 'package:countdown_days/features/countdowns/application/countdown_controller.dart';
@@ -19,6 +21,7 @@ import 'package:countdown_days/features/countdowns/data/data_health_check.dart';
 import 'package:countdown_days/features/countdowns/data/data_health_repair.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_tick_index.dart';
+import 'package:countdown_days/features/countdowns/domain/event_paging.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_audio_player.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_calendar.dart';
 import 'package:countdown_days/features/countdowns/presentation/countdown_data_health_dialog.dart';
@@ -142,6 +145,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   final Set<String> _inFlightCompletionRewardIds = <String>{};
   bool _completionRewardSyncScheduled = false;
   final ValueNotifier<int> _heroLensIndex = ValueNotifier<int>(0);
+  int _listRenderLimit = EventPager.initialPageSize;
   List<CountdownEvent>? _tickEvents;
   CountdownTickIndex? _tickIndex;
   bool _glassSettingsOpen = false;
@@ -406,6 +410,9 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
 
   @override
   Widget build(BuildContext context) {
+    PerformanceDiagnosticsCenter.instance.recordWidgetRebuild(
+      'CountdownHomeScreen',
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final media = MediaQuery.of(context);
@@ -420,6 +427,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
           padding: media.padding,
           viewInsets: media.viewInsets,
           foldSnapshot: FoldableCapabilityScope.maybeOf(context),
+          capabilitySnapshot: DeviceCapabilitySnapshotScope.maybeOf(context),
         );
         final layout = plan.layout;
         return AdaptiveScaffold(
@@ -1435,6 +1443,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     }
     _searchQueryNotifier.value = value;
     _heroLensIndex.value = 0;
+    _listRenderLimit = EventPager.initialPageSize;
     _scrollListToTop();
   }
 
@@ -1445,6 +1454,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     _searchController.clear();
     _searchQueryNotifier.value = '';
     _heroLensIndex.value = 0;
+    _listRenderLimit = EventPager.initialPageSize;
     _scrollListToTop();
   }
 
@@ -1455,6 +1465,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     setState(() {
       _filter = filter;
       _heroLensIndex.value = 0;
+      _listRenderLimit = EventPager.initialPageSize;
     });
     _scrollListToTop();
   }
@@ -1469,6 +1480,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     setState(() {
       _filter = _CountdownFilter.all;
       _heroLensIndex.value = 0;
+      _listRenderLimit = EventPager.initialPageSize;
     });
     _scrollListToTop();
   }
@@ -1745,6 +1757,9 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     final scrollStorageKey =
         storageKey ?? const ValueKey<String>('countdown-event-scroll');
     final scrollController = controller ?? _listScrollController;
+    final page = EventPager.slice(events, limit: _listRenderLimit);
+    final visibleEvents = page.items;
+    final hasMore = page.hasMore;
     final Widget scrollable;
     if (columns > 1) {
       scrollable = GridView.builder(
@@ -1762,12 +1777,17 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
           crossAxisSpacing: gridSpacing,
           mainAxisExtent: gridExtent,
         ),
-        itemCount: events.length,
-        itemBuilder: (context, index) => _buildCountdownCard(
-          events[index],
-          index,
-          persistentDetails: persistentDetails,
-        ),
+        itemCount: visibleEvents.length + (hasMore ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (index >= visibleEvents.length) {
+            return _buildLoadMoreTile(page.totalCount, visibleEvents.length);
+          }
+          return _buildCountdownCard(
+            visibleEvents[index],
+            index,
+            persistentDetails: persistentDetails,
+          );
+        },
       );
     } else {
       scrollable = ListView.separated(
@@ -1779,16 +1799,45 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
           horizontalPadding,
           124,
         ),
-        itemBuilder: (context, index) => _buildCountdownCard(
-          events[index],
-          index,
-          persistentDetails: persistentDetails,
-        ),
-        itemCount: events.length,
+        itemBuilder: (context, index) {
+          if (index >= visibleEvents.length) {
+            return _buildLoadMoreTile(page.totalCount, visibleEvents.length);
+          }
+          return _buildCountdownCard(
+            visibleEvents[index],
+            index,
+            persistentDetails: persistentDetails,
+          );
+        },
+        itemCount: visibleEvents.length + (hasMore ? 1 : 0),
         separatorBuilder: (_, _) => SizedBox(height: densityGap),
       );
     }
     return KeyedSubtree(key: key, child: scrollable);
+  }
+
+  void _loadMoreEvents() {
+    final total = _sortEvents(_filteredEvents(widget.controller.events)).length;
+    setState(() {
+      _listRenderLimit = EventPager.nextLimit(
+        _listRenderLimit,
+        totalCount: total,
+      );
+    });
+  }
+
+  Widget _buildLoadMoreTile(int totalCount, int visibleCount) {
+    return Center(
+      key: const ValueKey('countdown-load-more'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: TextButton.icon(
+          onPressed: _loadMoreEvents,
+          icon: const Icon(Icons.expand_more_rounded),
+          label: Text('再加载 $visibleCount / $totalCount'),
+        ),
+      ),
+    );
   }
 
   Widget _buildCountdownCard(
@@ -2271,6 +2320,10 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         context,
         listen: false,
       )?.snapshot,
+      capabilitySnapshot: DeviceCapabilitySnapshotScope.maybeOf(
+        context,
+        listen: false,
+      ),
     ).layout;
     final editor = CountdownEditorScreen(
       event: event,
@@ -4132,6 +4185,7 @@ class CountdownCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PerformanceDiagnosticsCenter.instance.recordWidgetRebuild('CountdownCard');
     final theme = Theme.of(context);
     final color = Color(event.colorValue);
     final status = event.statusAt(now);

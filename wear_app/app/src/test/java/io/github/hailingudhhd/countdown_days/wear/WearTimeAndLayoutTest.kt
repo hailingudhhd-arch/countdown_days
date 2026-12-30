@@ -2,6 +2,7 @@ package io.github.hailingudhhd.countdown_days.wear
 
 import io.github.hailingudhhd.countdown_days.wear.model.WearEvent
 import io.github.hailingudhhd.countdown_days.wear.model.WearHomePlanner
+import io.github.hailingudhhd.countdown_days.wear.model.WearQuickSwitch
 import io.github.hailingudhhd.countdown_days.wear.model.WearMilestone
 import io.github.hailingudhhd.countdown_days.wear.model.WearTime
 import io.github.hailingudhhd.countdown_days.wear.ui.WearDisplayShape
@@ -115,5 +116,20 @@ class WearTimeAndLayoutTest {
         assertEquals("watch_small_square", square.goldenSlug)
         assertTrue(square.horizontalPaddingDp < round.horizontalPaddingDp)
         assertTrue(square.titleSizeSp == round.titleSizeSp)
+    }
+
+    @Test
+    fun quickSwitchSelectsRecentEventWithoutLeavingHome() {
+        val now = Instant.parse("2026-12-29T02:00:00Z")
+        val events = listOf(
+            event("a", "2026-12-30T09:00:00+08:00", "甲"),
+            event("b", "2027-01-02T09:00:00+08:00", "乙"),
+        )
+        val home = WearHomePlanner.build(events, now, zone)
+        assertEquals(home.today, WearQuickSwitch.resolve(home.today, home.recent, null))
+        assertEquals(home.today, WearQuickSwitch.resolve(home.today, home.recent, 99))
+        val second = WearQuickSwitch.resolve(home.today, home.recent, 1)
+        assertEquals("还有 4 天", second.headline)
+        assertEquals("📅 乙", second.subline)
     }
 }

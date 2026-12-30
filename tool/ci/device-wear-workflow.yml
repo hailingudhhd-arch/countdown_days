@@ -84,11 +84,19 @@ jobs:
           if-no-files-found: ignore
 
   wear-wear-os-emulator-screenshots:
-    name: Wear OS API 33 emulator install/launch/screenshot
+    name: Wear OS API 33 emulator install/launch/offline (${{ matrix.avd.name }})
     # Manual only: booting a Wear emulator is slow and needs KVM runners.
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        avd:
+          - name: round
+            profile: wear_os_round
+          - name: square
+            profile: wear_os_square
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@v4
@@ -102,22 +110,34 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           df -h /
-      - name: Boot Wear OS 33 emulator, install APK and capture round/square screenshots
+      - name: Boot Wear OS 33 ${{ matrix.avd.name }} emulator, install, launch, offline relaunch and screenshots
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: 33
           target: wear_os
           arch: x86_64
-          profile: wear_os_round
+          profile: ${{ matrix.avd.profile }}
           ram-size: 2048M
           disable-animations: true
           script: |
+            set -euo pipefail
             cd wear_app
             chmod +x gradlew
             ./gradlew --no-daemon :app:installDebug
             adb shell am start -n io.github.hailingudhhd.countdown_days.wear/.MainActivity
             sleep 5
             adb shell pidof io.github.hailingudhhd.countdown_days.wear
+            adb exec-out screencap -p > wear-${{ matrix.avd.name }}-home.png
+            # Offline cache check: cut connectivity, force-stop and relaunch the
+            # cached home, capture proof that offline data still renders.
+            adb shell svc wifi disable || true
+            adb shell svc data disable || true
+            adb shell am force-stop io.github.hailingudhhd.countdown_days.wear
+            adb shell am start -W -n io.github.hailingudhhd.countdown_days.wear/.MainActivity
+            sleep 4
+            adb shell pidof io.github.hailingudhhd.countdown_days.wear
+            adb exec-out screencap -p > wear-${{ matrix.avd.name }}-offline.png
+            adb logcat -d -t 500 > wear-${{ matrix.avd.name }}-logcat.log
             ./gradlew --no-daemon :app:connectedDebugAndroidTest
       - name: Pull Wear screenshot artifacts
         if: always()
@@ -125,10 +145,13 @@ jobs:
           mkdir -p wear-screenshots
           adb shell run-as io.github.hailingudhhd.countdown_days.wear ls -R files/wear-screenshots || true
           adb exec-out run-as io.github.hailingudhhd.countdown_days.wear tar -cf - files/wear-screenshots 2>/dev/null | tar -xf - -C wear-screenshots || true
-      - name: Upload Wear screenshots
+          cp wear_app/wear-${{ matrix.avd.name }}-*.png wear-screenshots/ 2>/dev/null || true
+      - name: Upload Wear screenshots and logcat
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: wear-emulator-screenshots
-          path: wear-screenshots
+          name: wear-emulator-${{ matrix.avd.name }}
+          path: |
+            wear-screenshots
+            wear_app/wear-${{ matrix.avd.name }}-logcat.log
           if-no-files-found: ignore

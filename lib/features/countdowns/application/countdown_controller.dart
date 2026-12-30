@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:countdown_days/app/performance_diagnostics.dart';
 import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_exchange.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
 import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
 import 'package:countdown_days/features/countdowns/data/full_backup.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
+import 'package:countdown_days/features/countdowns/domain/event_lifecycle_tracker.dart';
 import 'package:flutter/foundation.dart';
 
 typedef CountdownClock = DateTime Function();
@@ -56,6 +58,7 @@ class CountdownController extends ChangeNotifier {
   onFullBackupRestored;
   final CountdownClock _clock;
   final List<CountdownEvent> _events = <CountdownEvent>[];
+  final EventLifecycleTracker _eventLifecycle = EventLifecycleTracker();
   List<CountdownEvent>? _sortedEventsCache;
   DateTime? _sortedEventsEvaluatedAt;
   DateTime? _sortedEventsValidUntil;
@@ -82,6 +85,11 @@ class CountdownController extends ChangeNotifier {
   /// snapshot. Editors capture this token before opening and reject stale
   /// saves instead of overwriting newly restored data.
   int get dataEpoch => _dataEpoch;
+
+  /// Lightweight counters for retention diagnostics and large-library soak
+  /// runs. The tracker stores counts only, never references to old events.
+  EventLifecycleSnapshot get eventLifecycleSnapshot =>
+      _eventLifecycle.snapshot();
 
   List<CountdownEvent> get events {
     final currentTime = now;
@@ -193,6 +201,8 @@ class CountdownController extends ChangeNotifier {
   }
 
   Future<void> _load() async {
+    final diagnostics = PerformanceDiagnosticsCenter.instance;
+    final loadWatch = diagnostics.isEnabled ? (Stopwatch()..start()) : null;
     _isLoading = true;
     _notifySafely();
 
@@ -224,6 +234,16 @@ class CountdownController extends ChangeNotifier {
       _errorMessage = '无法读取本地倒数日。为保护原文件，当前已暂停编辑。';
     } finally {
       _isLoading = false;
+      _eventLifecycle.recordReplacement(_events.length, reason: 'load');
+      if (loadWatch != null) {
+        loadWatch.stop();
+        diagnostics.recordOperation(
+          operation: 'load',
+          duration: loadWatch.elapsed,
+          eventCount: _events.length,
+        );
+        diagnostics.recordEventCount(_events.length);
+      }
       _notifySafely();
     }
   }
@@ -503,6 +523,7 @@ class CountdownController extends ChangeNotifier {
           ..clear()
           ..addAll(plan.result);
         _invalidateSortedEventsCache();
+        _eventLifecycle.recordReplacement(_events.length, reason: 'import');
         _errorMessage = null;
         _notifySafely();
         await repository.save(_events);
@@ -511,6 +532,10 @@ class CountdownController extends ChangeNotifier {
           ..clear()
           ..addAll(previous);
         _invalidateSortedEventsCache();
+        _eventLifecycle.recordReplacement(
+          _events.length,
+          reason: 'importRollback',
+        );
         var diskRolledBack = false;
         try {
           await repository.save(previous);
@@ -551,6 +576,8 @@ class CountdownController extends ChangeNotifier {
   }
 
   Future<FullBackupExportResult> exportFullBackup() {
+    final diagnostics = PerformanceDiagnosticsCenter.instance;
+    final watch = diagnostics.isEnabled ? (Stopwatch()..start()) : null;
     final operation = _mutationQueue.then((_) async {
       await initialize();
       if (_hasReadError) {
@@ -560,7 +587,17 @@ class CountdownController extends ChangeNotifier {
       return service.exportBackup(List<CountdownEvent>.of(_events));
     });
     _mutationQueue = operation.then<void>((_) {}).catchError((Object _) {});
-    return operation;
+    if (watch == null) {
+      return operation;
+    }
+    return operation.whenComplete(() {
+      watch.stop();
+      diagnostics.recordOperation(
+        operation: 'exportFullBackup',
+        duration: watch.elapsed,
+        eventCount: _events.length,
+      );
+    });
   }
 
   Future<FullBackupImportOutcome> importFullBackup(
@@ -586,6 +623,10 @@ class CountdownController extends ChangeNotifier {
           ..clear()
           ..addAll(outcome.events);
         _invalidateSortedEventsCache();
+        _eventLifecycle.recordReplacement(
+          _events.length,
+          reason: 'fullBackupRestore',
+        );
         _dataEpoch += 1;
         try {
           await onFullBackupRestored?.call(outcome);
@@ -701,14 +742,25 @@ class CountdownController extends ChangeNotifier {
       try {
         await change(_events);
         _invalidateSortedEventsCache();
+        _eventLifecycle.recordChange(
+          previous.length,
+          _events.length,
+          reason: 'mutation',
+        );
         _errorMessage = null;
         _notifySafely();
         await repository.save(_events);
       } on Object catch (error, stackTrace) {
+        final failedCount = _events.length;
         _events
           ..clear()
           ..addAll(previous);
         _invalidateSortedEventsCache();
+        _eventLifecycle.recordChange(
+          failedCount,
+          _events.length,
+          reason: 'mutationRollback',
+        );
         if (rollback != null) {
           try {
             await rollback();

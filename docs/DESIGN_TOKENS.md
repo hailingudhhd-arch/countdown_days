@@ -130,3 +130,17 @@
 阈值：shader 建议内存 ≥6144 MB 且核心 ≥6；低于 3072 MB 或核心 <4 直接进入 `low`。`LiquidGlassBackdrop.forceReducedEffects` 或 `MediaQuery.disableAnimations` 触发降级；降级时 `LiquidGlassScope.reducedEffects=true`，采样折射与 `BackdropFilter` 均不创建，只保留着色表面。该策略不改变原有高配设备的默认玻璃外观；手表应用完全不使用该玻璃体系，采用独立 `WearColors`/扁平视觉语言。
 
 > 数值对拍与强制降级 Widget 测试只证明策略与代码路径；低端真机上的实际帧率、功耗与可读性仍按 `docs/PLATFORM_ACCEPTANCE.md` 第 9 节 VIS10-01 验收。
+
+## 10. 第十一轮：统一设计 Token v2（tokenSetRevision 2）
+
+- 机器可读真源：`shared_contracts/contracts/design-tokens.json`（`tokenSetRevision: 2`），Flutter 消费层新增 `lib/app/unified_design_tokens.dart`。
+- 新增域：
+  - `spacingScale`：4 / 8 / 12 / 16 / 24 / 32。
+  - `typographyScale`：display / headline / title / subtitle / body / caption / overline（字号、行高、字重、字距）。
+  - `elevation`：none / low / card / dialog / wear / scrimAlpha（手表恒为平铺无阴影）。
+  - `motionCurves`：standard / emphasized / exit / linear 曲线与 spring 参数；既有 ms 时长保留。
+  - `accessibility`：高对比（描边 2、对比度 7、scrim 0.64、关闭玻璃）、减少动态（时长缩放 0.01、禁用视差与 shader 动效、仅交叉淡入）、字体缩放范围 0.85–2.0、最小触控目标 48（Wear 40）。
+  - `deviceProfiles` 增补 shadowTier / motionCurve / minimumTouchTarget。
+- 平台映射：HarmonyOS `DesignTokens.ets` 同步常量，`verify_design_tokens.mjs` 校验 89 个数值 Token 与 4 组 motion curve 数组；所有平台共享语义名，但渲染保持原生（Material / ArkUI / Wear 平铺 OLED）。
+- 兼容性对拍：`design-tokens` 进入 `shared_contracts/fixtures/compat/vectors.json`；整数值浮点（如 `7.0`）统一写成整数，避免 Python/JS canonical JSON 分歧。
+- 限制：数值一致不等于视觉验收；真机字体缩放、高对比主题、减少动态效果与截图差异检测仍未完成。

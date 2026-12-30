@@ -56,6 +56,71 @@ export class DesignTokens {
   static readonly motionPressMs: number = 140;
   static readonly motionHoverMs: number = 180;
 
+  // tokenSetRevision 2: spacing scale, typography hierarchy, elevation,
+  // motion curves and accessibility policy shared across all platforms.
+  static readonly spacingXs: number = 4;
+  static readonly spacingSm: number = 8;
+  static readonly spacingMd: number = 12;
+  static readonly spacingLg: number = 16;
+  static readonly spacingXl: number = 24;
+  static readonly spacingXxl: number = 32;
+
+  static readonly typeDisplaySize: number = 34;
+  static readonly typeDisplayLineHeight: number = 40;
+  static readonly typeDisplayLetterSpacing: number = -0.8;
+  static readonly typeHeadlineSize: number = 26;
+  static readonly typeHeadlineLineHeight: number = 32;
+  static readonly typeHeadlineLetterSpacing: number = -0.6;
+  static readonly typeTitleSize: number = 22;
+  static readonly typeTitleLineHeight: number = 28;
+  static readonly typeTitleLetterSpacing: number = -0.4;
+  static readonly typeSubtitleSize: number = 17;
+  static readonly typeSubtitleLineHeight: number = 24;
+  static readonly typeSubtitleLetterSpacing: number = -0.1;
+  static readonly typeBodySize: number = 15;
+  static readonly typeBodyLineHeight: number = 22;
+  static readonly typeBodyLetterSpacing: number = 0;
+  static readonly typeCaptionSize: number = 12;
+  static readonly typeCaptionLineHeight: number = 16;
+  static readonly typeCaptionLetterSpacing: number = 0.1;
+  static readonly typeOverlineSize: number = 11;
+  static readonly typeOverlineLineHeight: number = 14;
+  static readonly typeOverlineLetterSpacing: number = 0.6;
+
+  static readonly elevationNoneBlur: number = 0;
+  static readonly elevationNoneOffsetY: number = 0;
+  static readonly elevationNoneAlpha: number = 0;
+  static readonly elevationLowBlur: number = 12;
+  static readonly elevationLowOffsetY: number = 2;
+  static readonly elevationLowAlpha: number = 0.08;
+  static readonly elevationCardBlur: number = 24;
+  static readonly elevationCardOffsetY: number = 8;
+  static readonly elevationCardAlpha: number = 0.14;
+  static readonly elevationDialogBlur: number = 40;
+  static readonly elevationDialogOffsetY: number = 18;
+  static readonly elevationDialogAlpha: number = 0.22;
+  static readonly elevationWearBlur: number = 0;
+  static readonly elevationWearOffsetY: number = 0;
+  static readonly elevationWearAlpha: number = 0;
+  static readonly scrimAlpha: number = 0.32;
+
+  static readonly motionCurveStandard: number[] = [0.2, 0, 0, 1];
+  static readonly motionCurveEmphasized: number[] = [0.2, 0, 0, 1];
+  static readonly motionCurveExit: number[] = [0.4, 0, 1, 1];
+  static readonly motionCurveLinear: number[] = [0, 0, 1, 1];
+  static readonly motionSpringStiffness: number = 380;
+  static readonly motionSpringDamping: number = 28;
+  static readonly motionSpringMass: number = 1;
+
+  static readonly a11yHighContrastOutlineWidth: number = 2;
+  static readonly a11yHighContrastMinRatio: number = 7.0;
+  static readonly a11yHighContrastScrimAlpha: number = 0.64;
+  static readonly a11yReduceMotionDurationScale: number = 0.01;
+  static readonly a11yTextScaleMin: number = 0.85;
+  static readonly a11yTextScaleMax: number = 2.0;
+  static readonly a11yMinimumTouchTarget: number = 48;
+  static readonly a11yWearMinimumTouchTarget: number = 40;
+
   static readonly brandHighlight: string[] = ['#66FFFFFF', '#00FFFFFF'];
 
   static readonly themes: Record<string, ThemeGradientTokens> = {

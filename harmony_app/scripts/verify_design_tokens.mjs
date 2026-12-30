@@ -58,9 +58,76 @@ const numericMap = {
   motionCountdownSwitchReverseMs: tokens.motion.countdownSwitchReverseMs,
   motionPressMs: tokens.motion.pressMs,
   motionHoverMs: tokens.motion.hoverMs,
+  spacingXs: tokens.spacingScale.xs,
+  spacingSm: tokens.spacingScale.sm,
+  spacingMd: tokens.spacingScale.md,
+  spacingLg: tokens.spacingScale.lg,
+  spacingXl: tokens.spacingScale.xl,
+  spacingXxl: tokens.spacingScale.xxl,
+  typeDisplaySize: tokens.typographyScale.display.size,
+  typeDisplayLineHeight: tokens.typographyScale.display.lineHeight,
+  typeDisplayLetterSpacing: tokens.typographyScale.display.letterSpacing,
+  typeHeadlineSize: tokens.typographyScale.headline.size,
+  typeHeadlineLineHeight: tokens.typographyScale.headline.lineHeight,
+  typeHeadlineLetterSpacing: tokens.typographyScale.headline.letterSpacing,
+  typeTitleSize: tokens.typographyScale.title.size,
+  typeTitleLineHeight: tokens.typographyScale.title.lineHeight,
+  typeTitleLetterSpacing: tokens.typographyScale.title.letterSpacing,
+  typeSubtitleSize: tokens.typographyScale.subtitle.size,
+  typeSubtitleLineHeight: tokens.typographyScale.subtitle.lineHeight,
+  typeSubtitleLetterSpacing: tokens.typographyScale.subtitle.letterSpacing,
+  typeBodySize: tokens.typographyScale.body.size,
+  typeBodyLineHeight: tokens.typographyScale.body.lineHeight,
+  typeBodyLetterSpacing: tokens.typographyScale.body.letterSpacing,
+  typeCaptionSize: tokens.typographyScale.caption.size,
+  typeCaptionLineHeight: tokens.typographyScale.caption.lineHeight,
+  typeCaptionLetterSpacing: tokens.typographyScale.caption.letterSpacing,
+  typeOverlineSize: tokens.typographyScale.overline.size,
+  typeOverlineLineHeight: tokens.typographyScale.overline.lineHeight,
+  typeOverlineLetterSpacing: tokens.typographyScale.overline.letterSpacing,
+  elevationNoneBlur: tokens.elevation.none.blur,
+  elevationNoneOffsetY: tokens.elevation.none.offsetY,
+  elevationNoneAlpha: tokens.elevation.none.alpha,
+  elevationLowBlur: tokens.elevation.low.blur,
+  elevationLowOffsetY: tokens.elevation.low.offsetY,
+  elevationLowAlpha: tokens.elevation.low.alpha,
+  elevationCardBlur: tokens.elevation.card.blur,
+  elevationCardOffsetY: tokens.elevation.card.offsetY,
+  elevationCardAlpha: tokens.elevation.card.alpha,
+  elevationDialogBlur: tokens.elevation.dialog.blur,
+  elevationDialogOffsetY: tokens.elevation.dialog.offsetY,
+  elevationDialogAlpha: tokens.elevation.dialog.alpha,
+  elevationWearBlur: tokens.elevation.wear.blur,
+  elevationWearOffsetY: tokens.elevation.wear.offsetY,
+  elevationWearAlpha: tokens.elevation.wear.alpha,
+  scrimAlpha: tokens.elevation.scrimAlpha,
+  motionSpringStiffness: tokens.motionCurves.spring.stiffness,
+  motionSpringDamping: tokens.motionCurves.spring.damping,
+  motionSpringMass: tokens.motionCurves.spring.mass,
+  a11yHighContrastOutlineWidth: tokens.accessibility.highContrast.outlineWidth,
+  a11yHighContrastMinRatio: tokens.accessibility.highContrast.minimumContrastRatio,
+  a11yHighContrastScrimAlpha: tokens.accessibility.highContrast.scrimAlpha,
+  a11yReduceMotionDurationScale: tokens.accessibility.reduceMotion.durationScale,
+  a11yTextScaleMin: tokens.accessibility.textScaling.minScale,
+  a11yTextScaleMax: tokens.accessibility.textScaling.maxScale,
+  a11yMinimumTouchTarget: tokens.accessibility.minimumTouchTarget,
+  a11yWearMinimumTouchTarget: tokens.accessibility.wearMinimumTouchTarget,
 };
 for (const [name, expected] of Object.entries(numericMap)) {
   expectNumber(name, readNumber(name), expected);
+}
+for (const [name, key] of Object.entries({
+  motionCurveStandard: 'standard',
+  motionCurveEmphasized: 'emphasized',
+  motionCurveExit: 'exit',
+  motionCurveLinear: 'linear',
+})) {
+  const pattern = new RegExp(name + '\\s*:\\s*number\\[\\]\\s*=\\s*\\[([^\\]]+)\\]');
+  const match = pattern.exec(source);
+  const actual = match ? match[1].split(',').map((v) => Number(v.trim())) : [];
+  if (JSON.stringify(actual) !== JSON.stringify(tokens.motionCurves[key])) {
+    failures.push(`${name} curve mismatch`);
+  }
 }
 if (readString('appBarTitleWeight') !== tokens.typography.appBarTitleWeight) {
   failures.push('appBarTitleWeight mismatch');

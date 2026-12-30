@@ -112,6 +112,15 @@ Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整�
 - **独立 CI 模板**：新增 `tool/ci/device-wear-workflow.yml`（Flutter 设备/视觉/契约、Wear JVM 单测、手动 Wear API 33 模拟器截图，互不阻塞）；与 `data-contract-workflow.yml` 一样因 OAuth 缺 `workflow` scope 未进入 `.github/workflows/`，未实跑；原五平台 CI 成功条件未改。
 - **验证**：`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 Flutter 测试 520 项（519 通过、1 项 Windows-only 跳过）、覆盖率门槛通过（核心 93.01%、全部 `lib/` 86.18%）；共享契约 8 合法/8 非法 fixture 校验、Harmony 契约向量、设计 Token 对拍与静态检查 PASS；Wear OS 未经 Gradle 编译。提交 `9a1869c` 推送后 GitHub Actions Cross-platform CI（run `52517238189`）8 项任务全部成功（耗时 9m25s，含 Android release APK 构建）。真机/模拟器与 Wear 编译均未执行。详见 [第十轮维护报告](docs/MAINTENANCE_REPORT_2026-12-29_ROUND10.md)。
 
+2026-12-30 第十一轮（跨平台工程收敛：能力仲裁、事件级同步、50k 内存曲线、兼容性实验室）：
+
+- **统一设备能力仲裁层**：`DeviceCapabilitySnapshot` 统一收集屏幕/窗口/铰链/姿态/输入/系统特性，仲裁优先级固定为物理显示 > 系统窗口 > 窗口尺寸 > 应用布局策略，记录冲突与 revision 历史；修复 Host 注入 tracker 不更新与 Scope 默认不订阅；旋转 Widget 测试通过。布局引擎只消费快照，不判断品牌/机型。
+- **跨端同步 v2 冲突解决**：per-event `eventRevisions`、删除墓碑、离线队列幂等 ack、指数重试；删除 vs 编辑冲突不丢本地数据，旧 `deletedEventIds` 与 schemaVersion=1 兼容；Dart 8 项冲突测试与共享契约/JS 摘要对拍通过，Wear Kotlin 模型/协议/引擎/测试源码已对齐但本机未编译。
+- **50k 内存治理**：事件生命周期统计、60 条分页与“再加载”入口；1k/10k/50k 独立进程、16 cycles 内存曲线归档 `docs/benchmarks/round11/`；三档无事件对象累积（live=peak=created=n），主机 RSS 仍呈 0.24–0.54 MB/cycle 慢漂移（非真机 PSS，不作零增长结论）。
+- **设计 Token v2 / Debug 诊断中心**：新增 spacingScale、typographyScale、elevation、motionCurves、accessibility 与 `UnifiedDesignTokens`/`AccessibilityPolicy`；HarmonyOS 89 个数值 Token 对拍通过。新增 `performance_diagnostics.dart`（帧/RSS 环形缓冲、重建/操作/缓存统计、JSON 导出），Release 双重门禁完全关闭。
+- **兼容性实验室**：8 个 canonical/SHA-256 向量 + 4 个日期语义向量，Python/JS-ArkTS/Dart 均通过；Kotlin 测试源码未执行；新增独立模板 `tool/ci/compat-lab-workflow.yml`。
+- **运行时验证与 Wear/HarmonyOS**：新增 `tool/verification/runtime_evidence.py` 校验器、五平台运行时工作流模板与 Wear round/square 模拟器模板；本机五平台运行时证据全部 `blocked`（缺 clang++/GTK3、Android SDK、Xcode、Windows 主机）。Wear 新增最近事件快速切换条与离线重启截图步骤，仍未编译/运行；HarmonyOS 仅 OpenHarmony 公共 SDK 预检 HAP 重新编译成功，官方 SDK/签名/安装未完成。详见 [第十一轮维护报告](docs/MAINTENANCE_REPORT_2026-12-30_ROUND11.md)。
+
 ## 构建主机矩阵
 
 | 目标 | 本地构建主机 | 关键工具 |
@@ -336,6 +345,7 @@ work/           本地 SDK 与临时文件，不提交
 - [2026-12-28 稳定维护报告（第五轮：批量业务处理、恢复边界与长期稳定性）](docs/MAINTENANCE_REPORT_2026-12-28_ROUND5.md)
 - [2026-12-29 稳定维护报告（第六轮：备份—迁移—诊断—修复生命周期闭环）](docs/MAINTENANCE_REPORT_2026-12-29_ROUND6.md)
 - [2026-12-29 稳定维护报告（第七轮：手机 / 平板双形态响应式 UI 改造）](docs/MAINTENANCE_REPORT_2026-12-29_ROUND7.md)
+- [2026-12-30 稳定维护报告（第十一轮：跨平台工程收敛、能力仲裁、事件级同步、50k 内存曲线、兼容性实验室）](docs/MAINTENANCE_REPORT_2026-12-30_ROUND11.md)
 - [响应式 UI 架构（宽度断点、双形态交互与尺寸矩阵）](docs/RESPONSIVE_UI_ARCHITECTURE.md)
 - [隐私政策](docs/PRIVACY.md)
 - [发布检查清单](docs/RELEASE_CHECKLIST.md)

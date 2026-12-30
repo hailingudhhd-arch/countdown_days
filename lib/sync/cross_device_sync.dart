@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 
 /// Shared Flutter / HarmonyOS / Wear OS sync protocol version.
 const int syncProtocolVersion = 2;
 const String syncEnvelopeFormat = 'countdown-days-sync-envelope';
+const int syncPerEventRevisionVersion = 2;
 const List<String> syncSourcePlatforms = <String>[
   'android',
   'ios',
@@ -83,6 +85,86 @@ class SyncResource {
     'path': path,
     'sha256': sha256,
     'byteSize': byteSize,
+  };
+}
+
+/// Per-event logical clock. A device increments this only for the event it
+/// edits, so concurrent edits to different events never collide.
+class SyncEventRevision {
+  const SyncEventRevision({
+    required this.revision,
+    required this.deviceId,
+    required this.updatedAt,
+  });
+
+  factory SyncEventRevision.fromJson(Map<String, dynamic> json) {
+    final revision = json['revision'];
+    final deviceId = json['deviceId'];
+    if (revision is! int || revision < 1) {
+      throw const FormatException('sync event revision must be a positive int');
+    }
+    if (deviceId is! String || deviceId.isEmpty) {
+      throw const FormatException('sync event revision deviceId is required');
+    }
+    return SyncEventRevision(
+      revision: revision,
+      deviceId: deviceId,
+      updatedAt: json['updatedAt']?.toString() ?? '',
+    );
+  }
+
+  final int revision;
+  final String deviceId;
+  final String updatedAt;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'revision': revision,
+    'deviceId': deviceId,
+    'updatedAt': updatedAt,
+  };
+}
+
+/// A retained delete marker. Tombstones prevent a stale device from
+/// resurrecting an event after reconnecting from a long offline period.
+class SyncTombstone {
+  const SyncTombstone({
+    required this.eventId,
+    required this.revision,
+    required this.deviceId,
+    required this.deletedAt,
+  });
+
+  factory SyncTombstone.fromJson(Map<String, dynamic> json) {
+    final eventId = json['eventId'];
+    final revision = json['revision'];
+    final deviceId = json['deviceId'];
+    if (eventId is! String || eventId.isEmpty) {
+      throw const FormatException('sync tombstone eventId is required');
+    }
+    if (revision is! int || revision < 1) {
+      throw const FormatException('sync tombstone revision must be positive');
+    }
+    if (deviceId is! String || deviceId.isEmpty) {
+      throw const FormatException('sync tombstone deviceId is required');
+    }
+    return SyncTombstone(
+      eventId: eventId,
+      revision: revision,
+      deviceId: deviceId,
+      deletedAt: json['deletedAt']?.toString() ?? '',
+    );
+  }
+
+  final String eventId;
+  final int revision;
+  final String deviceId;
+  final String deletedAt;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'eventId': eventId,
+    'revision': revision,
+    'deviceId': deviceId,
+    'deletedAt': deletedAt,
   };
 }
 
@@ -223,8 +305,14 @@ class SyncEnvelope {
     required this.transferId,
     required this.chunkIndex,
     required this.chunkCount,
+    Map<String, SyncEventRevision> eventRevisions =
+        const <String, SyncEventRevision>{},
+    List<SyncTombstone> tombstones = const <SyncTombstone>[],
     String? payloadSha256,
-  }) {
+  }) : eventRevisions = Map<String, SyncEventRevision>.unmodifiable(
+         eventRevisions,
+       ),
+       tombstones = List<SyncTombstone>.unmodifiable(tombstones) {
     this.payloadSha256 = payloadSha256 ?? computePayloadSha256();
   }
 
@@ -305,6 +393,31 @@ class SyncEnvelope {
       json['resources'],
       'resources',
     ).map(SyncResource.fromJson).toList(growable: false);
+    final rawRevisions = json['eventRevisions'];
+    final eventRevisions = <String, SyncEventRevision>{};
+    if (rawRevisions != null) {
+      if (rawRevisions is! Map) {
+        throw const FormatException('sync eventRevisions must be an object');
+      }
+      for (final entry in rawRevisions.entries) {
+        if (entry.value is! Map) {
+          throw const FormatException('sync event revision must be an object');
+        }
+        eventRevisions[entry.key.toString()] = SyncEventRevision.fromJson(
+          Map<String, dynamic>.from(
+            (entry.value as Map).cast<String, Object?>(),
+          ),
+        );
+      }
+    }
+    final tombstones = _objectList(
+      json['tombstones'] ?? const <Object?>[],
+      'tombstones',
+    ).map(SyncTombstone.fromJson).toList(growable: false);
+    final tombstoneIds = tombstones.map((item) => item.eventId).toSet();
+    if (tombstoneIds.length != tombstones.length) {
+      throw const FormatException('sync tombstones must be unique by eventId');
+    }
     final transferId = json['transferId'];
     if (transferId is! String || transferId.isEmpty) {
       throw const FormatException('sync transferId is required');
@@ -329,6 +442,8 @@ class SyncEnvelope {
       transferId: transferId,
       chunkIndex: chunkIndex,
       chunkCount: chunkCount,
+      eventRevisions: eventRevisions,
+      tombstones: tombstones,
       payloadSha256: digest,
     );
     if (revision < baseRevision) {
@@ -358,6 +473,8 @@ class SyncEnvelope {
   final String transferId;
   final int chunkIndex;
   final int chunkCount;
+  final Map<String, SyncEventRevision> eventRevisions;
+  final List<SyncTombstone> tombstones;
   late final String payloadSha256;
 
   /// Legacy schemaVersion=1 envelopes are upcast without rewriting any event
@@ -382,6 +499,8 @@ class SyncEnvelope {
       transferId: transferId,
       chunkIndex: chunkIndex,
       chunkCount: chunkCount,
+      eventRevisions: eventRevisions,
+      tombstones: tombstones,
     );
   }
 
@@ -395,6 +514,15 @@ class SyncEnvelope {
     'pendingOps': pendingOps.map((op) => op.toJson()).toList(growable: false),
     'conflicts': conflicts.map((item) => item.toJson()).toList(growable: false),
     'resources': resources.map((item) => item.toJson()).toList(growable: false),
+    if (schemaVersion >= syncPerEventRevisionVersion) ...<String, dynamic>{
+      'eventRevisions': <String, dynamic>{
+        for (final key in eventRevisions.keys.toList()..sort())
+          key: eventRevisions[key]!.toJson(),
+      },
+      'tombstones': tombstones
+          .map((item) => item.toJson())
+          .toList(growable: false),
+    },
   };
 
   String computePayloadSha256() => syncPayloadDigest(digestPayload());
@@ -420,6 +548,15 @@ class SyncEnvelope {
       'resources': resources
           .map((item) => item.toJson())
           .toList(growable: false),
+      if (schemaVersion >= syncPerEventRevisionVersion) ...<String, dynamic>{
+        'eventRevisions': <String, dynamic>{
+          for (final key in eventRevisions.keys.toList()..sort())
+            key: eventRevisions[key]!.toJson(),
+        },
+        'tombstones': tombstones
+            .map((item) => item.toJson())
+            .toList(growable: false),
+      },
       'transferId': transferId,
       'chunkIndex': chunkIndex,
       'chunkCount': chunkCount,
@@ -464,6 +601,8 @@ class SyncApplyResult {
     this.conflicts = const <SyncConflict>[],
     this.missingResources = const <String>[],
     this.message = '',
+    this.eventRevisions = const <String, SyncEventRevision>{},
+    this.tombstones = const <SyncTombstone>[],
   });
 
   final SyncApplyStatus status;
@@ -473,6 +612,8 @@ class SyncApplyResult {
   final List<SyncConflict> conflicts;
   final List<String> missingResources;
   final String message;
+  final Map<String, SyncEventRevision> eventRevisions;
+  final List<SyncTombstone> tombstones;
 
   bool get isSynced => status == SyncApplyStatus.synced;
   bool get hasPendingConflict =>
@@ -481,11 +622,18 @@ class SyncApplyResult {
 
 /// Applies an incremental or full sync envelope to local event maps.
 ///
-/// * A mismatched `baseRevision` never overwrites local state: it becomes a
+/// * Global `baseRevision` mismatch never overwrites local state; it becomes a
 ///   pending conflict for display/resolution.
+/// * `eventRevisions` is an independent logical clock per event, so a stale
+///   device editing a different event can still sync without clobbering this
+///   device's newer event.
+/// * Tombstones are retained locally and prevent long-offline devices from
+///   resurrecting deleted events. Delete-vs-edit is surfaced as a conflict.
+/// * Duplicate `opId` values inside one envelope and duplicate retries are
+///   idempotent.
 /// * Resource digests must either exist locally with the same SHA-256 or be
 ///   absent from the local index; a digest mismatch freezes the apply.
-/// * `schemaVersion=1` envelopes are migrated before validation/apply.
+/// * `schemaVersion=1` envelopes are upcast before validation/apply.
 class CrossDeviceSyncEngine {
   const CrossDeviceSyncEngine._();
 
@@ -494,26 +642,52 @@ class CrossDeviceSyncEngine {
     required List<Map<String, dynamic>> localEvents,
     required int localRevision,
     Map<String, String> localResourceDigests = const <String, String>{},
+    Map<String, int> localEventRevisions = const <String, int>{},
+    List<SyncTombstone> localTombstones = const <SyncTombstone>[],
   }) {
     final ready = envelope.schemaVersion == syncProtocolVersion
         ? envelope
         : envelope.upcastToCurrent();
-    if (ready.revision < ready.baseRevision) {
+    final localEventsCopy = _copyEvents(localEvents);
+    final localRevisionMap = <String, int>{
+      ...localEventRevisions,
+      for (final tombstone in localTombstones)
+        if ((localEventRevisions[tombstone.eventId] ?? 0) < tombstone.revision)
+          tombstone.eventId: tombstone.revision,
+    };
+    final localTombstoneMap = <String, SyncTombstone>{
+      for (final tombstone in localTombstones) tombstone.eventId: tombstone,
+    };
+    SyncApplyResult unchanged(
+      SyncApplyStatus status,
+      String message, {
+      List<SyncConflict> conflicts = const <SyncConflict>[],
+      List<String> missingResources = const <String>[],
+      int appliedOperations = 0,
+    }) {
       return SyncApplyResult(
-        status: SyncApplyStatus.revisionMismatch,
-        events: _copyEvents(localEvents),
+        status: status,
+        events: localEventsCopy,
         revision: localRevision,
-        message: '同步版本回退，已拒绝覆盖',
+        appliedOperations: appliedOperations,
+        conflicts: conflicts,
+        missingResources: missingResources,
+        message: message,
+        eventRevisions: _revisionObjects(
+          localRevisionMap,
+          ready.generatedAt,
+          ready.eventRevisions,
+        ),
+        tombstones: List<SyncTombstone>.unmodifiable(localTombstoneMap.values),
       );
+    }
+
+    if (ready.revision < ready.baseRevision) {
+      return unchanged(SyncApplyStatus.revisionMismatch, '同步版本回退，已拒绝覆盖');
     }
     if (ready.revision == localRevision &&
         ready.baseRevision == localRevision) {
-      return SyncApplyResult(
-        status: SyncApplyStatus.upToDate,
-        events: _copyEvents(localEvents),
-        revision: localRevision,
-        message: '已是最新',
-      );
+      return unchanged(SyncApplyStatus.upToDate, '已是最新');
     }
     if (!ready.fullSnapshot && ready.baseRevision != localRevision) {
       final conflicts = ready.events
@@ -528,36 +702,30 @@ class CrossDeviceSyncEngine {
             ),
           )
           .toList(growable: false);
-      return SyncApplyResult(
-        status: SyncApplyStatus.conflictPending,
-        events: _copyEvents(localEvents),
-        revision: localRevision,
+      return unchanged(
+        SyncApplyStatus.conflictPending,
+        '设备版本不一致，等待冲突处理',
         conflicts: conflicts,
-        message: '设备版本不一致，等待冲突处理',
       );
     }
     final pendingConflicts = ready.conflicts
         .where((conflict) => conflict.isPending)
         .toList(growable: false);
     if (pendingConflicts.isNotEmpty) {
-      return SyncApplyResult(
-        status: SyncApplyStatus.conflictPending,
-        events: _copyEvents(localEvents),
-        revision: localRevision,
+      return unchanged(
+        SyncApplyStatus.conflictPending,
+        '存在未处理的同步冲突',
         conflicts: pendingConflicts,
-        message: '存在未处理的同步冲突',
       );
     }
     final missing = <String>[];
     for (final resource in ready.resources) {
       final localDigest = localResourceDigests[resource.path];
       if (localDigest != null && localDigest != resource.sha256) {
-        return SyncApplyResult(
-          status: SyncApplyStatus.resourceIntegrityFailure,
-          events: _copyEvents(localEvents),
-          revision: localRevision,
+        return unchanged(
+          SyncApplyStatus.resourceIntegrityFailure,
+          '资源校验失败：${resource.path}',
           missingResources: <String>[resource.path],
-          message: '资源校验失败：${resource.path}',
         );
       }
       if (localDigest == null) {
@@ -565,12 +733,10 @@ class CrossDeviceSyncEngine {
       }
     }
     if (missing.isNotEmpty) {
-      return SyncApplyResult(
-        status: SyncApplyStatus.resourceIntegrityFailure,
-        events: _copyEvents(localEvents),
-        revision: localRevision,
+      return unchanged(
+        SyncApplyStatus.resourceIntegrityFailure,
+        '缺少同步资源：${missing.join(', ')}',
         missingResources: missing,
-        message: '缺少同步资源：${missing.join(', ')}',
       );
     }
 
@@ -579,42 +745,216 @@ class CrossDeviceSyncEngine {
         if (event['id'] is String)
           event['id'] as String: Map<String, dynamic>.from(event),
     };
+    final conflicts = <SyncConflict>[];
+    final appliedOps = <String>{};
     var applied = 0;
+    int incomingRevisionFor(String eventId) =>
+        ready.eventRevisions[eventId]?.revision ?? ready.revision;
+    bool sameEvent(Map<String, dynamic> left, Map<String, dynamic> right) =>
+        canonicalSyncJson(left) == canonicalSyncJson(right);
+    void addConflict(String eventId, {SyncTombstone? remoteTombstone}) {
+      final localEvent = byId[eventId];
+      conflicts.add(
+        SyncConflict(
+          conflictId: remoteTombstone == null
+              ? 'event-${ready.transferId}-$eventId'
+              : 'tombstone-${ready.transferId}-$eventId',
+          eventId: eventId,
+          resolution: 'pending',
+          localRevision: localRevisionMap[eventId] ?? 0,
+          remoteRevision:
+              remoteTombstone?.revision ?? incomingRevisionFor(eventId),
+          localEvent: localEvent == null
+              ? null
+              : Map<String, dynamic>.from(localEvent),
+        ),
+      );
+    }
+
+    bool applyUpsert(
+      String eventId,
+      Map<String, dynamic>? event,
+      int incomingRevision, {
+      String? tombstoneDeviceId,
+    }) {
+      if (eventId.isEmpty || event == null) {
+        return true;
+      }
+      final localEvent = byId[eventId];
+      final localEventRevision = localRevisionMap[eventId] ?? 0;
+      final tombstone = localTombstoneMap[eventId];
+      if (localEventRevision > incomingRevision) {
+        addConflict(eventId);
+        return false;
+      }
+      if (localEventRevision == incomingRevision && localEvent != null) {
+        if (!sameEvent(localEvent, event)) {
+          addConflict(eventId);
+          return false;
+        }
+        return true;
+      }
+      if (localEventRevision == incomingRevision &&
+          localEvent == null &&
+          tombstone != null &&
+          tombstone.revision == incomingRevision) {
+        addConflict(eventId);
+        return false;
+      }
+      byId[eventId] = Map<String, dynamic>.from(event);
+      localRevisionMap[eventId] = incomingRevision;
+      localTombstoneMap.remove(eventId);
+      applied += 1;
+      return true;
+    }
+
+    bool applyDelete(SyncTombstone tombstone) {
+      final existingTombstone = localTombstoneMap[tombstone.eventId];
+      if (existingTombstone != null &&
+          existingTombstone.revision >= tombstone.revision) {
+        return true; // Idempotent retry or stale tombstone: never regress.
+      }
+      final localEvent = byId[tombstone.eventId];
+      final localEventRevision = localRevisionMap[tombstone.eventId] ?? 0;
+      if (localEvent != null && localEventRevision > tombstone.revision) {
+        addConflict(tombstone.eventId, remoteTombstone: tombstone);
+        return false;
+      }
+      final removed = byId.remove(tombstone.eventId) != null;
+      localRevisionMap[tombstone.eventId] = tombstone.revision;
+      localTombstoneMap[tombstone.eventId] = tombstone;
+      if (removed) {
+        applied += 1;
+      }
+      return true;
+    }
+
+    // Full snapshots are still bounded by per-event revisions: a stale
+    // snapshot must never delete a local event edited offline at a newer
+    // revision. Missing local events at <= snapshot revision are tombstoned.
     if (ready.fullSnapshot) {
-      byId.clear();
-      for (final event in ready.events) {
-        final id = event['id'];
-        if (id is String && id.isNotEmpty) {
-          byId[id] = Map<String, dynamic>.from(event);
+      final incomingIds = <String>{
+        for (final event in ready.events)
+          if (event['id'] is String) event['id'] as String,
+        for (final tombstone in ready.tombstones) tombstone.eventId,
+        ...ready.deletedEventIds,
+      };
+      for (final id in byId.keys.toList(growable: false)) {
+        if (incomingIds.contains(id)) {
+          continue;
+        }
+        final existingTombstone = ready.tombstones
+            .where((item) => item.eventId == id)
+            .fold<SyncTombstone?>(
+              null,
+              (best, item) =>
+                  best == null || item.revision > best.revision ? item : best,
+            );
+        final tombstoneRevision = existingTombstone?.revision ?? ready.revision;
+        if ((localRevisionMap[id] ?? 0) > tombstoneRevision) {
+          addConflict(id);
+        } else {
+          byId.remove(id);
+          localRevisionMap[id] = tombstoneRevision;
+          localTombstoneMap[id] =
+              existingTombstone ??
+              SyncTombstone(
+                eventId: id,
+                revision: ready.revision,
+                deviceId: ready.deviceId,
+                deletedAt: ready.generatedAt,
+              );
           applied += 1;
         }
       }
     }
+
+    // Tombstones include the explicit v2 tombstone array and legacy
+    // deletedEventIds (synthesized at the envelope revision).
+    final tombstones = <SyncTombstone>[...ready.tombstones];
+    final explicitTombstoneIds = tombstones.map((item) => item.eventId).toSet();
     for (final id in ready.deletedEventIds) {
-      if (byId.remove(id) != null) {
-        applied += 1;
+      if (explicitTombstoneIds.contains(id)) {
+        continue;
+      }
+      tombstones.add(
+        SyncTombstone(
+          eventId: id,
+          revision: ready.revision,
+          deviceId: ready.deviceId,
+          deletedAt: ready.generatedAt,
+        ),
+      );
+    }
+    // Highest tombstone revision wins if both a tombstone and an event exist
+    // in the same envelope; equal revisions are ambiguously conflicting.
+    final tombstoneById = <String, SyncTombstone>{};
+    for (final tombstone in tombstones) {
+      final existing = tombstoneById[tombstone.eventId];
+      if (existing == null || tombstone.revision > existing.revision) {
+        tombstoneById[tombstone.eventId] = tombstone;
       }
     }
+    for (final tombstone in tombstoneById.values) {
+      applyDelete(tombstone);
+    }
+
+    for (final event in ready.events) {
+      final id = event['id'];
+      if (id is! String || id.isEmpty) {
+        continue;
+      }
+      final tombstone = tombstoneById[id];
+      // An event that carries no explicit per-event revision alongside a
+      // tombstone is stale snapshot data (clock 0), not a fresh write at the
+      // envelope's global revision.
+      final eventRevision =
+          ready.eventRevisions[id]?.revision ??
+          (tombstone != null ? 0 : ready.revision);
+      if (tombstone != null && tombstone.revision > eventRevision) {
+        // Tombstone is newer than the snapshot event; do not resurrect.
+        continue;
+      }
+      if (tombstone != null && tombstone.revision == eventRevision) {
+        addConflict(id, remoteTombstone: tombstone);
+        continue;
+      }
+      applyUpsert(id, event, eventRevision);
+    }
+
     for (final op in ready.pendingOps) {
+      if (!appliedOps.add(op.opId)) {
+        continue; // Duplicate op in the same envelope: idempotent skip.
+      }
+      final incomingRevision = incomingRevisionFor(op.eventId);
       switch (op.type) {
         case 'upsert':
         case 'restore':
-          if (op.event != null) {
-            byId[op.eventId] = Map<String, dynamic>.from(op.event!);
-            applied += 1;
-          }
+          applyUpsert(op.eventId, op.event, incomingRevision);
         case 'delete':
-          if (byId.remove(op.eventId) != null) {
-            applied += 1;
-          }
+          applyDelete(
+            SyncTombstone(
+              eventId: op.eventId,
+              revision: incomingRevision,
+              deviceId: ready.deviceId,
+              deletedAt: op.createdAt.isNotEmpty
+                  ? op.createdAt
+                  : ready.generatedAt,
+            ),
+          );
         case 'complete':
           final existing = byId[op.eventId];
           if (existing != null) {
-            byId[op.eventId] = <String, dynamic>{
-              ...existing,
-              'completedAt': ready.generatedAt,
-            };
-            applied += 1;
+            if ((localRevisionMap[op.eventId] ?? 0) > incomingRevision) {
+              addConflict(op.eventId);
+            } else {
+              byId[op.eventId] = <String, dynamic>{
+                ...existing,
+                'completedAt': ready.generatedAt,
+              };
+              localRevisionMap[op.eventId] = incomingRevision;
+              applied += 1;
+            }
           }
       }
     }
@@ -626,6 +966,10 @@ class CrossDeviceSyncEngine {
         byId[conflict.eventId] = Map<String, dynamic>.from(
           conflict.remoteEvent!,
         );
+        localRevisionMap[conflict.eventId] = conflict.remoteRevision > 0
+            ? conflict.remoteRevision
+            : ready.revision;
+        localTombstoneMap.remove(conflict.eventId);
         applied += 1;
       } else if (conflict.resolution == 'keepLocal') {
         // Local map already holds the winner.
@@ -636,8 +980,20 @@ class CrossDeviceSyncEngine {
           ...?byId[conflict.eventId],
           ...conflict.remoteEvent!,
         };
+        localRevisionMap[conflict.eventId] = conflict.remoteRevision > 0
+            ? conflict.remoteRevision
+            : ready.revision;
+        localTombstoneMap.remove(conflict.eventId);
         applied += 1;
       }
+    }
+
+    if (conflicts.isNotEmpty) {
+      return unchanged(
+        SyncApplyStatus.conflictPending,
+        '存在事件级并发冲突，已保留本地数据',
+        conflicts: conflicts,
+      );
     }
     return SyncApplyResult(
       status: SyncApplyStatus.synced,
@@ -645,7 +1001,30 @@ class CrossDeviceSyncEngine {
       revision: ready.revision,
       appliedOperations: applied,
       message: '同步完成',
+      eventRevisions: _revisionObjects(
+        localRevisionMap,
+        ready.generatedAt,
+        ready.eventRevisions,
+      ),
+      tombstones: List<SyncTombstone>.unmodifiable(localTombstoneMap.values),
     );
+  }
+
+  static Map<String, SyncEventRevision> _revisionObjects(
+    Map<String, int> revisions,
+    String fallbackUpdatedAt,
+    Map<String, SyncEventRevision> incoming,
+  ) {
+    return <String, SyncEventRevision>{
+      for (final entry in revisions.entries)
+        entry.key: SyncEventRevision(
+          revision: entry.value,
+          deviceId: incoming[entry.key]?.deviceId ?? 'local',
+          updatedAt: incoming[entry.key]?.updatedAt.isNotEmpty == true
+              ? incoming[entry.key]!.updatedAt
+              : fallbackUpdatedAt,
+        ),
+    };
   }
 
   static List<Map<String, dynamic>> _copyEvents(
@@ -655,6 +1034,35 @@ class CrossDeviceSyncEngine {
         .map((event) => Map<String, dynamic>.from(event))
         .toList(growable: false);
   }
+}
+
+/// Exponential retry schedule shared by phone and watch sync clients.
+///
+/// The caller owns persistence; this pure policy only decides whether another
+/// attempt is allowed and how long to wait. A duplicate retry that returns
+/// `upToDate` or the same acknowledged opIds is intentionally idempotent.
+class SyncRetryPolicy {
+  const SyncRetryPolicy({
+    this.baseDelay = const Duration(seconds: 1),
+    this.maxDelay = const Duration(minutes: 5),
+    this.maxAttempts = 6,
+  });
+
+  final Duration baseDelay;
+  final Duration maxDelay;
+  final int maxAttempts;
+
+  bool canRetry(int attempt) => attempt < maxAttempts;
+
+  Duration delayForAttempt(int attempt) {
+    final safeAttempt = attempt < 0 ? 0 : attempt;
+    final factor = 1 << (safeAttempt > 20 ? 20 : safeAttempt);
+    final millis = baseDelay.inMilliseconds * factor;
+    return Duration(milliseconds: math.min(millis, maxDelay.inMilliseconds));
+  }
+
+  DateTime nextAttemptAt(DateTime now, int attempt) =>
+      now.toUtc().add(delayForAttempt(attempt));
 }
 
 /// Offline pending-operation queue serialized to the same JSON shape as the
@@ -699,6 +1107,21 @@ class OfflineSyncQueue {
   void acknowledgeThroughRevision(int revision) {
     _operations.removeWhere((op) => op.baseRevision <= revision);
   }
+
+  /// Removes only the acknowledged operation ids. Retrying an already
+  /// acknowledged id is a no-op, which makes retry responses idempotent.
+  int acknowledgeOperations(Iterable<String> opIds) {
+    final ids = opIds.toSet();
+    if (ids.isEmpty) {
+      return 0;
+    }
+    final before = _operations.length;
+    _operations.removeWhere((op) => ids.contains(op.opId));
+    return before - _operations.length;
+  }
+
+  List<SyncPendingOperation> operationsForEvent(String eventId) =>
+      _operations.where((op) => op.eventId == eventId).toList(growable: false);
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'schemaVersion': syncProtocolVersion,

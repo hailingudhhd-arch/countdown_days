@@ -2,8 +2,10 @@ package io.github.hailingudhhd.countdown_days.wear.sync
 
 import io.github.hailingudhhd.countdown_days.wear.model.WearConflict
 import io.github.hailingudhhd.countdown_days.wear.model.WearEvent
+import io.github.hailingudhhd.countdown_days.wear.model.WearEventRevision
 import io.github.hailingudhhd.countdown_days.wear.model.WearPendingOp
 import io.github.hailingudhhd.countdown_days.wear.model.WearResourceRef
+import io.github.hailingudhhd.countdown_days.wear.model.WearTombstone
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -111,6 +113,8 @@ data class WearSyncEnvelope(
     val transferId: String,
     val chunkIndex: Int,
     val chunkCount: Int,
+    val eventRevisions: Map<String, WearEventRevision> = emptyMap(),
+    val tombstones: List<WearTombstone> = emptyList(),
     val payloadSha256: String,
 ) {
     fun upcastToCurrent(): WearSyncEnvelope {
@@ -121,7 +125,7 @@ data class WearSyncEnvelope(
     fun withComputedDigest(): WearSyncEnvelope =
         copy(payloadSha256 = computePayloadSha256())
 
-    fun digestPayload(): Map<String, Any?> = linkedMapOf(
+    fun digestPayload(): Map<String, Any?> = linkedMapOf<String, Any?>(
         "schemaVersion" to schemaVersion,
         "sourcePlatform" to sourcePlatform,
         "baseRevision" to baseRevision,
@@ -131,7 +135,13 @@ data class WearSyncEnvelope(
         "pendingOps" to pendingOps.map { it.toJson() },
         "conflicts" to conflicts.map { it.toJson() },
         "resources" to resources.map { it.toJson() },
-    )
+    ).also { payload ->
+        if (schemaVersion >= 2) {
+            payload["eventRevisions"] = eventRevisions.toSortedMap()
+                .mapValues { it.value.toJson() }
+            payload["tombstones"] = tombstones.map { it.toJson() }
+        }
+    }
 
     fun computePayloadSha256(): String = WearCanonicalJson.sha256(digestPayload())
 
@@ -151,6 +161,12 @@ data class WearSyncEnvelope(
             .put("pendingOps", JSONArray().apply { pendingOps.forEach { put(it.toJson()) } })
             .put("conflicts", JSONArray().apply { conflicts.forEach { put(it.toJson()) } })
             .put("resources", JSONArray().apply { resources.forEach { put(it.toJson()) } })
+            .put("eventRevisions", JSONObject().apply {
+                eventRevisions.toSortedMap().forEach { (id, metadata) ->
+                    put(id, metadata.toJson())
+                }
+            })
+            .put("tombstones", JSONArray().apply { tombstones.forEach { put(it.toJson()) } })
             .put("transferId", transferId)
             .put("chunkIndex", chunkIndex)
             .put("chunkCount", chunkCount)
@@ -178,6 +194,8 @@ data class WearSyncEnvelope(
             pendingOps: List<WearPendingOp> = emptyList(),
             conflicts: List<WearConflict> = emptyList(),
             resources: List<WearResourceRef> = emptyList(),
+            eventRevisions: Map<String, WearEventRevision> = emptyMap(),
+            tombstones: List<WearTombstone> = emptyList(),
             transferId: String,
             chunkIndex: Int = 0,
             chunkCount: Int = 1,
@@ -198,6 +216,8 @@ data class WearSyncEnvelope(
                 transferId = transferId,
                 chunkIndex = chunkIndex,
                 chunkCount = chunkCount,
+                eventRevisions = eventRevisions,
+                tombstones = tombstones,
                 payloadSha256 = "",
             )
             return placeholder.withComputedDigest()
@@ -252,6 +272,22 @@ data class WearSyncEnvelope(
                     resources += resource
                 }
             }
+            val eventRevisions = mutableMapOf<String, WearEventRevision>()
+            raw.optJSONObject("eventRevisions")?.let { obj ->
+                obj.keys().forEach { id ->
+                    require(id.isNotEmpty()) { "event revision id is required" }
+                    eventRevisions[id] = WearEventRevision.fromJson(obj.getJSONObject(id))
+                }
+            }
+            val tombstones = mutableListOf<WearTombstone>()
+            raw.optJSONArray("tombstones")?.let { array ->
+                for (i in 0 until array.length()) {
+                    tombstones += WearTombstone.fromJson(array.getJSONObject(i))
+                }
+            }
+            require(tombstones.map { it.eventId }.toSet().size == tombstones.size) {
+                "tombstones must be unique by eventId"
+            }
             val transferId = raw.optString("transferId")
             require(transferId.isNotEmpty()) { "transferId is required" }
             val digest = raw.optString("payloadSha256")
@@ -272,6 +308,8 @@ data class WearSyncEnvelope(
                 transferId = transferId,
                 chunkIndex = chunkIndex,
                 chunkCount = chunkCount,
+                eventRevisions = eventRevisions,
+                tombstones = tombstones,
                 payloadSha256 = digest,
             )
             if (verifyDigest) {

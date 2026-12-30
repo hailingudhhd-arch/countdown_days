@@ -114,28 +114,40 @@
       "contentMaxWidth": 1720,
       "cardRadius": 30,
       "density": "comfortable",
-      "glassTier": "high"
+      "glassTier": "high",
+      "shadowTier": "card",
+      "motionCurve": "standard",
+      "minimumTouchTarget": 44
     },
     "wideSlabPortrait": {
       "pageHorizontal": 16,
       "contentMaxWidth": 460,
       "cardRadius": 26,
       "density": "comfortable",
-      "glassTier": "balanced"
+      "glassTier": "balanced",
+      "shadowTier": "low",
+      "motionCurve": "standard",
+      "minimumTouchTarget": 44
     },
     "wideSlabLandscape": {
       "pageHorizontal": 14,
       "contentMaxWidth": 760,
       "cardRadius": 24,
       "density": "compact",
-      "glassTier": "balanced"
+      "glassTier": "balanced",
+      "shadowTier": "low",
+      "motionCurve": "standard",
+      "minimumTouchTarget": 44
     },
     "largeDisplay": {
       "pageHorizontal": 20,
       "contentMaxWidth": 1720,
       "cardRadius": 30,
       "density": "comfortable",
-      "glassTier": "high"
+      "glassTier": "high",
+      "shadowTier": "card",
+      "motionCurve": "emphasized",
+      "minimumTouchTarget": 44
     },
     "wear": {
       "horizontalPaddingRound": 28,
@@ -147,7 +159,10 @@
       "bodySizeSp": 14,
       "glassTier": "none",
       "usesFlatOled": true,
-      "usesBlur": false
+      "usesBlur": false,
+      "shadowTier": "wear",
+      "motionCurve": "exit",
+      "minimumTouchTarget": 40
     }
   },
   "liquidGlassFallback": {
@@ -160,5 +175,145 @@
     "lowTierMotionScale": 0,
     "lowTierFillAlpha": 0.94,
     "honorsSystemDisableAnimations": true
+  },
+  "tokenSetRevision": 2,
+  "spacingScale": {
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "xxl": 32
+  },
+  "typographyScale": {
+    "display": {
+      "size": 34,
+      "lineHeight": 40,
+      "weight": "w800",
+      "letterSpacing": -0.8
+    },
+    "headline": {
+      "size": 26,
+      "lineHeight": 32,
+      "weight": "w800",
+      "letterSpacing": -0.6
+    },
+    "title": {
+      "size": 22,
+      "lineHeight": 28,
+      "weight": "w800",
+      "letterSpacing": -0.4
+    },
+    "subtitle": {
+      "size": 17,
+      "lineHeight": 24,
+      "weight": "w600",
+      "letterSpacing": -0.1
+    },
+    "body": {
+      "size": 15,
+      "lineHeight": 22,
+      "weight": "w400",
+      "letterSpacing": 0
+    },
+    "caption": {
+      "size": 12,
+      "lineHeight": 16,
+      "weight": "w500",
+      "letterSpacing": 0.1
+    },
+    "overline": {
+      "size": 11,
+      "lineHeight": 14,
+      "weight": "w700",
+      "letterSpacing": 0.6
+    }
+  },
+  "elevation": {
+    "none": {
+      "blur": 0,
+      "offsetY": 0,
+      "alpha": 0
+    },
+    "low": {
+      "blur": 12,
+      "offsetY": 2,
+      "alpha": 0.08
+    },
+    "card": {
+      "blur": 24,
+      "offsetY": 8,
+      "alpha": 0.14
+    },
+    "dialog": {
+      "blur": 40,
+      "offsetY": 18,
+      "alpha": 0.22
+    },
+    "wear": {
+      "blur": 0,
+      "offsetY": 0,
+      "alpha": 0
+    },
+    "scrimAlpha": 0.32
+  },
+  "motionCurves": {
+    "standard": [
+      0.2,
+      0,
+      0,
+      1
+    ],
+    "emphasized": [
+      0.2,
+      0,
+      0,
+      1
+    ],
+    "exit": [
+      0.4,
+      0,
+      1,
+      1
+    ],
+    "linear": [
+      0,
+      0,
+      1,
+      1
+    ],
+    "spring": {
+      "stiffness": 380,
+      "damping": 28,
+      "mass": 1
+    }
+  },
+  "accessibility": {
+    "highContrast": {
+      "outlineWidth": 2,
+      "minimumContrastRatio": 7,
+      "scrimAlpha": 0.64,
+      "disableGlass": true
+    },
+    "reduceMotion": {
+      "durationScale": 0.01,
+      "disableParallax": true,
+      "disableShaderMotion": true,
+      "crossFadeOnly": true
+    },
+    "textScaling": {
+      "minScale": 0.85,
+      "maxScale": 2,
+      "supported": [
+        0.85,
+        1,
+        1.15,
+        1.3,
+        1.5,
+        2
+      ]
+    },
+    "minimumTouchTarget": 48,
+    "wearMinimumTouchTarget": 40
   }
 }

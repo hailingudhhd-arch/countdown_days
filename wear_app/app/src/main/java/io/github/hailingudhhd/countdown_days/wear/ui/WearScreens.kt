@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -54,6 +55,7 @@ import io.github.hailingudhhd.countdown_days.wear.model.WearCacheSnapshot
 import io.github.hailingudhhd.countdown_days.wear.model.WearConflict
 import io.github.hailingudhhd.countdown_days.wear.model.WearEvent
 import io.github.hailingudhhd.countdown_days.wear.model.WearHomePlanner
+import io.github.hailingudhhd.countdown_days.wear.model.WearQuickSwitch
 import io.github.hailingudhhd.countdown_days.wear.model.WearHomeSnapshot
 import io.github.hailingudhhd.countdown_days.wear.model.WearSyncStatus
 import kotlinx.coroutines.launch
@@ -129,6 +131,8 @@ fun WearHomeScreen(
     val home = remember(snapshot.events) {
         WearHomePlanner.build(snapshot.events, Instant.now(), ZoneId.systemDefault())
     }
+    var quickIndex by remember(snapshot.events) { mutableStateOf<Int?>(null) }
+    val shownToday = WearQuickSwitch.resolve(home.today, home.recent, quickIndex)
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
@@ -205,7 +209,17 @@ fun WearHomeScreen(
                     )
                 }
             }
-            item { TodayCard(home.today, metrics, shape) }
+            item { TodayCard(shownToday, metrics, shape) }
+            if (home.recent.size > 1) {
+                item {
+                    QuickSwitchRow(
+                        recent = home.recent,
+                        selectedIndex = quickIndex,
+                        metrics = metrics,
+                        onSelect = { index -> quickIndex = index },
+                    )
+                }
+            }
             item {
                 QuickActions(metrics, onAdvanced, onRequestSync, snapshot)
             }
@@ -224,6 +238,65 @@ fun WearHomeScreen(
                 item { SectionLabel("重要里程碑", metrics) }
                 items(home.milestones.size, key = { "milestone-${home.milestones[it].milestone.label}" }) { index ->
                     MilestoneRow(home.milestones[index], metrics, shape)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickSwitchRow(
+    recent: List<Pair<WearEvent, Long?>>,
+    selectedIndex: Int?,
+    metrics: WearLayoutMetrics,
+    onSelect: (Int?) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionLabel("快速切换", metrics)
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            item(key = "quick-today") {
+                val selected = selectedIndex == null
+                Box(
+                    modifier = Modifier
+                        .background(
+                            if (selected) WearColors.Mint else WearColors.Surface,
+                            RoundedCornerShape(16.dp),
+                        )
+                        .clickable { onSelect(null) }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        "今日",
+                        color = if (selected) WearColors.Background else WearColors.TextPrimary,
+                        fontSize = (metrics.bodySizeSp - 1f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
+            items(recent.size, key = { "quick-${recent[it].first.id}" }) { index ->
+                val event = recent[index].first
+                val selected = selectedIndex == index
+                Box(
+                    modifier = Modifier
+                        .background(
+                            if (selected) WearColors.Mint else WearColors.Surface,
+                            RoundedCornerShape(16.dp),
+                        )
+                        .clickable { onSelect(index) }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        "${event.emoji} ${event.title}",
+                        color = if (selected) WearColors.Background else WearColors.TextPrimary,
+                        fontSize = (metrics.bodySizeSp - 1f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

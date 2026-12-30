@@ -43,6 +43,19 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
   bool _isDisposed = false;
   int _generation = 0;
   int _debugListenerCount = 0;
+  int _playerCreatedCount = 0;
+  int _playRequestCount = 0;
+  int _stopRequestCount = 0;
+
+  /// Bounded diagnostic counters exposed only to the debug performance center.
+  Map<String, dynamic> get diagnosticsSnapshot => <String, dynamic>{
+    'playerCreatedCount': _playerCreatedCount,
+    'playRequestCount': _playRequestCount,
+    'stopRequestCount': _stopRequestCount,
+    'listenerCount': _debugListenerCount,
+    'isPlaying': _isPlaying,
+    'sourceId': _sourceId,
+  };
 
   /// Test-only listener gauge used by long-running leak checks. Production
   /// code must not branch on this value.
@@ -112,6 +125,7 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
     if (_isDisposed) {
       return Future<void>.value();
     }
+    _playRequestCount += 1;
     if (_operationInFlight) {
       ++_generation;
       final superseded = _pendingPlaybackRequest;
@@ -138,7 +152,11 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
     _operationInFlight = true;
     final generation = ++_generation;
     try {
-      final player = _player ??= playerFactory();
+      if (_player == null) {
+        _player = playerFactory();
+        _playerCreatedCount += 1;
+      }
+      final player = _player!;
       // A different preview may still own the decoder. Only stop it when the
       // session is actually playing, preserving the first-play semantics of
       // injected test players and avoiding an unnecessary native round trip.
@@ -258,6 +276,7 @@ class GlobalCountdownAudioSession extends ChangeNotifier {
     if (_isDisposed) {
       return;
     }
+    _stopRequestCount += 1;
     final player = _player;
     ++_generation;
     final pending = _pendingPlaybackRequest;
