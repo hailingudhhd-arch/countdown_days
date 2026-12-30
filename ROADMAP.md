@@ -9,7 +9,7 @@
 ## 当前基线
 
 - **功能开发冻结继续生效（Round14 起）**，进入正式发布准备：只接受 P0 发布阻断修复与验收证据补充，不再新增功能；Round15 在冻结内完成身份/版本统一、ZIP 中央目录预检、发布物可追溯清单与文档纠错；冻结条件与发布前待补项见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)。
-- Flutter 五平台源码与 CI 构建保持通过（Round15 `8845cf0` run `52761811858` 8/8 success：质量/覆盖率、Android APK、iOS 模拟器、Windows、Linux、macOS、依赖审计与汇总；L1 构建不等于真机运行）；本机 Linux 主机完成 `dart format`、`flutter analyze --no-pub --fatal-infos --fatal-warnings`、全量 Flutter 测试 **594 项（593 通过、1 项 Windows-only 跳过）**、覆盖率门槛（核心 91.37%、存储 85.50%、导入导出 85.75%、整体 86.58%）、架构审计 0 违规（73 文件 / 213 内部 import / 2 已知循环）、50k 回归门槛对比 Round10 基线 38/38 通过；当前数字唯一入口见 [测试报告](docs/TEST_REPORT.md)。
+- Flutter 五平台源码与 CI 构建保持通过（Round15 收尾提交 `09e3b48`：Cross-platform CI run `52770349901` 8/8 success，Data Contract and HarmonyOS Native CI run `52770349788` success；质量/覆盖率、Android APK、iOS 模拟器、Windows、Linux、macOS、依赖审计、共享契约与汇总；L1 构建不等于真机运行）；本机 Linux 主机完成 `dart format`、`flutter analyze --no-pub --fatal-infos --fatal-warnings`、全量 Flutter 测试 **594 项（593 通过、1 项 Windows-only 跳过）**、覆盖率门槛（核心 91.37%、存储 85.50%、导入导出 85.75%、整体 86.58%）、架构审计 0 违规（73 文件 / 213 内部 import / 2 已知循环）、50k 回归门槛对比 Round10 基线 38/38 通过；当前数字唯一入口见 [测试报告](docs/TEST_REPORT.md)。
 - 统一设备能力层、sync v2 事件级版本/墓碑/幂等、**1k/10k/25k/50k 主机 RSS/事件/Widget/备份四档基线**、设计 Token v2 与 Debug/Profile 诊断中心已有代码底座；Round14 补齐 ZIP/导入事务/时区缓存/背景恢复/移动导出/旧版本升级兼容测试与实现，修复旧设置 schemaVersion 未升级等真实缺陷。
 - **五平台真实运行、移动端导出真机点按、`wear_app` 编译与模拟器、官方 HarmonyOS SDK/签名/真机仍未验收**；当前仅完成 OpenHarmony 公共 SDK 未签名 HAP 预检与 GitHub Actions L1 构建，不能写成五平台或双原生端可用。50k 完整备份导入 Round14 复测约 15.3 s，仍为发布前观察项。
 

@@ -17,9 +17,9 @@
 | 2 | 自动化测试全部通过，平台跳过项有明确原因 | 全量 Flutter 测试无失败；唯一跳过项必须登记原因与重启用条件 | 通过：594 项（593 通过 + 1 Windows-only 跳过，Round15 本地） | `docs/TEST_REPORT.md` 第 1、3 节 |
 | 3 | 备份、恢复、导入和导出异常测试通过 | ZIP 损坏/超限、导入提交前后异常、恢复日志、设置/背景回退、移动导出 Dart 通道测试全部通过 | 通过 | `docs/TEST_REPORT.md` 第 1、4 节；Round14 报告第 3 节 |
 | 4 | 50,000 条事件性能没有未解释的明显回归 | 同主机对比 Round10 基线回归门槛通过；任何超限/波动须有数据解释与重新测量记录 | 通过：38/38；首次 RSS 基线漂移与重跑记录见 Round14 报告第 6 节；50k 备份导入仍慢，单列为发布前观察项 | `docs/benchmarks/round14/regression_gate.md` |
-| 5 | 五平台构建成功 | 远端 GitHub Actions 中 Android APK、iOS 模拟器、Windows、Linux、macOS 与质量/汇总 job 全部 success | 通过：Round14 run `52727119801`；Round15 提交 `8845cf0` 的 run `52761811858` 8/8 success | `https://github.com/hailingudhhd-arch/countdown_days/actions/runs/52761811858` |
+| 5 | 五平台构建成功 | 远端 GitHub Actions 中 Android APK、iOS 模拟器、Windows、Linux、macOS 与质量/汇总 job 全部 success | 通过：Round15 收尾提交 `09e3b48` 的 run `52770349901` 8/8 success；独立 Data Contract CI run `52770349788` success | `https://github.com/hailingudhhd-arch/countdown_days/actions/runs/52770349901` |
 | 6 | README、ROADMAP、CHANGELOG 状态一致 | 三处均写明 Round15、594 项测试、冻结状态、最新基线与阻塞项 | 通过（Round15 更新） | `README.md`、`ROADMAP.md`、`CHANGELOG.md` 顶部 |
-| 7 | 本地修改推送后，远端 CI 成功 | 本次提交推送 `main` 后的 Actions run conclusion 为 success（8/8） | 通过：Round15 代码提交 `8845cf0` 的 run `52761811858` conclusion success（8/8）；后续文档记录提交同样等待 CI 通过 | `https://github.com/hailingudhhd-arch/countdown_days/actions/runs/52761811858` |
+| 7 | 本地修改推送后，远端 CI 成功 | 本次提交推送 `main` 后的 Actions run conclusion 为 success（8/8） | 通过：Round15 收尾提交 `09e3b48` 的 Cross-platform CI run `52770349901` conclusion success（8/8），Data Contract CI run `52770349788` conclusion success；后续文档记录提交同样等待 CI 通过 | `https://github.com/hailingudhhd-arch/countdown_days/actions/runs/52770349901` |
 
 **状态口径**：上表 7 项已全部为“通过”，可声明“达到冻结条件并转入正式发布准备”；这不等于正式发布签收，第 4 节平台与真机证据仍须补齐。
 

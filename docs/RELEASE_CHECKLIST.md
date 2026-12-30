@@ -2,7 +2,7 @@
 
 本清单用于 `countdown_days`（倒数日）的正式 GitHub Release 与商店分发前检查。每一项都需要有可核对的命令输出、CI 运行链接或人工验证记录；**未执行的验证不得勾选**。
 
-当前基线：`0.1.2+3`；首次正式 `v*.*.*` 标签尚未推送；最新已完成 CI 基线为第十五轮提交 `8845cf0` run `52761811858`（8 个 job 全部 success，L1 构建）；功能开发冻结已生效：只接受 P0 发布阻断修复、验收证据补充与文档纠错，冻结条件与发布前待补项见 [功能冻结检查单](RELEASE_FREEZE_CHECKLIST.md)。发布负责人应在每次发布前复制本清单到 Release PR 或 Issue 并逐项填写结果。
+当前基线：`0.1.2+3`；首次正式 `v*.*.*` 标签尚未推送；最新已完成 CI 基线为第十五轮收尾提交 `09e3b48`：Cross-platform CI run `52770349901` 8/8 success 与 Data Contract and HarmonyOS Native CI run `52770349788` success（L1 构建与静态契约检查）；功能开发冻结已生效：只接受 P0 发布阻断修复、验收证据补充与文档纠错，冻结条件与发布前待补项见 [功能冻结检查单](RELEASE_FREEZE_CHECKLIST.md)。发布负责人应在每次发布前复制本清单到 Release PR 或 Issue 并逐项填写结果。
 
 ## 1. 版本与元数据
 
