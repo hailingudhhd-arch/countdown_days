@@ -707,6 +707,101 @@ void main() {
     );
   });
 
+  test('ZIP 中央目录越界、过大、声明条目不符或 ZIP64 在解析前被拒绝', () async {
+    final env = createEnvironment('zip-central-directory');
+    final valid = _zipBackup(
+      manifest: _manifestJson(eventCount: 0, coverCount: 0, audioCount: 0),
+      countdownsBytes: _encodeV2Events(const <CountdownEvent>[]),
+      covers: const <String, List<int>>{},
+      audio: const <String, List<int>>{},
+      eventDigest: _sha256Hex(_encodeV2Events(const <CountdownEvent>[])),
+    );
+    Uint8List patch(void Function(Uint8List bytes, int eocd) mutate) {
+      final copy = Uint8List.fromList(valid);
+      final eocd = _findEocd(copy);
+      mutate(copy, eocd);
+      return copy;
+    }
+
+    expect(
+      (await _captureBackupError(
+        () => env.service.parseArchive(
+          patch((bytes, eocd) {
+            _writeUint32(bytes, eocd + 16, bytes.length + 100);
+          }),
+        ),
+      )).message,
+      contains('中央目录偏移或大小越界'),
+    );
+    expect(
+      (await _captureBackupError(
+        () => env.service.parseArchive(
+          patch((bytes, eocd) {
+            _writeUint32(
+              bytes,
+              eocd + 12,
+              maximumFullBackupCentralDirectoryBytes + 1,
+            );
+          }),
+        ),
+      )).message,
+      contains('中央目录过大'),
+    );
+    expect(
+      (await _captureBackupError(
+        () => env.service.parseArchive(
+          patch((bytes, eocd) {
+            _writeUint16(bytes, eocd + 8, maximumFullBackupEntries + 1);
+            _writeUint16(bytes, eocd + 10, maximumFullBackupEntries + 1);
+          }),
+        ),
+      )).message,
+      contains('条目数量超过上限'),
+    );
+    expect(
+      (await _captureBackupError(
+        () => env.service.parseArchive(
+          patch((bytes, eocd) {
+            _writeUint16(bytes, eocd + 8, 1);
+          }),
+        ),
+      )).message,
+      contains('分卷 ZIP 或中央目录记录不一致'),
+    );
+    expect(
+      (await _captureBackupError(
+        () => env.service.parseArchive(
+          patch((bytes, eocd) {
+            _writeUint16(bytes, eocd + 8, 0xffff);
+            _writeUint16(bytes, eocd + 10, 0xffff);
+          }),
+        ),
+      )).message,
+      contains('ZIP64'),
+    );
+    expect(
+      (await _captureBackupError(
+        () => env.service.parseArchive(
+          patch((bytes, eocd) {
+            _writeUint32(bytes, eocd + 12, 1);
+          }),
+        ),
+      )).message,
+      contains('中央目录大小与条目数量不一致'),
+    );
+    expect(
+      (await _captureBackupError(
+        () => env.service.parseArchive(
+          patch((bytes, eocd) {
+            _writeUint16(bytes, eocd + 8, 2);
+            _writeUint16(bytes, eocd + 10, 2);
+          }),
+        ),
+      )).message,
+      contains('中央目录条目数量与目录结束记录不一致'),
+    );
+  });
+
   test('事务日志写入失败时拒绝导入且不修改旧数据、资源和暂存目录', () async {
     DateTime clock() => DateTime.utc(2026, 12, 27, 10, 20, 30);
     final source = createEnvironment('journal-source', clock: clock);
@@ -2209,6 +2304,26 @@ Map<String, Object> _manifestJson({
     'coverCount': coverCount,
     'audioCount': audioCount,
   };
+}
+
+int _findEocd(Uint8List bytes) {
+  for (var offset = bytes.length - 22; offset >= 0; offset--) {
+    if (bytes[offset] == 0x50 &&
+        bytes[offset + 1] == 0x4b &&
+        bytes[offset + 2] == 0x05 &&
+        bytes[offset + 3] == 0x06) {
+      return offset;
+    }
+  }
+  throw StateError('EOCD not found');
+}
+
+void _writeUint16(Uint8List bytes, int offset, int value) {
+  ByteData.sublistView(bytes).setUint16(offset, value, Endian.little);
+}
+
+void _writeUint32(Uint8List bytes, int offset, int value) {
+  ByteData.sublistView(bytes).setUint32(offset, value, Endian.little);
 }
 
 Uint8List _zipBackup({

@@ -158,8 +158,8 @@ docs/                        调研、开发、平台验收与许可证说明
 - 格式与本地存储一致：`schemaVersion: 2`、`integrity`（规范 JSON 的 SHA-256）与 `events`。
 - 分类筛选：`全部事件 / 置顶事件 / 重复事件 / 单次事件`；时间范围按 `targetAt` 的本地日历日期闭区间比较。
 - 文件名：全量导出为 `countdown-days-backup-YYYYMMDD-HHmmss.json`，筛选导出为 `countdown-days-export-YYYYMMDD-HHmmss.json`。
-- 桌面端通过 `file_selector` 弹出保存位置；Android/iOS 暂无系统保存对话框，导出到应用的 `countdown_days/exports/` 私有目录并在结果对话框显示完整路径。
-- 所有平台统一经 `writeCountdownExportFile` 写入：先写同目录 `.tmp`，已有目标先轮转为 `.bak`，再原子替换；成功清理 `.bak`，失败清理 `.tmp` 并恢复旧文件，避免留下半截 JSON。
+- 桌面端通过 `file_selector` 弹出保存位置；Android 通过 `ACTION_CREATE_DOCUMENT`、iOS 通过 `UIDocumentPickerViewController(forExporting:asCopy:true)` 调用系统保存面板选择目标位置，成功后结果对话框显示文件名与位置（`content://` 与 iOS 系统“文件”标记转为友好文案）。用户取消返回 `null` 且不写文件；原生写入失败原样报错。缺少通道的旧原生壳回退到应用私有 `countdown_days/exports/` 目录。系统面板尚未真机点按，Android 端写入失败时可能留下由系统创建的未完成目标文件，需后续在真机验收中确认清理策略。
+- 桌面与旧壳回退路径经 `writeCountdownExportFile` 写入：先写同目录 `.tmp`，已有目标先轮转为 `.bak`，再原子替换；成功清理 `.bak`，失败清理 `.tmp` 并恢复旧文件，避免留下半截 JSON。系统保存面板路径由原生层把内存中的完整导出字节写入用户所选 URI（Android `ContentResolver` 流 / iOS 临时文件 + 文档导出器）。
 
 ### 导入校验与预览
 
@@ -266,10 +266,10 @@ assets/audio/<file>
 ### 正式 Release 流程
 
 - `.github/workflows/release.yml` 在推送形如 `v*.*.*` 的语义化版本标签时触发；手动 `workflow_dispatch` 为 dry-run，只执行校验与全部 CI 构建，不创建 Release。
-- `validate` job 执行 `dart tool/release_check.dart --tag <tag> --output release-notes.md`：要求标签等于 `v<pubspec 版本名>`、`installer/countdown_days.iss` 默认版本与 `pubspec.yaml` 一致、`CHANGELOG.md` 存在该版本且日期为 `YYYY-MM-DD` 的段；标签触发时还验证标签指向当前提交。发布说明包含版本/日期、CHANGELOG 段、与上一版本的对比链接、校验说明与已知限制。
+- `validate` job 执行 `dart tool/release_check.dart --tag <tag> --output release-notes.md`：要求标签等于 `v<pubspec 版本名>`、`installer/countdown_days.iss` 默认版本与 `pubspec.yaml` 一致、`harmony_app/AppScope/app.json5` 的 `bundleName/versionName/versionCode` 与根应用一致、`CHANGELOG.md` 存在该版本且日期为 `YYYY-MM-DD` 的段；标签触发时还验证标签指向当前提交。发布说明包含版本/日期、CHANGELOG 段、与上一版本的对比链接、校验说明与已知限制。
 - `ci` job 通过 `uses: ./.github/workflows/ci.yml` 复用完整的质量、审计与五平台构建。
-- `publish` job 仅在标签触发时运行：下载全部 `artifact-*`，确认 Android APK / Windows ZIP / Windows 安装包 / Linux 包 / macOS ZIP 各恰好一个，移除各平台的 `SHA256SUMS-*.txt` 并生成合并 `SHA256SUMS.txt`，再用 `gh release create --verify-tag` 创建或 `gh release upload --clobber` 更新 Release（标题 `倒数日 <tag>`，并标记 latest）。
-- 发布步骤：更新 `pubspec.yaml` 版本（如 `0.2.0+4`）、`installer/countdown_days.iss` 默认版本（`0.2.0`）与 `CHANGELOG.md` 带日期段 → 本地运行检查与 `dart tool/release_check.dart --manifest-only` → 推送 `main` 并等待 CI 通过 → 可选先运行 Release `workflow_dispatch` dry-run → `git tag v0.2.0 && git push origin v0.2.0` → 在 Actions 与 Releases 页面核对资产和 `SHA256SUMS.txt`。
+- `publish` job 仅在标签触发时运行：下载全部 `artifact-*`，确认 Android APK / Windows ZIP / Windows 安装包 / Linux 包 / macOS ZIP 各恰好一个，移除各平台的 `SHA256SUMS-*.txt` 并生成合并 `SHA256SUMS.txt`，再用 `gh release create --verify-tag` 创建或 `gh release upload --clobber` 更新 Release（标题 `倒数日 <tag>`，并标记 latest）。发布物清单工具 `tool/release_manifest.dart` 可生成 `release-manifest.json`（记录 tag、commit SHA、Flutter/Dart/Xcode/OSV-Scanner 固定版本、`pubspec.lock` 与测试报告摘要、CI run 链接及每个产物的平台/架构/字节数/SHA-256）；将其接入 `publish` 的补丁保存在 `tool/ci/release-manifest-workflow.patch`，因当前 GitHub 凭据缺 `workflow` scope 尚未应用到 `.github/workflows/release.yml`，正式标签发布前需由具备权限的维护者应用并核对。
+- 发布步骤：更新 `pubspec.yaml` 版本（如 `0.2.0+4`），同步 `installer/countdown_days.iss` 默认版本（`0.2.0`）、`harmony_app/AppScope/app.json5` 的 `versionName/versionCode`（`0.2.0/4`）与 `CHANGELOG.md` 带日期段 → 本地运行检查与 `dart tool/release_check.dart --manifest-only` → 推送 `main` 并等待 CI 通过 → 可选先运行 Release `workflow_dispatch` dry-run → `git tag v0.2.0 && git push origin v0.2.0` → 在 Actions 与 Releases 页面核对资产和 `SHA256SUMS.txt`；若已应用发布清单补丁或手动生成清单，同时核对 `release-manifest.json` 及其摘要。
 
 ## 数据规模基准与平台验收
 

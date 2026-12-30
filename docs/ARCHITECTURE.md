@@ -236,7 +236,7 @@ sequenceDiagram
 
 - 合并模式按 `id` 或“标题（忽略大小写与首尾空白）+ 目标时间 + 全天标记 + 重复规则”跳过重复项；替换模式在现有数据非空且文件为空时拒绝清空。
 - 导出使用 `countdown-days-backup-YYYYMMDD-HHmmss.json`（全量）或 `countdown-days-export-YYYYMMDD-HHmmss.json`（筛选），支持分类（全部/置顶/重复/单次）与 `targetAt` 本地日期闭区间。
-- 导出文件同样走 `.tmp` → `.bak` → 原子替换流程；桌面端使用 `file_selector` 保存对话框，Android/iOS 写入 `exports/` 私有目录。
+- 桌面端通过 `file_selector` 保存对话框写入并走 `.tmp` → `.bak` → 原子替换；Android 通过 `ACTION_CREATE_DOCUMENT`、iOS 通过 `UIDocumentPickerViewController` 系统保存面板写入用户所选位置，仅缺少通道的旧壳回退到 `exports/` 私有目录。
 - JSON 只包含事件元数据与媒体路径字符串，不包含封面/音频二进制；跨设备导入后媒体路径可能失效，需要重新选择，且导入不会删除目标设备已有媒体文件。
 
 ## 6.1 完整备份（`.cdbak`）与两阶段事务

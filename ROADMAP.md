@@ -4,12 +4,12 @@
 
 状态说明：`已完成` 已有代码与本机可复现验证；`进行中` 部分实现或仍缺设备/环境验证；`阻塞` 当前执行环境无法完成，需指定硬件/系统环境；`暂缓` 明确移出当前路线图，不再作为下一阶段待办。
 
-最后更新：2026-12-30（第十四轮：发布前定点整改、升级兼容与功能冻结）。
+最后更新：2026-12-30（第十五轮：发布前工程一致性审计；冻结继续生效，仅 P0 修复与文档纠错）。
 
 ## 当前基线
 
-- **功能开发冻结已生效（Round14）**，进入正式发布准备：只接受 P0 发布阻断修复与验收证据补充，不再新增功能；冻结条件与发布前待补项见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)。
-- Flutter 五平台源码与 CI 构建保持通过（Round14 `fbcd9d0` run `52727119801` 8/8 success：质量/覆盖率、Android APK、iOS 模拟器、Windows、Linux、macOS、依赖审计与汇总；L1 构建不等于真机运行）；本机 Linux 主机完成 `dart format`、`flutter analyze --no-pub --fatal-infos --fatal-warnings`、全量 Flutter 测试 **591 项（590 通过、1 项 Windows-only 跳过）**、覆盖率门槛（核心 91.37%、存储 85.33%、导入导出 85.75%、整体 86.55%）、架构审计 0 违规（73 文件 / 213 内部 import / 2 已知循环）、50k 回归门槛对比 Round10 基线 38/38 通过；当前数字唯一入口见 [测试报告](docs/TEST_REPORT.md)。
+- **功能开发冻结继续生效（Round14 起）**，进入正式发布准备：只接受 P0 发布阻断修复与验收证据补充，不再新增功能；Round15 在冻结内完成身份/版本统一、ZIP 中央目录预检、发布物可追溯清单与文档纠错；冻结条件与发布前待补项见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)。
+- Flutter 五平台源码与 CI 构建保持通过（Round14 `fbcd9d0` run `52727119801` 8/8 success：质量/覆盖率、Android APK、iOS 模拟器、Windows、Linux、macOS、依赖审计与汇总；L1 构建不等于真机运行）；本机 Linux 主机完成 `dart format`、`flutter analyze --no-pub --fatal-infos --fatal-warnings`、全量 Flutter 测试 **594 项（593 通过、1 项 Windows-only 跳过）**、覆盖率门槛（核心 91.37%、存储 85.50%、导入导出 85.75%、整体 86.58%）、架构审计 0 违规（73 文件 / 213 内部 import / 2 已知循环）、50k 回归门槛对比 Round10 基线 38/38 通过；当前数字唯一入口见 [测试报告](docs/TEST_REPORT.md)。
 - 统一设备能力层、sync v2 事件级版本/墓碑/幂等、**1k/10k/25k/50k 主机 RSS/事件/Widget/备份四档基线**、设计 Token v2 与 Debug/Profile 诊断中心已有代码底座；Round14 补齐 ZIP/导入事务/时区缓存/背景恢复/移动导出/旧版本升级兼容测试与实现，修复旧设置 schemaVersion 未升级等真实缺陷。
 - **五平台真实运行、移动端导出真机点按、`wear_app` 编译与模拟器、官方 HarmonyOS SDK/签名/真机仍未验收**；当前仅完成 OpenHarmony 公共 SDK 未签名 HAP 预检与 GitHub Actions L1 构建，不能写成五平台或双原生端可用。50k 完整备份导入 Round14 复测约 15.3 s，仍为发布前观察项。
 
@@ -63,10 +63,12 @@
 | 首次安装与无音频默认路径 | 已完成 | 新克隆含自著 CC0 `assets/audio/library/sample_chime.wav`；启动 `runStartupMediaCheck` 不阻塞不抛错；`resolveAvailableBundledSoundPaths` 按 `AssetManifest` 过滤缺失项；`暮春.ogg` 可选且缺失时隐藏并保留静音/本地导入；`assets/licenses/AUDIO-NOTICES.md`、README、DEVELOPMENT 与测试同步更新 |
 | 1k/10k/25k/50k 内存曲线与备份往返基线 | 已完成（主机） | Round14 复测归档 `docs/benchmarks/round14/memory_curve.*`、`backup_roundtrip.*`；50k 备份导出 2.0 s / 导入 15.3 s（无媒体，复跑 17.1 s）仍列为发布前观察/优化项，不宣称通过历史目标；首次宿主机 RSS 漂移与重跑记录写入 Round14 报告 |
 | 1k/10k/25k/50k 隔离事件/Widget 矩阵与回归门槛 | 已完成（主机） | Round14 四档冷热分进程归档 `docs/benchmarks/round14/event_stress_benchmark.*`、`widget_stress_benchmark.*`；`check_regression.dart` 对比 Round10 基线 38/38 通过，搜索重建 Element 在 25k/50k 维持 2033；冷/热首页 RSS 260.4/288.1 MB |
-| 完整备份不变量 | 已完成（主机） | `full_backup_test.dart` 新增导出→清理→导入→再导出→再次导入不变量；Round14 增加 ZIP 故障注入（截断/随机字节/重复条目/5000 条目上限/声明超限）、事务日志写入失败与提交后回读不一致回滚测试 |
+| 完整备份不变量 | 已完成（主机） | `full_backup_test.dart` 含导出→清理→导入→再导出→再次导入不变量；Round14 增加 ZIP 故障注入（截断/随机字节/重复条目/5000 条目上限/声明超限）、事务日志写入失败与提交后回读不一致回滚测试；Round15 增加 EOCD 中央目录预检（4 MiB/条目数上限、越界/不足偏移、分卷/ZIP64、声明条目不一致 7 种异常） |
 | 旧版本升级兼容性 | 已完成（主机） | `test/migration/legacy_upgrade_compatibility_test.dart`：旧 schemaVersion 1 事件/设置、背景、封面、音频与旧 v1 `.cdbak` 升级到新版本逐项保留；修复旧设置保存仍写 schemaVersion 1 缺陷；升级后导出 v2 完整备份并在干净环境恢复成功 |
 | 移动端文件导出 | 进行中（待真机） | Android `ACTION_CREATE_DOCUMENT` 与 iOS `UIDocumentPickerViewController` 系统保存面板已实现，Dart 通道/取消/错误/旧壳回退/`content://` 文案测试通过；Android/iOS 真机与模拟器点按仍 blocked，仅待 CI 编译 |
-| 测试质量与文档一致性 | 已完成（本轮） | Round14 [测试报告](docs/TEST_REPORT.md) 统一当前 591 项（590 通过+1 Windows-only 跳过）、覆盖率与跳过登记；README/ROADMAP/CHANGELOG/TEST_REPORT/RELEASE_FREEZE_CHECKLIST/RELEASE_CHECKLIST/PLATFORM_ACCEPTANCE 同步 Round14 与冻结状态；重复/脆弱测试自动扫描未实现 |
+| 测试质量与文档一致性 | 已完成（本轮） | Round15 [测试报告](docs/TEST_REPORT.md) 统一当前 594 项（593 通过+1 Windows-only 跳过）、覆盖率与跳过登记；README/ROADMAP/CHANGELOG/TEST_REPORT/RELEASE_FREEZE_CHECKLIST/RELEASE_CHECKLIST/PLATFORM_ACCEPTANCE 同步 Round15 与冻结状态；旧审计报告顶部标注历史快照；重复/脆弱测试自动扫描未实现 |
+| 应用身份与版本统一 | 已完成（静态/发布校验） | Android applicationId、Linux APPLICATION_ID、Windows 单实例互斥量为 `io.github.hailingudhhd.countdown_days`，Apple 为 `io.github.hailingudhhd.countdownDays`；HarmonyOS AppScope 包名/版本统一为 `io.github.hailingudhhd.countdown_days` `0.1.2+3` 并纳入 `release_check.dart`、`tooling_config_test.dart` 与 Harmony 布局静态检查；单一版本源为 `pubspec.yaml`，自动改写同步脚本尚未实现（靠校验阻断） |
+| 发布物可追溯性 | 进行中（脚本完成，工作流接线阻塞） | `tool/release_manifest.dart` 生成 `release-manifest.json`（tag、commit SHA、ref、固定工具链、`pubspec.lock`/测试报告 SHA-256、CI run 链接、各产物平台/架构/字节数/SHA-256），单测 2 项通过；`tool/ci/release-manifest-workflow.patch` 保存 `release.yml` publish 接入补丁，但当前 GitHub 凭据缺 `workflow` scope，`.github/workflows/release.yml` 无法推送，需有权限维护者应用后再验证标签发布 |
 | 首次贡献体验 | 已完成 | `docs/DEVELOPMENT.md` 增补首次运行、无音频路径、诊断中心开关、Wear/Harmony/契约命令；媒体资源规则写入开发约定 |
 
 ## 暂缓与移出当前路线图（不再作为下一阶段待办）

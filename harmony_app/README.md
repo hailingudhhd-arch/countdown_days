@@ -1,6 +1,6 @@
 # Countdown Days — HarmonyOS 独立原生工程（原生编译预检阶段）
 
-这是与仓库根目录 Flutter 五端工程并列、互不依赖的 HarmonyOS **Stage 模型**原生工程，包名 `com.aetherimofic.countdowndays`，面向 `phone`、`tablet`、`2in1` 设备。它不使用 Android 兼容层、APK、Android Manifest 或 AOSP 依赖；现有 Flutter 工程的 `lib/`、`pubspec.yaml`、`android/`、`ios/`、`windows/`、`linux/`、`macos/` 不引用本目录，也不会因本目录存在而改变五平台构建与发布。
+这是与仓库根目录 Flutter 五端工程并列、互不依赖的 HarmonyOS **Stage 模型**原生工程，包名 `io.github.hailingudhhd.countdown_days`（与 Android/Linux/Windows 应用标识一致，版本号跟随根 `pubspec.yaml`），面向 `phone`、`tablet`、`2in1` 设备。它不使用 Android 兼容层、APK、Android Manifest 或 AOSP 依赖；现有 Flutter 工程的 `lib/`、`pubspec.yaml`、`android/`、`ios/`、`windows/`、`linux/`、`macos/` 不引用本目录，也不会因本目录存在而改变五平台构建与发布。
 
 > 状态说明：第九轮已用公开 **OpenHarmony 5.0.3.135 (API 15) 公共 SDK + hvigor 5.16.2** 在临时副本中真实编译 ArkTS 并产出未签名 `entry-default-unsigned.hap`。**这不是官方 HarmonyOS SDK 验收**：当前没有官方 HarmonyOS SDK（华为账号门控）、没有签名、没有 HDC 设备安装/启动，也没有真机或模拟器运行结果。不能宣称“已完成鸿蒙适配”。详见 [可行性说明](docs/FEASIBILITY.md)。
 

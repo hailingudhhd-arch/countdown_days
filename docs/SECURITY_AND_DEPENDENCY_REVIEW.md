@@ -1,5 +1,7 @@
 # Countdown Days 安全、依赖与许可证专项审计
 
+
+> **历史快照（非当前状态）**：本文记录 2026-12-27 审计基线的当时结论，其中的测试数量、音频是否打包、移动端导出方式等可能已经过时。当前状态以 [README.md](../README.md)、[CHANGELOG.md](../CHANGELOG.md)、[ROADMAP.md](../ROADMAP.md) 与 [TEST_REPORT.md](TEST_REPORT.md) 为准。
 > 审计基线：`main` @ `9f57f41`，2026-12-27。只读静态审计；未做动态渗透、真机调试、网络抓包或二进制逆向。  
 > 限制：当前无 Flutter/Dart SDK；未重新触发 OSV/GitHub API（GitHub 私密漏洞报告接口本轮返回 403，无法复核当前开关，结论以仓库 `SECURITY.md` 2026-12-26 记录为据并标注）。
 

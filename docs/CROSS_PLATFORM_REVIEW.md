@@ -1,5 +1,7 @@
 # Countdown Days 跨平台构建与兼容性专项审计
 
+
+> **历史快照（非当前状态）**：本文记录 2026-12-27 审计基线的当时结论，其中的测试数量、音频是否打包、移动端导出方式等可能已经过时。当前状态以 [README.md](../README.md)、[CHANGELOG.md](../CHANGELOG.md)、[ROADMAP.md](../ROADMAP.md) 与 [TEST_REPORT.md](TEST_REPORT.md) 为准。
 > 审计基线：`main` @ `9f57f41`，2026-12-27。只读静态审计与配置核对；未在当前环境执行任何平台构建。  
 > 历史结果引用：仓库记录与此前会话核查显示 GitHub Actions run `52044665981` 的 8 个 job 全部 success（质量/覆盖率、依赖审计、Android APK、Linux、Windows、macOS、iOS 模拟器、汇总）。该结果**不代表真机运行验证**，本轮也未重新触发。
 

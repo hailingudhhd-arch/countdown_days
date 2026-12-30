@@ -4,6 +4,8 @@ import 'dart:io';
 const _pubspecPath = 'pubspec.yaml';
 const _installerPath = 'installer/countdown_days.iss';
 const _changelogPath = 'CHANGELOG.md';
+const _harmonyAppPath = 'harmony_app/AppScope/app.json5';
+const _harmonyBundleName = 'io.github.hailingudhhd.countdown_days';
 
 void main(List<String> args) {
   try {
@@ -17,11 +19,14 @@ void main(List<String> args) {
     final version = parsePubspecVersion(pubspec);
     final installer = File(_installerPath).readAsStringSync();
     verifyInstallerVersion(installer, version.versionName);
+    final harmonyApp = File(_harmonyAppPath).readAsStringSync();
+    verifyHarmonyAppVersion(harmonyApp, version);
 
     if (options.manifestOnly) {
       stdout.writeln(
         'Release manifest OK: $_pubspecPath version ${version.full}; '
-        '$_installerPath defaults to ${version.versionName}.',
+        '$_installerPath defaults to ${version.versionName}; '
+        '$_harmonyAppPath uses $_harmonyBundleName ${version.full}.',
       );
       return;
     }
@@ -189,6 +194,32 @@ void verifyInstallerVersion(String installer, String versionName) {
   }
 }
 
+void verifyHarmonyAppVersion(String harmonyApp, AppVersion version) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(harmonyApp);
+  } on FormatException catch (error) {
+    throw FormatException('$_harmonyAppPath is not valid JSON: $error');
+  }
+  final app = decoded is Map<String, dynamic> ? decoded['app'] : null;
+  if (app is! Map<String, dynamic>) {
+    throw FormatException('$_harmonyAppPath is missing the app object.');
+  }
+  if (app['bundleName'] != _harmonyBundleName) {
+    throw FormatException(
+      '$_harmonyAppPath bundleName "${app['bundleName']}" does not match '
+      '"$_harmonyBundleName".',
+    );
+  }
+  if (app['versionName'] != version.versionName ||
+      app['versionCode'] != version.buildNumber) {
+    throw FormatException(
+      '$_harmonyAppPath uses ${app['versionName']}+${app['versionCode']} but '
+      '$_pubspecPath uses ${version.full}.',
+    );
+  }
+}
+
 ChangelogSection extractChangelogSection(String changelog, String versionName) {
   final headingPattern = RegExp(
     '^## \\[${RegExp.escape(versionName)}\\] - '
@@ -294,8 +325,12 @@ String buildReleaseNotes({
     ..writeln()
     ..writeln('## 已知限制')
     ..writeln()
-    ..writeln('- 仓库不跟踪内置 OGG 音频，CI 构建产物不包含内置曲目“暮春”。')
-    ..writeln('- Android APK 当前使用调试签名，仅用于测试，不适用于应用商店发布。')
+    ..writeln(
+      '- 默认内置自著 CC0 示例提示音 `sample_chime.wav`；可选曲目《暮春.ogg》不随仓库分发，缺失时自动隐藏并保留静音/本地导入。',
+    )
+    ..writeln(
+      '- Android APK 在未配置 `android/key.properties` 的 CI 环境回退 debug 签名，仅用于测试；正式发布需按 `docs/ANDROID_RELEASE_SIGNING.md` 配置 keystore 并校验签名。',
+    )
     ..writeln('- macOS 构建未签名、未公证；iOS 仅提供模拟器构建验证，未生成签名 IPA。')
     ..writeln('- CI 构建成功不等同于五个平台的真机交互验证。');
   return '${buffer.toString().trimRight()}\n';

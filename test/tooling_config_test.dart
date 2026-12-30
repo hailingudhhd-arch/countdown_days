@@ -127,6 +127,24 @@ void main() {
     expect(windowsRc, contains('VALUE "ProductName", "倒数日"'));
     expect(windowsRc, contains('VALUE "ProductVersion", VERSION_AS_STRING'));
 
+    final pubspecVersion = RegExp(
+      r'^version:\s*([^\s#]+)',
+      multiLine: true,
+    ).firstMatch(File('pubspec.yaml').readAsStringSync())!.group(1)!;
+    final harmonyApp = jsonDecode(
+      File('harmony_app/AppScope/app.json5').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final harmonyValues = harmonyApp['app'] as Map<String, dynamic>;
+    expect(
+      harmonyValues['bundleName'],
+      'io.github.hailingudhhd.countdown_days',
+    );
+    expect(harmonyValues['versionName'], pubspecVersion.split('+').first);
+    expect(
+      harmonyValues['versionCode'].toString(),
+      pubspecVersion.split('+').last,
+    );
+
     for (final path in <String>[
       'android/app/build.gradle.kts',
       'android/app/src/main/AndroidManifest.xml',
@@ -135,6 +153,7 @@ void main() {
       'linux/CMakeLists.txt',
       'windows/runner/main.cpp',
       'windows/runner/Runner.rc',
+      'harmony_app/AppScope/app.json5',
       'README.md',
     ]) {
       expect(
@@ -208,6 +227,15 @@ void main() {
       contains(
         'needs: [quality, dependency-audit, android, linux, windows, macos, ios]',
       ),
+    );
+
+    final patch = File('tool/ci/release-manifest-workflow.patch')
+        .readAsStringSync();
+    expect(patch, contains('dart tool/release_manifest.dart'));
+    expect(patch, contains('release-assets/release-manifest.json'));
+    expect(
+      patch,
+      contains('sha256sum release-manifest.json >> SHA256SUMS.txt'),
     );
   });
 }

@@ -1,5 +1,7 @@
 # Countdown Days 测试体系与覆盖率专项审计
 
+
+> **历史快照（非当前状态）**：本文记录 2026-12-27 审计基线的当时结论，其中的测试数量、音频是否打包、移动端导出方式等可能已经过时。当前状态以 [README.md](../README.md)、[CHANGELOG.md](../CHANGELOG.md)、[ROADMAP.md](../ROADMAP.md) 与 [TEST_REPORT.md](TEST_REPORT.md) 为准。
 > 审计基线：`main` @ `9f57f41`，2026-12-27。  
 > **未重新运行测试**：当前云主机无 Flutter/Dart SDK，本轮未执行的命令包括 `dart format`、`flutter analyze`、`flutter test --coverage`、`dart tool/coverage_report.dart --enforce`。下文测试数量来自对 `test/**/*.dart` 的静态正则清点；覆盖率数字来自仓库文档/此前本地 Windows 运行的记录，仅作为历史基线，**不得视为本轮验证结果**。
 

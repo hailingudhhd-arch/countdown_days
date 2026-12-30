@@ -22,6 +22,7 @@ const String fullBackupAppName = '倒数日';
 const int maximumFullBackupArchiveBytes = 256 * 1024 * 1024;
 const int maximumFullBackupUncompressedBytes = 512 * 1024 * 1024;
 const int maximumFullBackupEntries = 5000;
+const int maximumFullBackupCentralDirectoryBytes = 4 * 1024 * 1024;
 const int maximumFullBackupJsonBytes = 20 * 1024 * 1024;
 const int maximumFullBackupCoverBytes = 10 * 1024 * 1024;
 const int maximumFullBackupAudioBytes = maximumAudioBytes;
@@ -523,6 +524,76 @@ class _FullBackupSnapshot {
   final List<FullBackupReference> references;
   final List<_SnapshotSource> sources;
   final int attempt;
+}
+
+int _preflightZipCentralDirectory(Uint8List bytes) {
+  const invalid = FullBackupException('所选文件不是有效的 .cdbak 完整备份压缩包或已损坏。');
+  const eocdMinimumSize = 22;
+  const maximumCommentLength = 0xffff;
+  if (bytes.length < eocdMinimumSize) {
+    throw invalid;
+  }
+  final searchStart = bytes.length > eocdMinimumSize + maximumCommentLength
+      ? bytes.length - eocdMinimumSize - maximumCommentLength
+      : 0;
+  var eocdOffset = -1;
+  for (
+    var offset = bytes.length - eocdMinimumSize;
+    offset >= searchStart;
+    offset--
+  ) {
+    if (bytes[offset] == 0x50 &&
+        bytes[offset + 1] == 0x4b &&
+        bytes[offset + 2] == 0x05 &&
+        bytes[offset + 3] == 0x06) {
+      eocdOffset = offset;
+      break;
+    }
+  }
+  if (eocdOffset < 0) {
+    throw invalid;
+  }
+  final data = ByteData.sublistView(bytes);
+  final diskNumber = data.getUint16(eocdOffset + 4, Endian.little);
+  final centralDirectoryDisk = data.getUint16(eocdOffset + 6, Endian.little);
+  final entriesOnDisk = data.getUint16(eocdOffset + 8, Endian.little);
+  final totalEntries = data.getUint16(eocdOffset + 10, Endian.little);
+  final centralDirectorySize = data.getUint32(eocdOffset + 12, Endian.little);
+  final centralDirectoryOffset = data.getUint32(eocdOffset + 16, Endian.little);
+  final commentLength = data.getUint16(eocdOffset + 20, Endian.little);
+  if (commentLength != bytes.length - eocdOffset - eocdMinimumSize) {
+    throw invalid;
+  }
+  if (diskNumber == 0xffff ||
+      centralDirectoryDisk == 0xffff ||
+      entriesOnDisk == 0xffff ||
+      totalEntries == 0xffff ||
+      centralDirectorySize == 0xffffffff ||
+      centralDirectoryOffset == 0xffffffff) {
+    throw const FullBackupException('备份包使用 ZIP64 扩展格式，当前不支持读取。');
+  }
+  if (diskNumber != 0 ||
+      centralDirectoryDisk != 0 ||
+      entriesOnDisk != totalEntries) {
+    throw const FullBackupException('备份包为分卷 ZIP 或中央目录记录不一致，无法读取。');
+  }
+  if (totalEntries == 0) {
+    throw invalid;
+  }
+  if (totalEntries > maximumFullBackupEntries) {
+    throw const FullBackupException('备份包内的文件条目数量超过上限。');
+  }
+  if (centralDirectorySize > maximumFullBackupCentralDirectoryBytes) {
+    throw const FullBackupException('备份包中央目录过大，已拒绝读取。');
+  }
+  if (centralDirectoryOffset > eocdOffset ||
+      centralDirectorySize > eocdOffset - centralDirectoryOffset) {
+    throw const FullBackupException('备份包中央目录偏移或大小越界。');
+  }
+  if (centralDirectorySize < totalEntries * 46) {
+    throw const FullBackupException('备份包中央目录大小与条目数量不一致。');
+  }
+  return totalEntries;
 }
 
 /// Versioned full backup (`.cdbak`) export, inspection, and transactional
@@ -1089,11 +1160,15 @@ class FullBackupService {
 
     final Map<String, Uint8List> files;
     try {
+      final expectedEntries = _preflightZipCentralDirectory(bytes);
       final directory = ZipDirectory();
       directory.read(InputMemoryStream(bytes));
       final headers = directory.fileHeaders;
       if (headers.isEmpty) {
         throw const FullBackupException('所选文件不是有效的 .cdbak 完整备份压缩包或已损坏。');
+      }
+      if (headers.length != expectedEntries) {
+        throw const FullBackupException('备份包中央目录条目数量与目录结束记录不一致。');
       }
       if (headers.length !=
           headers.map((header) => header.filename).toSet().length) {

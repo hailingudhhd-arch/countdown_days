@@ -1,5 +1,7 @@
 # Countdown Days 全项目工程审计总报告
 
+
+> **历史快照（非当前状态）**：本文记录 2026-12-27 审计基线的当时结论，其中的测试数量、音频是否打包、移动端导出方式等可能已经过时。当前状态以 [README.md](../README.md)、[CHANGELOG.md](../CHANGELOG.md)、[ROADMAP.md](../ROADMAP.md) 与 [TEST_REPORT.md](TEST_REPORT.md) 为准。
 > 审计日期：2026-12-27  
 > 审计基线：`main` 分支 `9f57f41ee55665888c8f55625905886e9e76fd5c`（工作区干净）  
 > 仓库：<https://github.com/hailingudhhd-arch/countdown_days>  

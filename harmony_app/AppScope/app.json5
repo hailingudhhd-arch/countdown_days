@@ -1,9 +1,9 @@
 {
   "app": {
-    "bundleName": "com.aetherimofic.countdowndays",
+    "bundleName": "io.github.hailingudhhd.countdown_days",
     "vendor": "aetherimofic",
-    "versionCode": 1000000,
-    "versionName": "1.0.0",
+    "versionCode": 3,
+    "versionName": "0.1.2",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

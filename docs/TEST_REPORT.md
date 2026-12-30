@@ -1,17 +1,17 @@
 # 测试报告与质量基线
 
-最后更新：2026-12-30（第十四轮：发布前定点整改、升级兼容与功能冻结；代码基线下文对应 Round14 提交）。  
+最后更新：2026-12-30（第十五轮：发布前工程一致性审计；代码基线下文对应 Round15 工作区，含 Harmony 身份/版本统一、ZIP 中央目录预检与发布物清单）。  
 本文件是当前测试数量、跳过项、覆盖率与兼容检查的唯一汇总入口；README、CONTRIBUTING、DEVELOPMENT、RELEASE_CHECKLIST 中的当前状态以本文件为准，历史轮次报告中的数字保留为历史记录，不再当作当前基线。
 
 ## 1. 本轮实际运行结果（Linux 主机 `vm`）
 
-环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行；Round14 提交 `fbcd9d0` 的 GitHub Actions run `52727119801` 8/8 success（含五平台 L1 构建与质量/覆盖率/汇总），仅代表构建通过，不等于设备运行验收。
+环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行；此前 Round14 提交 `fbcd9d0` 的 GitHub Actions run `52727119801` 8/8 success 仅代表对应提交的构建通过，不等于设备运行验收。Round15 推送后的 CI 记录将在完成后补入本节。
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| 格式 | `dart format --output=none --set-exit-if-changed lib test tool` | 通过，176 个文件 0 改动 |
+| 格式 | `dart format --output=none --set-exit-if-changed lib test tool` | 通过，178 个文件 0 改动 |
 | 静态分析 | `flutter analyze --no-pub --fatal-infos --fatal-warnings` | 通过，0 问题 |
-| 单元/组件测试 | `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info` | **591 项：590 通过，1 项跳过** |
+| 单元/组件测试 | `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info` | **594 项：593 通过，1 项跳过** |
 | 覆盖率门槛 | `dart tool/coverage_report.dart --input coverage/lcov.info --markdown coverage/coverage-summary.md --json coverage/coverage-summary.json --enforce` | 通过 |
 | 架构审计 | `dart tool/audit/architecture_audit.dart` | 73 文件、213 内部 import、0 分层违规、2 个已知循环、0 新增循环 |
 | 共享契约 | `python3 shared_contracts/scripts/verify_contracts.py` | PASS，9 合法 / 8 非法 fixture |
@@ -30,9 +30,9 @@
 | 分组 | 已覆盖 / 总行数 | 行覆盖率 | 最低要求 | 结果 |
 |---|---:|---:|---:|---|
 | 核心业务（领域模型 + 控制器） | 1017 / 1113 | 91.37% | 90% | 通过 |
-| 存储与文件读写 | 2885 / 3381 | 85.33% | 83% | 通过 |
+| 存储与文件读写 | 2924 / 3420 | 85.50% | 83% | 通过 |
 | JSON 导入导出链路 | 1546 / 1803 | 85.75% | 84% | 通过 |
-| 全部 `lib/` 代码 | 14154 / 16354 | 86.55% | 82% | 通过 |
+| 全部 `lib/` 代码 | 14193 / 16393 | 86.58% | 82% | 通过 |
 
 本轮新增/修改关注文件：`lib/platform/mobile_file_export.dart` 9/9 100.00%，`lib/app/app_background_store.dart`、`lib/app/glass_settings.dart`、`lib/features/countdowns/application/countdown_controller.dart` 在存储/核心分组纳入门槛；完整逐文件表见 CI `coverage-report` artifact 的 `coverage-summary.md/.json`。
 
@@ -44,10 +44,13 @@
 | 基准脚本（`tool/benchmarks/**`） | 位于 `tool/`，不在 `test/` | 主机 | 按需性能采样，不进入常规全量测试，避免耗时与阈值波动阻断功能回归 | 由性能专项手动/独立任务执行并归档结果 |
 | Kotlin / Wear JVM 单测源码 | `wear_app/app/src/test/**` | Android/JDK17 | 当前 Linux 主机无 JDK 17 / Android SDK / 模拟器，`run_compat_lab.py` 标为 `not-run` | 在带 JDK17 + Android SDK 的构建环境执行 Gradle 测试与模拟器验收 |
 
-说明：第十四轮新增 16 项通过测试（全量 575 → 591），无新增跳过、无静默跳过。新增覆盖：ZIP 故障注入 1、导入事务提交前/后异常 2、时区缓存 1、背景恢复 4、启动失效路径清理 1、移动导出通道 5、移动导出界面文案 1、旧版本整机升级兼容 1。
+说明：第十五轮新增 3 项通过测试（全量 591 → 594；593 通过 + 1 Windows-only 跳过），无新增跳过、无静默跳过：ZIP 中央目录预检 1（覆盖越界/过大/条目数不符/分卷/ZIP64/大小不足/声明不一致 7 种异常），`tool/release_manifest.dart` 2（字段与资产分类、非法 pubspec 版本拒绝）；HarmonyOS 身份/版本断言与 `tool/ci/release-manifest-workflow.patch` 内容断言并入既有 `test/tooling_config_test.dart`。第十四轮新增 16 项通过测试（575 → 591）保留记录。
 
 ## 4. 本轮测试质量落点
 
+- **Round15 ZIP 中央目录预检**：在解析中央目录前读取 EOCD 并校验中央目录大小/偏移/条目数上限、分卷与 ZIP64 特例；越界、过大、声明条目不符或 ZIP64 包在 `ZipDirectory.read()` 前即被拒绝，不进入全量条目对象分配。
+- **Round15 发布物清单**：`buildReleaseManifest` 生成 release-manifest.json，校验 tag/commit/版本/工具链/锁文件摘要/测试报告摘要/CI run 链接与五类资产平台/架构/字节数/SHA-256，忽略 `SHA256SUMS.txt` 与清单自身；`tool/ci/release-manifest-workflow.patch` 提供 release workflow 接入步骤（因当前凭据缺 `workflow` scope 尚未应用，工具性测试仅校验补丁内容，不宣称标签发布已自动生成清单）。
+- **Round15 身份与版本一致性**：HarmonyOS `bundleName/versionName/versionCode` 纳入 `release_check.dart`、项目静态检查与 `tooling_config_test.dart`，与根 `pubspec.yaml` 的 `0.1.2+3` 对齐；README/DEVELOPMENT/ARCHITECTURE/PRIVACY 清除过时的移动端导出与内置音频描述，旧审计文档标注历史快照。
 - **ZIP 解压故障注入**：截断包、随机字节、重复条目、超过 5000 条目、单文件声明超限全部明确拒绝；既有 CRC、路径穿越、符号链接、假解压大小、导入中断恢复继续通过。
 - **导入事务**：事务日志写入失败不改旧数据/资源/暂存；提交后回读不一致会回滚事件、资源与 v2 宠物/设置/背景；既有提交前失败、清理失败警告与异常退出恢复继续通过。
 - **事件缓存一致性**：时钟回拨、跨日、时区/UTC 签名变化均触发重算；热缓存复用仍保留。
@@ -75,4 +78,4 @@
 
 ## 7. 历史轮次记录索引
 
-当前基线为 **591 项（590 通过 + 1 跳过）** 与上述覆盖率；此前 Round13 为 575（574+1）、Round12 为 567（566+1）、Round11 为 558（557+1）、Round10 为 520（519+1）。历史数字仅代表对应提交；若与旧文档冲突，以本文件和对应提交的 `git log` / CI artifact 为准。
+当前基线为 **594 项（593 通过 + 1 跳过）** 与上述覆盖率；此前 Round14 为 591（590+1）、Round13 为 575（574+1）、Round12 为 567（566+1）、Round11 为 558（557+1）、Round10 为 520（519+1）。历史数字仅代表对应提交；若与旧文档冲突，以本文件和对应提交的 `git log` / CI artifact 为准。

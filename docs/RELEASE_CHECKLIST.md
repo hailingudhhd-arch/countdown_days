@@ -10,7 +10,8 @@
 - [ ] `installer/countdown_days.iss` 的默认 `#define MyAppVersion` 与 `pubspec.yaml` 版本名一致（不含 `+N`）。
 - [ ] `CHANGELOG.md` 存在 `## [X.Y.Z] - YYYY-MM-DD` 段，内容覆盖新增、修复、文档、已知限制。
 - [ ] `.fvmrc`、`toolchain_versions.json`、`pubspec.yaml` 的 Dart SDK 约束一致（当前 Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4`、OSV-Scanner `2.8.1`）。
-- [ ] 五平台显示名均为“倒数日”，应用标识保持 Android/Linux/Windows `io.github.hailingudhhd.countdown_days`、iOS/macOS `io.github.hailingudhhd.countdownDays`，未被改回占位标识。
+- [ ] 显示名均为“倒数日”，应用标识保持 Android/Linux/Windows/HarmonyOS `io.github.hailingudhhd.countdown_days`、iOS/macOS `io.github.hailingudhhd.countdownDays`，未被改回占位标识。
+- [ ] `harmony_app/AppScope/app.json5` 的 `bundleName` 与 Android/Linux 一致，`versionName/versionCode` 与 `pubspec.yaml` 的 `X.Y.Z+N` 一致（当前 `0.1.2/3`）；`dart tool/release_check.dart --manifest-only` 与 `python3 harmony_app/scripts/verify_project_layout.py` 均通过。
 - [ ] `ROADMAP.md` 中已完成/计划状态与实际代码一致，不把计划功能写成已发布。
 - [ ] 运行 `dart tool/release_check.dart --tag vX.Y.Z --output release-notes.md` 通过（本地无标签时先跑 `--manifest-only`）。
 
@@ -90,11 +91,11 @@
   git push origin vX.Y.Z
   ```
 
-- [ ] `release.yml` 的 `validate`、`ci`、`publish` 全部成功；`publish` 确认五类必需产物各恰好一个并生成合并 `SHA256SUMS.txt`。
+- [ ] `release.yml` 的 `validate`、`ci`、`publish` 全部成功；`publish` 确认五类必需产物各恰好一个并生成合并 `SHA256SUMS.txt`。发布前已应用 `tool/ci/release-manifest-workflow.patch`（需 `workflow` scope）或由发布负责人手动运行 `tool/release_manifest.dart`，生成 `release-manifest.json` 且其 SHA-256 已追加进 `SHA256SUMS.txt`。
 - [ ] 在 GitHub Releases 页面核对：
   - [ ] 标题 `倒数日 vX.Y.Z`、标签指向发布提交、发布说明由 `tool/release_check.dart` 生成；
-  - [ ] 资产包含 Android APK、Windows ZIP 与安装包、Linux `tar.gz`、macOS ZIP、`SHA256SUMS.txt`（iOS 模拟器包仅 CI artifact，不进入 Release）；
-  - [ ] 下载资产后 `SHA256SUMS.txt` 校验通过；
+  - [ ] 资产包含 Android APK、Windows ZIP 与安装包、Linux `tar.gz`、macOS ZIP、`release-manifest.json`、`SHA256SUMS.txt`（iOS 模拟器包仅 CI artifact，不进入 Release）；
+  - [ ] 下载资产后 `SHA256SUMS.txt` 校验通过，且 `release-manifest.json` 中 commit/tag/版本/各资产 SHA-256 与实际下载文件一致；
   - [ ] Release 说明准确标注签名状态、支持平台与未验证项，没有把未完成功能写成已上线。
 
 ## 9. 发布后复核与回滚

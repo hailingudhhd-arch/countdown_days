@@ -37,8 +37,19 @@ def main() -> None:
                 content = path.read_text(encoding="utf-8", errors="ignore")
                 if forbidden in content:
                     fail(f"forbidden Android/AOSP reference {forbidden!r} in {path.relative_to(REPO)}")
-    if '"bundleName": "com.aetherimofic.countdowndays"' not in app_json:
+    app_manifest = json.loads(app_json)
+    if app_manifest.get("app", {}).get("bundleName") != "io.github.hailingudhhd.countdown_days":
         fail("unexpected bundleName")
+    pubspec_match = re.search(r"^version:\s*([^\s#]+)", (REPO / "pubspec.yaml").read_text(encoding="utf-8"), re.M)
+    if not pubspec_match:
+        fail("missing root pubspec version")
+    pubspec_full = pubspec_match.group(1)
+    pubspec_name, _, pubspec_build = pubspec_full.partition("+")
+    if (
+        app_manifest.get("app", {}).get("versionName") != pubspec_name
+        or str(app_manifest.get("app", {}).get("versionCode")) != pubspec_build
+    ):
+        fail(f"Harmony app version {app_manifest.get('app', {}).get('versionName')}+{app_manifest.get('app', {}).get('versionCode')} != pubspec {pubspec_full}")
     for device in ("phone", "tablet", "2in1"):
         if f'"{device}"' not in module_json:
             fail(f"module.json5 missing device type {device}")

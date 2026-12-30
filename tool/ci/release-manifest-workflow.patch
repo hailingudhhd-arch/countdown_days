@@ -1,0 +1,35 @@
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index d5545ee..9247ed7 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -92,6 +92,7 @@ jobs:
+         with:
+           name: release-preflight
+           path: preflight
++      - uses: ./.github/actions/setup-toolchain
+       - name: Verify assets and create checksums
+         shell: bash
+         run: |
+@@ -117,6 +118,22 @@ jobs:
+           )
+           ls -lh release-assets
+           cat release-assets/SHA256SUMS.txt
++      - name: Generate release manifest
++        env:
++          TAG: ${{ needs.validate.outputs.tag }}
++        shell: bash
++        run: |
++          set -euo pipefail
++          dart tool/release_manifest.dart \
++            --assets release-assets \
++            --output release-assets/release-manifest.json \
++            --tag "$TAG" \
++            --commit "$GITHUB_SHA"
++          (
++            cd release-assets
++            sha256sum release-manifest.json >> SHA256SUMS.txt
++          )
++          cat release-assets/release-manifest.json
+       - name: Create or update GitHub Release
+         env:
+           GH_TOKEN: ${{ github.token }}

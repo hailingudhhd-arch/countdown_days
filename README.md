@@ -6,9 +6,9 @@
 
 仓库当前包含四块边界清晰、互不阻塞的工程资产：现有 Flutter 五端应用（`lib/`、`android/`、`ios/`、`windows/`、`linux/`、`macos/`）、语言无关的跨端数据契约（`shared_contracts/`）、独立 Wear OS 手表工程（`wear_app/`，仅有源码，未编译未运行）与独立的 HarmonyOS Stage 原生可行性工程（`harmony_app/`）。HarmonyOS 工程不进入 Flutter 依赖图；第九轮已用公开 OpenHarmony 5.0.3 公共 SDK 编译出未签名 HAP，但**尚未经官方 HarmonyOS SDK 编译、签名安装或真机验证**，不能算作已完成鸿蒙适配；其证据边界见 [harmony_app/README.md](harmony_app/README.md) 与 [FEASIBILITY.md](harmony_app/docs/FEASIBILITY.md)。
 
-工程名为 `countdown_days`，应用显示名为“倒数日”。应用标识统一为 `io.github.hailingudhhd.countdown_days`（Android、Linux、Windows 单实例互斥量）与 `io.github.hailingudhhd.countdownDays`（iOS/macOS Bundle ID，沿用 Flutter 对 Apple 平台的 camelCase 规则），单元测试 Bundle ID 为 `io.github.hailingudhhd.countdownDays.RunnerTests`。各平台应用版本统一由 `pubspec.yaml` 的 `version`（当前 `0.1.2+3`）生成，Windows 安装脚本默认版本为 `0.1.2`。
+工程名为 `countdown_days`，应用显示名为“倒数日”。正式应用标识统一为 `io.github.hailingudhhd.countdown_days`（Android `applicationId`、HarmonyOS `bundleName`、Linux `APPLICATION_ID`、Windows 单实例互斥量），iOS/macOS 因 Apple Bundle ID 约定使用 `io.github.hailingudhhd.countdownDays`，单元测试 Bundle ID 为 `io.github.hailingudhhd.countdownDays.RunnerTests`；上述平台标识已由 `test/tooling_config_test.dart` 静态约束，不保留模板占位标识符。版本以 `pubspec.yaml` 的 `version`（当前 `0.1.2+3`）为唯一来源：Android/iOS/macOS/Windows/Linux 由 Flutter 构建注入，Windows 安装脚本与 `installer/countdown_days.iss` 使用版本名 `0.1.2`，HarmonyOS `AppScope/app.json5` 的 `versionName/versionCode` 必须同步为 `0.1.2/3`；`tool/release_check.dart` 与单元测试共同校验，缺失或不一致会阻断构建/发布。
 
-**当前状态（2026-12-30，Round14）**：发布前定点整改完成，**功能开发冻结已生效**，进入正式发布准备；只接受 P0 发布阻断修复与验收证据补充，不再新增功能。当前主机验证：591 项测试（590 通过 + 1 Windows-only 跳过）、覆盖率核心 91.37%/整体 86.55%、架构 0 违规、50k 回归门槛 38/38 通过。五平台真实运行、移动端导出真机点按、Wear OS 编译/模拟器、官方 HarmonyOS SDK/签名/真机、真机内存与无障碍验收仍 blocked，不得把主机测试当作发布签收。冻结条件与发布前缺口见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)。
+**当前状态（2026-12-30，Round15）**：发布前工程一致性审计完成，**功能开发冻结继续生效**，进入正式发布准备；只接受 P0 发布阻断修复与验收证据补充，不再新增功能。当前主机验证：594 项测试（593 通过 + 1 Windows-only 跳过）、覆盖率核心 91.37%/存储 85.50%/整体 86.58%、架构 0 违规、50k 回归门槛 38/38 通过；HarmonyOS 身份/版本已与根工程统一，`.cdbak` 增加 ZIP 中央目录预检，新增发布物可追溯清单工具 `tool/release_manifest.dart`（`release.yml` 接线补丁待具备 `workflow` scope 的凭据应用）。五平台真实运行、移动端导出真机点按、Wear OS 编译/模拟器、官方 HarmonyOS SDK/签名/真机、真机内存与无障碍验收仍 blocked，不得把主机测试当作发布签收。冻结条件与发布前缺口见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)。
 
 ## 当前产品起点
 
@@ -61,7 +61,7 @@
 
 当前存储格式为 `schemaVersion: 2`：每次保存都会为事件数组的规范 JSON 编码写入 SHA-256 完整性摘要，读取时先校验再解析；摘要不匹配或 JSON 损坏的主文件会被拒绝并尝试回退 `.bak`。**该 SHA-256 仅用于发现事件 JSON 的意外损坏或普通改动，不是防篡改安全机制，也不能阻止有意修改者重新计算摘要；摘要不覆盖封面、音频、设置等其他文件，`schemaVersion` 与摘要分开校验。** `schemaVersion: 1` 旧数据仍可直接读取，下一次成功保存时原子升级为 v2 并保留旧版 `.bak`。主文件名 `countdowns.v1.json` 是历史兼容名称，不代表内部 schema 版本。格式、迁移和恢复机制见 [开发指南](docs/DEVELOPMENT.md)。
 
-液态玻璃设置底部新增「数据迁移与备份」：可以把全部事件、置顶/重复/单次分类事件或指定目标日期范围内的事件导出为带版本与 SHA-256 摘要的 JSON；导入支持选择本地 JSON、查看校验与重复统计预览，再选择合并导入或完整替换。导入确认前不会改动数据，确认后先自动写入 `countdown_days/backups/pre-import-*.json` 快照；备份失败或保存失败会中止并回滚。旧版 `schemaVersion: 1` 文件可导入并提示无摘要。纯 JSON 导入会原样保留事件中的本机封面/音频路径但不包含媒体文件，预览会对这类事件给出跨设备可能失效的警告，并建议改用 `.cdbak`；需要连同媒体迁移时应使用完整备份。桌面端使用系统保存对话框，Android/iOS 当前写入应用私有 `countdown_days/exports/` 目录。详细规则见 [开发指南](docs/DEVELOPMENT.md)。
+液态玻璃设置底部新增「数据迁移与备份」：可以把全部事件、置顶/重复/单次分类事件或指定目标日期范围内的事件导出为带版本与 SHA-256 摘要的 JSON；导入支持选择本地 JSON、查看校验与重复统计预览，再选择合并导入或完整替换。导入确认前不会改动数据，确认后先自动写入 `countdown_days/backups/pre-import-*.json` 快照；备份失败或保存失败会中止并回滚。旧版 `schemaVersion: 1` 文件可导入并提示无摘要。纯 JSON 导入会原样保留事件中的本机封面/音频路径但不包含媒体文件，预览会对这类事件给出跨设备可能失效的警告，并建议改用 `.cdbak`；需要连同媒体迁移时应使用完整备份。桌面端使用系统保存对话框；Android 通过 `ACTION_CREATE_DOCUMENT` 系统文档创建界面、iOS 通过 `UIDocumentPickerViewController(forExporting:asCopy:true)` 系统文件导出界面选择保存位置，成功后显示文件名与所选位置（`content://` 显示为“系统文件选择器所选位置”，iOS 显示为系统“文件”应用所选位置）。只有缺少该通道的旧原生壳才回退到应用私有 `countdown_days/exports/` 目录。移动端原生面板尚未在真机/模拟器点按验证，详细规则见 [开发指南](docs/DEVELOPMENT.md)。
 
 同一设置区还提供 **完整备份（`.cdbak`）**：ZIP 容器内包含 `manifest.json`、`countdowns.json`、`checksums.json` 与 `assets/covers/`、`assets/audio/`，对事件数据、每个封面和每个音频分别记录 SHA-256，跨设备导入时可一并恢复媒体。解析时对每个 ZIP 条目执行路径检查、流式解压上限与 CRC32 校验，解密条目、符号链接、超限或声明大小不一致的条目会被拒绝。导入采用“暂存 → 校验 → 备份快照 → 事务日志 → 提交 JSON → 回读验证 → 清理旧资源”的两阶段流程；JSON 回读验证通过即为提交点，之后旧资源清理失败只报告警告而不会回滚已提交数据；提交前任一步骤失败会回滚并保留原有封面和音频。若应用在导入中途退出，下次启动会根据 `backups/full-import-journal.json` 自动回滚未完成的导入。`.cdbak` 的 SHA-256 用于发现损坏与不一致，同样不是数字签名，不防有意篡改。完整备份格式与测试见 [架构文档](docs/ARCHITECTURE.md) 与 [开发指南](docs/DEVELOPMENT.md)。
 
@@ -143,6 +143,13 @@ Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整�
 - **P0 补强**：新增 ZIP 截断/随机字节/重复条目/5000 条目上限/单文件声明超限故障注入；新增事务日志写入失败不改旧数据、提交后回读不一致回滚事件/资源/v2 模块；事件排序缓存加入时区/UTC 签名失效（修复运行中切时区后复用旧顺序）；旧设置 schemaVersion 1 保存升级为 2（原实现仍写 1），并新增背景主文件缺失/为空时从 `.bak` 恢复、失效偏好启动清理。
 - **P1 与升级兼容**：Android `ACTION_CREATE_DOCUMENT` 与 iOS `UIDocumentPickerViewController` 接入系统保存面板，Dart 通道/取消/失败/旧壳回退与 `content://` 友好文案测试通过（原生仅 CI 构建，未真机点按）；新增旧版本安装→新版本加载/保存→v2 完整备份→干净恢复升级兼容测试，事件、设置、背景、封面、音频与旧 v1 `.cdbak` 完整保留。
 - **门禁与冻结**：全量 **591 项（590 通过 + 1 Windows-only 跳过）**，覆盖率核心 91.37%、存储 85.33%、导入导出 85.75%、整体 86.55%；50k 回归门槛对比 Round10 基线 38/38 通过，四档基准归档 `docs/benchmarks/round14/`（首次宿主机 RSS 漂移与重跑记录在报告中披露，50k 备份导入约 15.3 s 列为发布前观察项）；新增 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)，开发冻结生效。提交 `fbcd9d0` 的 GitHub Actions run `52727119801` 8/8 成功（质量/覆盖率、Android APK、iOS 模拟器、Windows、Linux、macOS、依赖审计与汇总，仅代表 L1 构建）；真机/Wear/官方 HarmonyOS/内存分项仍 blocked。详见 [第十四轮维护报告](docs/MAINTENANCE_REPORT_2026-12-30_ROUND14.md)。
+2026-12-30 第十五轮（发布前工程一致性审计：身份/版本、ZIP 中央目录、发布物清单）：
+
+- **身份与版本统一**：`harmony_app/AppScope/app.json5` 改为 `io.github.hailingudhhd.countdown_days` + `0.1.2/3`，`release_check.dart`、Harmony 静态检查与 `tooling_config_test.dart` 共同校验 Android/Linux/Windows/Apple/macOS/Harmony 标识和版本来源，消除独立实验工程的命名/版本漂移。
+- **`.cdbak` 预检**：`full_backup.dart` 在 `ZipDirectory.read()` 前校验 EOCD 中央目录大小（4 MiB 上限）、偏移、条目数与分卷/ZIP64 特例，防止异常声明在解析阶段消耗资源；新增覆盖 7 种异常输入的故障注入测试。
+- **发布物可追溯（脚本就绪，工作流待接线）**：新增 `tool/release_manifest.dart` 与 2 项单测，可生成 `release-manifest.json`（tag/commit/工具链/锁文件与测试报告 SHA-256/CI run/各产物字节数与 SHA-256）；`release.yml` 接入补丁保存在 `tool/ci/release-manifest-workflow.patch`，因当前 GitHub 凭据缺 `workflow` scope 无法推送 workflow 变更，标签发布前需由有权限的维护者应用。
+- **文档纠错**：同步 README、DEVELOPMENT、ARCHITECTURE、PRIVACY 的移动端系统保存面板与内置音频现状；旧审计文档顶部加“历史快照”提示；`AUDIO-NOTICES.md` 补 `sample_chime.wav` SHA-256。
+- **验证**：全量 **594 项（593 通过 + 1 Windows-only 跳过）**，覆盖率核心 91.37%、存储 85.50%、导入导出 85.75%、整体 86.58%；格式 178 文件 0 改动、静态分析 0 问题；移动端导出真机、五平台真实运行、Wear/HarmonyOS 官方环境与正式签名仍 blocked。移动端导出、数据迁移回归、跨平台能力快照、50k 基准与诊断中心沿用 Round10–14 既有实现，本轮未重复扩张。
 
 ## 构建主机矩阵
 
@@ -206,6 +213,7 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | 2026-12-30 | 第十一轮（提交 `26082ad`，CI run `52675249476` 8/8 成功） | 558（557 通过 + 1 跳过） | 新增：设备能力仲裁 12+1、sync v2 冲突 8、生命周期/分页 6、诊断中心 5、兼容性实验室等 | `DeviceCapabilitySnapshot`/仲裁器/Host、sync v2 事件级 revision+墓碑+离线队列、1k/10k/50k 主机 RSS 曲线、设计 Token v2、Debug/Profile 诊断采集核心、Python/JS/Dart 兼容性实验室、运行时证据校验器与独立 CI 模板；`dart format` 0 改动、`flutter analyze` 0 问题；五平台真机/模拟器、Wear 编译运行、HarmonyOS 官方 SDK/签名全部 blocked |
 | 2026-12-30 | 第十二轮稳定性专项（提交见 `git log`） | 567（566 通过 + 1 跳过） | 新增：键盘快照与布局单栏 2、Host 键盘/宿主尺寸 2、诊断页面 2、诊断集成 1、声音目录重写 3 与 `app_test` 动态断言 | 设备能力唯一快照（keyboardInset/softwareKeyboardVisible/availableSize、`resolveFromSnapshot`、Host 用实际 `LayoutBuilder` 尺寸）、Debug/Profile 工程诊断页面与 JSON 导出、`sample_chime.wav` 自著 CC0 示例音与无音频降级、HarmonyOS `keyboardInsetVp` 接入键盘高度并单栏；OpenHarmony 预检 BUILD SUCCESSFUL（未签名）；五平台运行/Wear 编译/官方 HarmonyOS/50k 真机内存仍 blocked |
 | 2026-12-30 | 第十三轮（提交见 `git log`，基于 `8707c57`） | 575（574 通过 + 1 跳过） | 新增：架构审计 1、同步故障注入 6、备份往返不变量 1 | 架构依赖审计 0 违规/2 已知循环；同步修复重复请求幂等与 legacy v1 墓碑保护；兼容向量 11 个；四档内存/备份/事件/Widget 基线归档 `docs/benchmarks/round13/`，50k 回归对比 Round10 基线 38/38 通过；`dart format` 0 改动、`flutter analyze` 0 问题、覆盖率门槛通过（核心 91.24%、整体 86.37%）；50k 备份导入 12.1 s 列为待优化；五平台运行/Wear/官方 HarmonyOS/真机内存仍 blocked |
+| 2026-12-30 | 第十五轮（发布前工程一致性审计，冻结内 P0） | 594（593 通过 + 1 跳过） | 新增：ZIP 中央目录预检 1、release manifest 2；扩展 tooling 断言 | HarmonyOS 包名/版本统一并纳入发布校验与测试；`.cdbak` 中央目录预检拒绝 7 种异常声明；发布物清单 `release-manifest.json` 工具与单测完成，`release.yml` 接入补丁因凭据缺 `workflow` scope 待应用；README/DEVELOPMENT/ARCHITECTURE/PRIVACY 纠错与旧审计快照标注；全量 594 项、核心 91.37%/存储 85.50%/整体 86.58%；真机/正式签名/Wear/官方 HarmonyOS 仍 blocked |
 | 2026-12-30 | 第十四轮（发布前定点整改与功能冻结） | 591（590 通过 + 1 跳过） | 新增：ZIP 故障 1、导入事务前/后异常 2、时区缓存 1、背景恢复 4、启动失效路径清理 1、移动导出通道/文案 6、旧版本整机升级兼容 1 | 修复旧设置 schemaVersion 1 保存未升级与切时区后排序缓存未失效；背景 `.bak` 自动恢复；Android/iOS 系统保存面板与旧壳回退；全量 591 项、覆盖率核心 91.37%/整体 86.55%、架构 73 文件/213 import/0 违规、Round14 四档基准与 50k 门槛 38/38；开发冻结生效；五平台真机/Wear/官方 HarmonyOS/50k 备份导入优化仍为发布前待办 |
 
 
@@ -335,7 +343,7 @@ countdown_days/covers/
 countdown_days/sounds/
 ```
 
-内置音频资源位于应用包的 `assets/audio/library/`，当前只保留“暮春”1 首；其他曲目已移除。源文件仍受 `.gitignore` 排除，本地提供 `暮春.ogg` 后才会进入构建产物。
+内置音频资源位于应用包的 `assets/audio/library/`：随仓库分发的是自著 CC0 示例提示音 `sample_chime.wav`（默认可用，保障全新克隆无需额外音频）；可选曲目 `暮春.ogg` 仍受 `.gitignore` 排除，本地提供并打包后才会进入构建产物，缺失时选择器自动隐藏该曲目并保留静音/本地导入路径。来源与许可见 [assets/licenses/AUDIO-NOTICES.md](assets/licenses/AUDIO-NOTICES.md)。
 
 Android 使用应用私有文件目录；iOS/macOS 使用 Application Support；Linux 使用 `XDG_DATA_HOME` 或 `~/.local/share`。不要在应用运行时手工编辑主文件或封面目录。
 
