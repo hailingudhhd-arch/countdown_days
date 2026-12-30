@@ -32,12 +32,13 @@
 
 ## 4. Dependabot PR 处理（P1）
 
-### PR #4：actions/cache 5.1.0 → 6.1.0
+### PR #4：actions/cache 5.1.0 → 6.1.0（已由 Dependabot 重分组为 PR #6）
 
 - 审查：v6.0.0 将 action 迁移到 ESM、升级依赖，v6.1.0 修复只读缓存访问；GitHub 发布说明见 <https://github.com/actions/cache/releases/tag/v6.1.0>。
-- 原 PR CI run `51951652034` 中，使用 `actions/cache@v6.1.0` 的质量、依赖审计、Android、Windows、iOS、Linux job 均成功，说明 v6.1.0 与当前 GitHub hosted runner、锁文件缓存键兼容。
+- PR #4 原 CI run `51951652034` 中，使用 `actions/cache@v6.1.0` 的质量、依赖审计、Android、Windows、iOS、Linux job 均成功，说明 v6.1.0 与当前 GitHub hosted runner、锁文件缓存键兼容。
 - 唯一失败的 `macOS release build` 是旧版 staging 脚本硬编码 `countdown_days.app`，实际构建产物为 `倒数日.app`（`ditto: Cannot get the real path...`）；当前 `main` 的 `ci.yml` 已改为动态查找 `*.app`，与 cache 版本无关。
-- 处理：**结论为可合并，但本轮未能落地到 `main`**。当前 GitHub 推送/合并凭据只有 `repo` 等 scope、没有 `workflow` scope，GitHub 拒绝 `gh pr merge 4` 与推送 `.github/workflows/ci.yml`（`refusing to allow an OAuth App to create or update workflow ... without workflow scope`）。为避免留下未推送的 workflow 改动，本轮已还原 `ci.yml` 为 v5.1.0，保留 PR #4 开放并在 PR 评论中记录审查结论与合并后需要验证的 CI。维护者在 GitHub 页面点击 squash merge 即可；合并后的主线 Cross-platform CI 需 8/8 success 才能把 PR #4 标记为闭环。
+- 处理：**结论为可合并，但本轮未能落地到 `main`**。当前 GitHub 推送/合并凭据只有 `repo` 等 scope、没有 `workflow` scope，GitHub 拒绝 `gh pr merge 4` 与推送 `.github/workflows/ci.yml`（`refusing to allow an OAuth App to create or update workflow ... without workflow scope`）。为避免留下未推送的 workflow 改动，本轮已还原 `ci.yml` 为 v5.1.0；随后 Dependabot 于 2026-12-30T23:38Z 自动关闭 #4，并把 github-actions 更新重分组为新 PR #6（`actions/cache` v6.1.0 + `actions/setup-node` v7.2.0）。
+- PR #6 状态：Data Contract 检查与 Format/analyze/test/coverage 已 success；因包含 workflow 文件且当前 token 无 `workflow` scope，保留开放等待维护者在 GitHub 页面 squash merge。合并后主线 Cross-platform CI 需 8/8 success 才视为闭环。
 
 ### PR #5：pub-dependencies group（crypto + launch_at_startup）
 
@@ -46,6 +47,12 @@
   - 将 `crypto` 单独从 `3.0.7` 升级到 `3.0.8`（`pubspec.yaml` 约束改为 `^3.0.8`，`pubspec.lock` 仅 crypto 一项变化；`flutter pub get` 在 Dart 3.13.1 下解析成功）。
   - `.github/dependabot.yml` 为 `launch_at_startup` 增加 `version-update:semver-minor` / `semver-major` 忽略规则，待工具链升级后再重新评估 0.6.x；`crypto` 等 patch 更新仍可正常提出。
   - 关闭 PR #5 并在评论中说明已被 crypto 单项更新替代，`launch_at_startup 0.6.0` 待 Dart SDK 升级。
+
+### PR #7：archive 4.1.0 → 4.8.3（安全更新，已由本提交直接替代）
+
+- Dependabot 在 2026-12-31 新开 PR #7，包含 archive 4.8.1–4.8.3 的多项 ZIP 符号链接/负 Zip64 尺寸/链接目标内存限制安全修复。
+- PR #7 的 CI run `52863735367` 中 `Format, analyze, test and coverage` 失败（`+208 -1`）：只有 `full_backup_test.dart` 的“ZIP 声明解压大小虚假时在超限处中止解压”失败。archive 4.8.x 的 `ZipFile.decompress` 在伪造 `uncompressedSize` 时先抛出 `ArchiveLimitException`，旧代码只捕获自定义 `_ArchiveSizeLimitExceeded`，把该异常映射成了“完整备份压缩包已损坏，无法读取文件内容”，与预期的“解压后超过大小限制”不一致。
+- 处理：主分支直接升级 `archive` 到 `4.8.3`（`pubspec.yaml` `^4.8.3`，`pubspec.lock` 仅 archive 一项变化），在 `full_backup.dart` 增加 `on ArchiveLimitException` 映射为“解压后超过大小限制”，不改变拒绝行为与大小上限；本地 `full_backup_test.dart` 28 项通过、全量 605 项通过、`dart format` 0 改动、`flutter analyze` 0 问题。PR #7 在评论中说明原因后关闭，由主分支提交替代。
 
 ## 5. P1 工程能力复核（仅验证，不改业务代码）
 

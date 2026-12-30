@@ -1237,6 +1237,11 @@ class FullBackupService {
           content = output.takeBytes();
         } on _ArchiveSizeLimitExceeded {
           throw FullBackupException('备份包中的文件解压后超过大小限制：$name');
+        } on ArchiveLimitException {
+          // archive 4.8.x enforces the declared uncompressed size inside
+          // ZipFile.decompress and throws ArchiveLimitException before our
+          // output stream reaches its cap.
+          throw FullBackupException('备份包中的文件解压后超过大小限制：$name');
         } on Object {
           throw FullBackupException('完整备份压缩包已损坏，无法读取文件内容：$name');
         }
