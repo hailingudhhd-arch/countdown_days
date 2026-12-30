@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:countdown_days/app/adaptive_display_engine.dart';
+import 'package:countdown_days/app/app_error_feedback.dart';
 import 'package:countdown_days/app/background_catalog.dart';
 import 'package:countdown_days/app/device_capability_snapshot.dart';
 import 'package:countdown_days/app/foldable_capability.dart';
@@ -2686,7 +2687,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
                     style: Theme.of(context).textTheme.headlineSmall,
                   ),
                   const SizedBox(height: 12),
-                  Text('“${event.title}”删除后无法在 App 内撤销。'),
+                  Text('“${event.title}”删除后可在底部提示条中撤销一次。'),
                   const SizedBox(height: 20),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
@@ -2734,8 +2735,18 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
         return;
       }
       final deleted = await _runMutation(
-        () => widget.controller.delete(event.id),
-        successMessage: '倒数日已删除',
+        () => widget.controller.deleteWithUndo(event.id),
+        successMessage: '已删除「${event.title}」',
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(
+          label: '撤销',
+          onPressed: () => unawaited(_undoDelete()),
+        ),
+        onSnackBarClosed: (reason) {
+          if (reason != SnackBarClosedReason.action) {
+            widget.controller.discardDeletionUndo();
+          }
+        },
       );
       if (deleted && mounted && _selectedEventId.value == event.id) {
         _selectedEventId.value = null;
@@ -2743,6 +2754,18 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     } finally {
       _isDeleteFlowActive = false;
     }
+  }
+
+  Future<void> _undoDelete() async {
+    if (!mounted) {
+      return;
+    }
+    await _runMutation(() async {
+      final restored = await widget.controller.undoDelete();
+      if (!restored) {
+        throw const CountdownDataChangedException('数据已更新，无法撤销这次删除。');
+      }
+    }, successMessage: '已恢复删除的倒数日');
   }
 
   Future<void> _togglePinned(CountdownEvent event) async {
@@ -2803,27 +2826,63 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
   Future<bool> _runMutation(
     Future<void> Function() mutation, {
     required String successMessage,
+    Duration duration = const Duration(seconds: 4),
+    SnackBarAction? action,
+    ValueChanged<SnackBarClosedReason>? onSnackBarClosed,
   }) async {
     try {
       await mutation();
       if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(successMessage)));
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        final controller = messenger.showSnackBar(
+          SnackBar(
+            content: Text(successMessage),
+            duration: duration,
+            action: action,
+          ),
+        );
+        if (onSnackBarClosed != null) {
+          unawaited(controller.closed.then(onSnackBarClosed));
+        }
       }
       return true;
     } on CountdownDataChangedException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(error.message)));
+          ..showSnackBar(
+            SnackBar(
+              content: Text(error.message),
+              duration: const Duration(seconds: 6),
+            ),
+          );
       }
       return false;
-    } on Object {
+    } on Object catch (error) {
+      final feedback = AppErrorFeedback.fromError(error);
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(const SnackBar(content: Text('操作失败，请重试')));
+          ..showSnackBar(
+            SnackBar(
+              content: Text(feedback.message),
+              action: feedback.retryable
+                  ? SnackBarAction(
+                      label: '重试',
+                      onPressed: () => unawaited(
+                        _runMutation(
+                          mutation,
+                          successMessage: successMessage,
+                          duration: duration,
+                          action: action,
+                          onSnackBarClosed: onSnackBarClosed,
+                        ),
+                      ),
+                    )
+                  : null,
+            ),
+          );
       }
       return false;
     }

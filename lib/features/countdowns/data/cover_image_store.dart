@@ -18,6 +18,13 @@ abstract interface class CoverImageStore {
   Future<void> delete(String path);
 }
 
+/// Optional capability used by the delete-undo flow to snapshot a managed
+/// cover before the event row is committed. Stores that cannot read keep the
+/// plain [CoverImageStore] contract.
+abstract interface class CoverImageReader {
+  Future<List<int>?> read(String path);
+}
+
 typedef CoverImageDirectoryProvider = Future<Directory> Function();
 
 const Set<String> allowedCoverImageExtensions = <String>{
@@ -31,7 +38,7 @@ const Set<String> allowedCoverImageExtensions = <String>{
 
 const int maximumCoverBytes = 10 * 1024 * 1024;
 
-class FileCoverImageStore implements CoverImageStore {
+class FileCoverImageStore implements CoverImageStore, CoverImageReader {
   FileCoverImageStore({CoverImageDirectoryProvider? directoryProvider})
     : _store = ManagedFileStore(
         directoryProvider:
@@ -55,10 +62,13 @@ class FileCoverImageStore implements CoverImageStore {
 
   @override
   Future<void> delete(String path) => _store.delete(path);
+
+  @override
+  Future<List<int>?> read(String path) => _store.read(path);
 }
 
 /// A deterministic cover store for controller and widget tests.
-class MemoryCoverImageStore implements CoverImageStore {
+class MemoryCoverImageStore implements CoverImageStore, CoverImageReader {
   static final String _root = Platform.isWindows
       ? 'C:${Platform.pathSeparator}memory${Platform.pathSeparator}'
             'countdown_days${Platform.pathSeparator}covers'
@@ -87,4 +97,7 @@ class MemoryCoverImageStore implements CoverImageStore {
 
   @override
   Future<void> delete(String path) => _store.delete(path);
+
+  @override
+  Future<List<int>?> read(String path) => _store.read(path);
 }

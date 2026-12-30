@@ -4,12 +4,12 @@
 
 状态说明：`已完成` 已有代码与本机可复现验证；`进行中` 部分实现或仍缺设备/环境验证；`阻塞` 当前执行环境无法完成，需指定硬件/系统环境；`暂缓` 明确移出当前路线图，不再作为下一阶段待办。
 
-最后更新：2026-12-30（第十五轮：发布前工程一致性审计；冻结继续生效，仅 P0 修复与文档纠错）。
+最后更新：2026-12-30（Round16：按用户提出的“第十二轮”清单完成产品成熟度收尾；完成后重新进入发布准备冻结）。
 
 ## 当前基线
 
-- **功能开发冻结继续生效（Round14 起）**，进入正式发布准备：只接受 P0 发布阻断修复与验收证据补充，不再新增功能；Round15 在冻结内完成身份/版本统一、ZIP 中央目录预检、发布物可追溯清单与文档纠错；冻结条件与发布前待补项见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)。
-- Flutter 五平台源码与 CI 构建保持通过（Round15 收尾提交 `09e3b48`：Cross-platform CI run `52770349901` 8/8 success，Data Contract and HarmonyOS Native CI run `52770349788` success；质量/覆盖率、Android APK、iOS 模拟器、Windows、Linux、macOS、依赖审计、共享契约与汇总；L1 构建不等于真机运行）；本机 Linux 主机完成 `dart format`、`flutter analyze --no-pub --fatal-infos --fatal-warnings`、全量 Flutter 测试 **594 项（593 通过、1 项 Windows-only 跳过）**、覆盖率门槛（核心 91.37%、存储 85.50%、导入导出 85.75%、整体 86.58%）、架构审计 0 违规（73 文件 / 213 内部 import / 2 已知循环）、50k 回归门槛对比 Round10 基线 38/38 通过；当前数字唯一入口见 [测试报告](docs/TEST_REPORT.md)。
+- **Round16 完成用户指定的产品成熟度收尾后重新进入发布准备冻结**（Round14 起冻结，Round16 经用户明确要求做最后一轮产品完善）：只接受 P0 发布阻断修复与验收证据补充，不再新增功能；冻结条件与发布前待补项见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)，逐项产品成熟度核对见 [产品成熟度审计](docs/PRODUCT_MATURITY_AUDIT.md)，升级规则见 [升级迁移说明](docs/UPGRADE_MIGRATION.md)。
+- Flutter 五平台源码与 CI 构建保持通过（Round15 收尾提交 `09e3b48`：Cross-platform CI run `52770349901` 8/8 success，Data Contract and HarmonyOS Native CI run `52770349788` success；Round16 推送后 CI 结果以 GitHub Actions 与 README 当前状态为准；L1 构建不等于真机运行）；本机 Linux 主机完成 `dart format`、`flutter analyze --no-pub --fatal-infos --fatal-warnings`、全量 Flutter 测试 **605 项（604 通过、1 项 Windows-only 跳过）**、覆盖率门槛（核心 91.28%、存储 85.01%、导入导出 85.92%、整体 86.58%）、架构审计 0 违规、50k 回归门槛沿用 Round14 对比 Round10 基线 38/38 通过记录（Round16 未改事件排序/存储热路径）；当前数字唯一入口见 [测试报告](docs/TEST_REPORT.md)。
 - 统一设备能力层、sync v2 事件级版本/墓碑/幂等、**1k/10k/25k/50k 主机 RSS/事件/Widget/备份四档基线**、设计 Token v2 与 Debug/Profile 诊断中心已有代码底座；Round14 补齐 ZIP/导入事务/时区缓存/背景恢复/移动导出/旧版本升级兼容测试与实现，修复旧设置 schemaVersion 未升级等真实缺陷。
 - **五平台真实运行、移动端导出真机点按、`wear_app` 编译与模拟器、官方 HarmonyOS SDK/签名/真机仍未验收**；当前仅完成 OpenHarmony 公共 SDK 未签名 HAP 预检与 GitHub Actions L1 构建，不能写成五平台或双原生端可用。50k 完整备份导入 Round14 复测约 15.3 s，仍为发布前观察项。
 
@@ -66,7 +66,10 @@
 | 完整备份不变量 | 已完成（主机） | `full_backup_test.dart` 含导出→清理→导入→再导出→再次导入不变量；Round14 增加 ZIP 故障注入（截断/随机字节/重复条目/5000 条目上限/声明超限）、事务日志写入失败与提交后回读不一致回滚测试；Round15 增加 EOCD 中央目录预检（4 MiB/条目数上限、越界/不足偏移、分卷/ZIP64、声明条目不一致 7 种异常） |
 | 旧版本升级兼容性 | 已完成（主机） | `test/migration/legacy_upgrade_compatibility_test.dart`：旧 schemaVersion 1 事件/设置、背景、封面、音频与旧 v1 `.cdbak` 升级到新版本逐项保留；修复旧设置保存仍写 schemaVersion 1 缺陷；升级后导出 v2 完整备份并在干净环境恢复成功 |
 | 移动端文件导出 | 进行中（待真机） | Android `ACTION_CREATE_DOCUMENT` 与 iOS `UIDocumentPickerViewController` 系统保存面板已实现，Dart 通道/取消/错误/旧壳回退/`content://` 文案测试通过；Android/iOS 真机与模拟器点按仍 blocked，仅待 CI 编译 |
-| 测试质量与文档一致性 | 已完成（本轮） | Round15 [测试报告](docs/TEST_REPORT.md) 统一当前 594 项（593 通过+1 Windows-only 跳过）、覆盖率与跳过登记；README/ROADMAP/CHANGELOG/TEST_REPORT/RELEASE_FREEZE_CHECKLIST/RELEASE_CHECKLIST/PLATFORM_ACCEPTANCE 同步 Round15 与冻结状态；旧审计报告顶部标注历史快照；重复/脆弱测试自动扫描未实现 |
+| 首次启动引导与权限说明 | 已完成（主机） | Round16 新增三页可跳过引导（`first_run_onboarding.dart`），完成状态写入玻璃设置，遵循减少动画与语义标签；Android 通知权限延后到引导完成后请求；默认“新年”示例事件保持；真机视觉与系统权限弹窗顺序待验收 |
+| 删除单级撤销与媒体恢复 | 已完成（主机） | Round16 `CountdownController.deleteWithUndo`/`undoDelete`/`discardDeletionUndo`：提示条“撤销”恢复事件字段与受管封面/音频字节；新删除/导入/完整恢复/提示条关闭使令牌失效，保存失败回滚恢复媒体并保留重试；未建立通用命令栈，批量撤销未实现 |
+| 统一错误反馈与重试入口 | 部分完成 | Round16 新增 `AppErrorFeedback`/`AppErrorCode` 映射与首页变更失败“重试”SnackBar；各页面既有业务错误（音频重导入、数据健康等）保留各自文案；无全局错误码展示面板 |
+| 测试质量与文档一致性 | 已完成（Round16） | [测试报告](docs/TEST_REPORT.md) 统一当前 605 项（604 通过 + 1 Windows-only 跳过）、覆盖率与跳过登记；README/ROADMAP/CHANGELOG/TEST_REPORT/PRODUCT_MATURITY_AUDIT/UPGRADE_MIGRATION/RELEASE_FREEZE_CHECKLIST 同步 Round16 状态；旧审计报告保留历史快照；重复/脆弱测试自动扫描未实现 |
 | 应用身份与版本统一 | 已完成（静态/发布校验） | Android applicationId、Linux APPLICATION_ID、Windows 单实例互斥量为 `io.github.hailingudhhd.countdown_days`，Apple 为 `io.github.hailingudhhd.countdownDays`；HarmonyOS AppScope 包名/版本统一为 `io.github.hailingudhhd.countdown_days` `0.1.2+3` 并纳入 `release_check.dart`、`tooling_config_test.dart` 与 Harmony 布局静态检查；单一版本源为 `pubspec.yaml`，自动改写同步脚本尚未实现（靠校验阻断） |
 | 发布物可追溯性 | 已完成（工作流已推送） | `tool/release_manifest.dart` 生成 `release-manifest.json`（tag、commit SHA、ref、固定工具链、`pubspec.lock`/测试报告 SHA-256、CI run 链接、各产物平台/架构/字节数/SHA-256），单测 2 项通过；`.github/workflows/release.yml` `publish` 已接入并在 `SHA256SUMS.txt` 中包含清单摘要；实际语义化标签发布尚未触发 |
 | 独立契约与 HarmonyOS 检查工作流 | 已完成（静态/自动 job） | `.github/workflows/data-contract.yml` 已启用：push/PR 运行 `contracts`（共享 Schema、兼容向量、设计 Token、HarmonyOS 静态检查）；`harmony-openharmony-preflight` 手动触发；`harmony-official-device` 保持 `if: false`，官方 SDK/真机仍 blocked |
@@ -97,4 +100,4 @@
 2. 每个阶段先补测试与文档，再扩展界面入口；改动必须先有可复现证据。
 3. 涉及持久化格式的改动必须向后兼容，并提供回退路径。
 4. 无法在本机验证的平台改动在 PR、验收表和报告中明确标注；CI 构建成功不等于真机验收通过。
-5. Round14 起进入功能冻结：只允许 P0 发布阻断修复、验收证据补充与文档纠错；解除冻结需用户明确同意，正式发布以 [发布检查清单](docs/RELEASE_CHECKLIST.md) 与 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md) 全部满足为准。
+5. Round14 起进入功能冻结；Round16 按用户明确要求完成产品成熟度收尾后重新冻结：之后只允许 P0 发布阻断修复、验收证据补充与文档纠错；解除冻结需用户明确同意，正式发布以 [发布检查清单](docs/RELEASE_CHECKLIST.md) 与 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md) 全部满足为准。

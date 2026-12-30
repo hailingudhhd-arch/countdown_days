@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### 产品成熟度与发布质量收尾（Round16，对应用户提出的“第十二轮”候选清单）
+
+- 首次启动体验（12-01）：新增三页可跳过的 `FirstRunOnboarding`（`lib/app/first_run_onboarding.dart`），完成状态写入 `glass-settings.v1.json` 的 `onboardingCompleted`；引导带语义标签并遵循系统减少动画（修复减少动画下 `animateToPage(Duration.zero)` 断言，改为 `jumpToPage`）。Android 通知权限请求从启动阶段延后到首次引导结束或已有完成标记后执行；默认“新年”示例事件逻辑保持。
+- 删除单级撤销（12-05）：`CountdownController.deleteWithUndo` / `undoDelete` / `discardDeletionUndo` 保存事件字段与受管封面/音频字节，删除成功提示条提供“撤销”；新删除、JSON 导入、完整备份恢复或提示条关闭使令牌失效；撤销保存失败自动回滚恢复的媒体并保留重试令牌。`ManagedFileStore` / `Memory*Store` 增加受管路径 `read` 能力与 `CoverImageReader`/`AudioFileReader` 可选接口，旧 `delete` 契约与普通删除测试保持兼容。
+- 统一错误反馈（12-03）：新增 `lib/app/app_error_feedback.dart`（`AppErrorCode` / `AppErrorFeedback`），首页变更失败统一映射校验失败、只读保护、不支持媒体撤销与未知可重试错误，未知错误提供“重试”SnackBar 入口；数据冲突与各页面既有业务错误文案保持。
+- 产品成熟度审计（P0–P5）：新增 `docs/PRODUCT_MATURITY_AUDIT.md` 逐项核对 12-01–12-17 与 P3–P5，区分本轮新增、已有证据、部分完成与环境阻塞；未重复实现 `.cdbak`、原子写入、基础缓存、折叠屏、诊断中心与已有契约/工作流。
+- 开源交付：README 增加 3 张 Round14 Windows x64 真实运行截图（未使用 AI 生成界面图）及当前状态说明；新增 `docs/UPGRADE_MIGRATION.md` 说明 schema v1→v2、旧设置/背景/宠物/媒体/旧 `.cdbak` 升级保留、升级前备份、核验与回退边界；CONTRIBUTING、Issue/PR 模板、Release SHA-256 与 `release-manifest.json` 沿用既有实现。
+- 新增测试 11 项（全量 594 → **605 项：604 通过 + 1 Windows-only 跳过**）：首次启动引导（跳过、完整流程、减少动画语义、设置默认/持久化）4 项；删除撤销（媒体恢复、令牌失效、保存失败回滚重试）3 项；首页删除 SnackBar 撤销 1 项；错误反馈映射 3 项。覆盖率门槛通过（核心 91.28%、存储 85.01%、导入导出 85.92%、整体 86.58%），静态分析 0 问题；本轮未改事件排序/存储 50k 热路径，延续 Round14 50k 回归门槛 38/38 记录；五平台 L1 构建由推送后 CI 复核，真机/正式签名/Wear OS/官方 HarmonyOS/真机无障碍仍 blocked。
+- 冻结口径：按用户要求完成本轮后重新进入发布准备冻结；发布阻断修复与验收证据补充仍按 `docs/RELEASE_FREEZE_CHECKLIST.md` 执行。
+
 ### 发布前工程一致性审计（Round15：身份/版本统一、ZIP 中央目录预检、发布物清单）
 
 - 应用身份与版本统一：HarmonyOS 独立实验工程 `harmony_app/AppScope/app.json5` 的 `bundleName` 从独立命名统一为 `io.github.hailingudhhd.countdown_days`，`versionName/versionCode` 对齐根工程 `0.1.2/3`；`tool/release_check.dart --manifest-only` 与 `test/tooling_config_test.dart` 增加 Harmony 身份/版本一致性校验，`harmony_app/scripts/verify_project_layout.py` 同步断言。Android `applicationId`、Linux `APPLICATION_ID`、Windows 单实例互斥量与 Apple `io.github.hailingudhhd.countdownDays` 维持既定正式标识，不引入新的模板标识。

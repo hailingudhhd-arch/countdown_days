@@ -50,6 +50,10 @@ abstract interface class GlassSettingsStore {
   Future<bool> loadButtonBounceEnabled();
 
   Future<void> saveButtonBounceEnabled(bool enabled);
+
+  Future<bool> loadOnboardingCompleted();
+
+  Future<void> saveOnboardingCompleted(bool completed);
 }
 
 class JsonFileGlassSettingsStore implements GlassSettingsStore {
@@ -208,6 +212,17 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
     return _update(<String, Object>{'buttonBounceEnabled': enabled});
   }
 
+  @override
+  Future<bool> loadOnboardingCompleted() async {
+    final rawValue = (await _readSettings())['onboardingCompleted'];
+    return rawValue is bool ? rawValue : false;
+  }
+
+  @override
+  Future<void> saveOnboardingCompleted(bool completed) {
+    return _update(<String, Object>{'onboardingCompleted': completed});
+  }
+
   Future<Map<String, dynamic>> _readSettings() async {
     await _writeQueue;
     return _readSettingsFile();
@@ -331,6 +346,7 @@ class MemoryGlassSettingsStore implements GlassSettingsStore {
     CardToneMode initialCardToneMode = CardToneMode.vivid,
     GlassCardDensity initialCardDensity = GlassCardDensity.comfortable,
     bool initialButtonBounceEnabled = true,
+    bool initialOnboardingCompleted = true,
   }) : _transparency = initialTransparency,
        _backgroundPath = initialBackgroundPath,
        _backgroundPresetId = initialBackgroundPresetId,
@@ -341,7 +357,8 @@ class MemoryGlassSettingsStore implements GlassSettingsStore {
        _visualTheme = initialVisualTheme,
        _cardToneMode = initialCardToneMode,
        _cardDensity = initialCardDensity,
-       _buttonBounceEnabled = initialButtonBounceEnabled;
+       _buttonBounceEnabled = initialButtonBounceEnabled,
+       _onboardingCompleted = initialOnboardingCompleted;
 
   double? _transparency;
   String? _backgroundPath;
@@ -354,6 +371,7 @@ class MemoryGlassSettingsStore implements GlassSettingsStore {
   CardToneMode _cardToneMode;
   GlassCardDensity _cardDensity;
   bool _buttonBounceEnabled;
+  bool _onboardingCompleted;
 
   @override
   Future<double?> loadTransparency() async => _transparency;
@@ -442,5 +460,13 @@ class MemoryGlassSettingsStore implements GlassSettingsStore {
   @override
   Future<void> saveButtonBounceEnabled(bool enabled) async {
     _buttonBounceEnabled = enabled;
+  }
+
+  @override
+  Future<bool> loadOnboardingCompleted() async => _onboardingCompleted;
+
+  @override
+  Future<void> saveOnboardingCompleted(bool completed) async {
+    _onboardingCompleted = completed;
   }
 }

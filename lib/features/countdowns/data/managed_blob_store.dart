@@ -52,6 +52,8 @@ class ManagedFileStore {
 
   Future<void> delete(String path) => _enqueue(() => _delete(path));
 
+  Future<Uint8List?> read(String path) => _enqueue(() => _read(path));
+
   Future<String> _save({
     required String eventId,
     required Uint8List bytes,
@@ -129,6 +131,31 @@ class ManagedFileStore {
     if (await candidate.exists()) {
       await candidate.delete();
     }
+  }
+
+  Future<Uint8List?> _read(String path) async {
+    final directory = await _managedDirectory();
+    final candidatePath = _normalizedAbsoluteFilePath(path);
+    final candidate = File(candidatePath);
+    final parent = _normalizedAbsoluteDirectoryPath(candidate.parent.path);
+    final managedPath = _normalizedAbsoluteDirectoryPath(directory.path);
+    if (!_samePath(parent, managedPath)) {
+      throw ArgumentError.value(
+        path,
+        'path',
+        '$label read is restricted to the managed $subdirectory directory.',
+      );
+    }
+    _validateManagedFileName(
+      _fileName(candidatePath),
+      originalPath: path,
+      allowedExtensions: allowedExtensions,
+      label: label,
+    );
+    if (!await candidate.exists()) {
+      return null;
+    }
+    return candidate.readAsBytes();
   }
 
   Future<Directory> _managedDirectory({bool create = false}) async {
@@ -228,6 +255,24 @@ class ManagedMemoryStore {
     );
     _entries[path] = snapshot;
     return path;
+  }
+
+  Future<Uint8List?> read(String path) async {
+    if (!path.startsWith(root)) {
+      throw ArgumentError.value(path, 'path', '$label path is not managed.');
+    }
+    final fileName = path.substring(root.length);
+    if (fileName.contains('/') || fileName.contains(r'\')) {
+      throw ArgumentError.value(path, 'path', '$label path is not managed.');
+    }
+    _validateManagedFileName(
+      fileName,
+      originalPath: path,
+      allowedExtensions: allowedExtensions,
+      label: label,
+    );
+    final bytes = _entries[path];
+    return bytes == null ? null : Uint8List.fromList(bytes);
   }
 
   Future<void> delete(String path) async {

@@ -1,11 +1,11 @@
-# 功能冻结与发布准备检查单（Round14 起，Round15 冻结内补丁）
+# 功能冻结与发布准备检查单（Round14 起，Round16 产品成熟度收尾后重新冻结）
 
 冻结日期：2026-12-30  
-冻结基线：`main` 分支 Round14 提交（报告见 [第十四轮维护报告](MAINTENANCE_REPORT_2026-12-30_ROUND14.md)）；2026-12-30 Round15 在冻结内完成 P0 工程一致性补丁（提交 `8845cf0`：身份/版本统一、ZIP 中央目录预检、发布物清单工具与文档纠错，不新增用户功能）；随后补齐 GitHub `workflow` scope，启用此前被拒的两条 workflow：`.github/workflows/data-contract.yml` 与 `.github/workflows/release.yml` 发布清单接线。
+冻结基线：`main` 分支 Round15 收尾 `8c7a8e6`（Round15 收尾记录见 `CHANGELOG.md`；身份/版本统一、ZIP 中央目录预检、发布物清单与两条 workflow 已启用）。2026-12-30 用户明确指定按“第十二轮：产品成熟度与发布质量提升”清单做最后一轮产品完善；Round16 完成后重新进入发布准备冻结，见 [Round16 维护报告](MAINTENANCE_REPORT_2026-12-30_ROUND16.md) 与 [产品成熟度审计](PRODUCT_MATURITY_AUDIT.md)。
 
 ## 1. 冻结规则
 
-- 自本清单生效起**停止新增功能**；只允许 P0 发布阻断缺陷修复、验收证据补充与文档纠错。
+- 自 Round16 收尾起**停止新增功能**；只允许 P0 发布阻断缺陷修复、验收证据补充与文档纠错。Round16 的三页首次启动引导、删除单级撤销、统一错误分类与 README 截图/升级说明属于用户明确指定的最后一轮产品完善，不视为解除后续冻结。
 - 新增用户功能必须先由用户明确解除冻结，不得以“顺手优化”为名绕过。
 - 本清单是**开发冻结门禁**，不等同于正式发布签收；正式发布仍需补齐第 4 节平台与真机验收证据。
 
@@ -13,13 +13,13 @@
 
 | # | 条件 | 要求 | 当前状态 | 证据位置 |
 |---:|---|---|---|---|
-| 1 | 静态分析无错误和警告 | `dart format --output=none --set-exit-if-changed lib test tool` 与 `flutter analyze --no-pub --fatal-infos --fatal-warnings` 通过 | 通过 | `docs/TEST_REPORT.md` 第 1 节、Round14 报告第 5 节 |
-| 2 | 自动化测试全部通过，平台跳过项有明确原因 | 全量 Flutter 测试无失败；唯一跳过项必须登记原因与重启用条件 | 通过：594 项（593 通过 + 1 Windows-only 跳过，Round15 本地） | `docs/TEST_REPORT.md` 第 1、3 节 |
-| 3 | 备份、恢复、导入和导出异常测试通过 | ZIP 损坏/超限、导入提交前后异常、恢复日志、设置/背景回退、移动导出 Dart 通道测试全部通过 | 通过 | `docs/TEST_REPORT.md` 第 1、4 节；Round14 报告第 3 节 |
-| 4 | 50,000 条事件性能没有未解释的明显回归 | 同主机对比 Round10 基线回归门槛通过；任何超限/波动须有数据解释与重新测量记录 | 通过：38/38；首次 RSS 基线漂移与重跑记录见 Round14 报告第 6 节；50k 备份导入仍慢，单列为发布前观察项 | `docs/benchmarks/round14/regression_gate.md` |
-| 5 | 五平台构建成功 | 远端 GitHub Actions 中 Android APK、iOS 模拟器、Windows、Linux、macOS 与质量/汇总 job 全部 success | 通过：Round15 收尾提交 `09e3b48` 的 run `52770349901` 8/8 success；独立 Data Contract CI run `52770349788` success | `https://github.com/hailingudhhd-arch/countdown_days/actions/runs/52770349901` |
-| 6 | README、ROADMAP、CHANGELOG 状态一致 | 三处均写明 Round15、594 项测试、冻结状态、最新基线与阻塞项 | 通过（Round15 更新） | `README.md`、`ROADMAP.md`、`CHANGELOG.md` 顶部 |
-| 7 | 本地修改推送后，远端 CI 成功 | 本次提交推送 `main` 后的 Actions run conclusion 为 success（8/8） | 通过：Round15 收尾提交 `09e3b48` 的 Cross-platform CI run `52770349901` conclusion success（8/8），Data Contract CI run `52770349788` conclusion success；后续文档记录提交同样等待 CI 通过 | `https://github.com/hailingudhhd-arch/countdown_days/actions/runs/52770349901` |
+| 1 | 静态分析无错误和警告 | `dart format --output=none --set-exit-if-changed lib test tool` 与 `flutter analyze --no-pub --fatal-infos --fatal-warnings` 通过 | 通过：Round16 格式 184 文件 0 改动，静态分析 0 问题 | `docs/TEST_REPORT.md` 第 1 节、[Round16 报告](MAINTENANCE_REPORT_2026-12-30_ROUND16.md) 第 2 节 |
+| 2 | 自动化测试全部通过，平台跳过项有明确原因 | 全量 Flutter 测试无失败；唯一跳过项必须登记原因与重启用条件 | 通过：605 项（604 通过 + 1 Windows-only 跳过，Round16 本地；新增 11 项） | `docs/TEST_REPORT.md` 第 1、3 节 |
+| 3 | 备份、恢复、导入和导出异常测试通过 | ZIP 损坏/超限、导入提交前后异常、恢复日志、设置/背景回退、移动导出 Dart 通道测试全部通过 | 通过；Round16 另新增撤销保存失败回滚媒体/保留重试令牌测试，既有备份恢复测试无回归 | `docs/TEST_REPORT.md` 第 1、4 节；Round14 报告第 3 节 |
+| 4 | 50,000 条事件性能没有未解释的明显回归 | 同主机对比 Round10 基线回归门槛通过；任何超限/波动须有数据解释与重新测量记录 | 通过（沿用证据）：38/38；Round16 未改事件排序/存储热路径，未重新采样 50k；50k 备份导入仍慢，单列为发布前观察项 | `docs/benchmarks/round14/regression_gate.md`；Round16 报告第 2 节 |
+| 5 | 五平台构建成功 | 远端 GitHub Actions 中 Android APK、iOS 模拟器、Windows、Linux、macOS 与质量/汇总 job 全部 success | 待 Round16 推送后确认（历史 Round15 run `52770349901` 8/8 success；Round16 提交后补记） | GitHub Actions 对应提交 checks |
+| 6 | README、ROADMAP、CHANGELOG 状态一致 | 三处均写明 Round16、605 项测试、重新冻结、最新基线与阻塞项 | 通过（Round16 更新） | `README.md`、`ROADMAP.md`、`CHANGELOG.md` 顶部；`docs/TEST_REPORT.md` |
+| 7 | 本地修改推送后，远端 CI 成功 | 本次提交推送 `main` 后的 Actions run conclusion 为 success（8/8），Data Contract CI 同步成功 | 待 Round16 推送后确认（历史 Round15 run `52770349901` / `52770349788` 均 success） | GitHub Actions 对应提交 checks |
 
 **状态口径**：上表 7 项已全部为“通过”，可声明“达到冻结条件并转入正式发布准备”；这不等于正式发布签收，第 4 节平台与真机证据仍须补齐。
 

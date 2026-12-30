@@ -1,7 +1,7 @@
 # Countdown Days 模块依赖审计（自动生成）
 
-- 扫描 Dart 文件：73
-- 内部 import：213
+- 扫描 Dart 文件：75
+- 内部 import：215
 - 分层违规：0
 - 文件级循环依赖：2（已知/白名单 2，新增 0）
 - 布局决策入口：3 处
@@ -11,7 +11,7 @@
 
 | 来源层 | 目标层 | import 数 |
 | --- | --- | ---: |
-| `app` | `app` | 49 |
+| `app` | `app` | 50 |
 | `app` | `features/application` | 2 |
 | `app` | `features/data` | 10 |
 | `app` | `features/presentation` | 3 |
@@ -24,7 +24,7 @@
 | `features/data` | `features/domain` | 8 |
 | `features/data` | `platform` | 13 |
 | `features/domain` | `features/domain` | 1 |
-| `features/presentation` | `app` | 30 |
+| `features/presentation` | `app` | 31 |
 | `features/presentation` | `features/application` | 6 |
 | `features/presentation` | `features/data` | 8 |
 | `features/presentation` | `features/domain` | 10 |
@@ -54,16 +54,16 @@
 
 ## 设备形态/布局决策入口清单
 
-- `features/countdowns/presentation/countdown_home_screen.dart:2321: final layout = AdaptiveDisplayEngine.resolve(`
-- `features/countdowns/presentation/countdown_home_screen.dart:428: ? AdaptiveDisplayEngine.resolveFromSnapshot(capabilitySnapshot)`
-- `features/countdowns/presentation/countdown_home_screen.dart:429: : AdaptiveDisplayEngine.resolve(`
+- `features/countdowns/presentation/countdown_home_screen.dart:2322: final layout = AdaptiveDisplayEngine.resolve(`
+- `features/countdowns/presentation/countdown_home_screen.dart:429: ? AdaptiveDisplayEngine.resolveFromSnapshot(capabilitySnapshot)`
+- `features/countdowns/presentation/countdown_home_screen.dart:430: : AdaptiveDisplayEngine.resolve(`
 
 ## 界面层平台分支审计清单
 
 - `features/countdowns/presentation/countdown_audio_backend_io.dart:34: if (Platform.isAndroid) {`
 - `features/countdowns/presentation/countdown_data_transfer_dialogs.dart:153: if (Platform.isAndroid || Platform.isIOS) {`
 - `features/countdowns/presentation/countdown_data_transfer_dialogs.dart:182: if (Platform.isAndroid || Platform.isIOS) {`
-- `features/countdowns/presentation/countdown_home_screen.dart:1230: if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {`
-- `features/countdowns/presentation/countdown_home_screen.dart:316: } else if (Platform.isAndroid &&`
-- `features/countdowns/presentation/countdown_home_screen.dart:5893: Platform.isWindows &&`
-- `features/countdowns/presentation/countdown_home_screen.dart:6164: if (Platform.isWindows) ...[`
+- `features/countdowns/presentation/countdown_home_screen.dart:1231: if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {`
+- `features/countdowns/presentation/countdown_home_screen.dart:317: } else if (Platform.isAndroid &&`
+- `features/countdowns/presentation/countdown_home_screen.dart:5952: Platform.isWindows &&`
+- `features/countdowns/presentation/countdown_home_screen.dart:6223: if (Platform.isWindows) ...[`

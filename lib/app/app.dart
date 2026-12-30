@@ -4,6 +4,7 @@ import 'package:countdown_days/app/app_background_store.dart';
 import 'package:countdown_days/app/app_theme.dart';
 import 'package:countdown_days/app/background_catalog.dart';
 import 'package:countdown_days/app/device_capability_snapshot.dart';
+import 'package:countdown_days/app/first_run_onboarding.dart';
 import 'package:countdown_days/app/foldable_capability.dart';
 import 'package:countdown_days/app/glass_settings.dart';
 import 'package:countdown_days/app/jelly_button.dart';
@@ -106,6 +107,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   CardToneMode _cardToneMode = CardToneMode.vivid;
   GlassCardDensity _cardDensity = GlassCardDensity.comfortable;
   bool _buttonBounceEnabled = true;
+  bool _showOnboarding = false;
   bool _lensCompatibilityWarningShown = false;
   bool _lensMemoryWarningShown = false;
   Timer? _androidAlarmSyncTimer;
@@ -268,7 +270,16 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       return;
     }
     await _synchronizeAndroidAlarms(force: true);
-    if (!mounted || _androidNotificationPermissionRequested) {
+  }
+
+  /// Ask for notification permission only after the first-run guide has
+  /// explained why Android needs it. Missing/corrupt settings keep the guide
+  /// visible and therefore deliberately postpone this prompt.
+  Future<void> _requestAndroidNotificationPermissionIfNeeded() async {
+    if (!mounted ||
+        !Platform.isAndroid ||
+        widget.repository != null ||
+        _androidNotificationPermissionRequested) {
       return;
     }
     _androidNotificationPermissionRequested = true;
@@ -427,46 +438,56 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: _scaffoldMessengerKey,
-      home: CountdownHomeScreen(
-        controller: _controller,
-        dataHealthChecker: _dataHealthChecker,
-        dataHealthRepairService: _dataHealthRepairService,
-        coverPicker: widget.coverPicker,
-        soundPicker: widget.soundPicker,
-        audioPlayerFactory: widget.audioPlayerFactory,
-        audioSession: _audioSession,
-        glassTransparency: _glassTransparency,
-        onGlassTransparencyChanged: _changeGlassTransparency,
-        onGlassTransparencyChangeStart: _beginGlassTransparencyChange,
-        onGlassTransparencyChangeEnd: _persistGlassTransparency,
-        backgroundPath: _backgroundPath,
-        backgroundPresetId: _backgroundPresetId,
-        onPickBackground: _pickBackground,
-        onResetBackground: _resetBackground,
-        onSelectBackgroundPreset: _selectBackgroundPreset,
-        musicVisualizerEnabled: _musicVisualizerEnabled,
-        onMusicVisualizerChanged: _changeMusicVisualizerEnabled,
-        lensShaderEnabled: _lensShaderEnabled,
-        onLensShaderEnabledChanged: _changeLensShaderEnabled,
-        highPerformanceGpuEnabled: _highPerformanceGpuEnabled,
-        actualHighPerformanceGpuEnabled: _windowsDwmState?.impellerActive,
-        highPerformanceGpuRestartRequired: _highPerformanceGpuRestartRequired,
-        onHighPerformanceGpuEnabledChanged: _changeHighPerformanceGpuEnabled,
-        lensIntensity: _lensIntensity,
-        onLensIntensityChanged: _changeLensIntensity,
-        onLensIntensityChangeStart: _beginGlassTransparencyChange,
-        onLensIntensityChangeEnd: _persistLensIntensity,
-        onLensShaderMemoryPressure: _handleLensShaderMemoryRisk,
-        visualTheme: _visualTheme,
-        onVisualThemeChanged: _changeVisualTheme,
-        cardToneMode: _cardToneMode,
-        onCardToneModeChanged: _changeCardToneMode,
-        cardDensity: _cardDensity,
-        onCardDensityChanged: _changeCardDensity,
-        buttonBounceEnabled: _buttonBounceEnabled,
-        onButtonBounceEnabledChanged: _changeButtonBounceEnabled,
-        launchAtStartupService: _launchAtStartupService,
-        petController: _petController,
+      home: Stack(
+        children: <Widget>[
+          CountdownHomeScreen(
+            controller: _controller,
+            dataHealthChecker: _dataHealthChecker,
+            dataHealthRepairService: _dataHealthRepairService,
+            coverPicker: widget.coverPicker,
+            soundPicker: widget.soundPicker,
+            audioPlayerFactory: widget.audioPlayerFactory,
+            audioSession: _audioSession,
+            glassTransparency: _glassTransparency,
+            onGlassTransparencyChanged: _changeGlassTransparency,
+            onGlassTransparencyChangeStart: _beginGlassTransparencyChange,
+            onGlassTransparencyChangeEnd: _persistGlassTransparency,
+            backgroundPath: _backgroundPath,
+            backgroundPresetId: _backgroundPresetId,
+            onPickBackground: _pickBackground,
+            onResetBackground: _resetBackground,
+            onSelectBackgroundPreset: _selectBackgroundPreset,
+            musicVisualizerEnabled: _musicVisualizerEnabled,
+            onMusicVisualizerChanged: _changeMusicVisualizerEnabled,
+            lensShaderEnabled: _lensShaderEnabled,
+            onLensShaderEnabledChanged: _changeLensShaderEnabled,
+            highPerformanceGpuEnabled: _highPerformanceGpuEnabled,
+            actualHighPerformanceGpuEnabled: _windowsDwmState?.impellerActive,
+            highPerformanceGpuRestartRequired:
+                _highPerformanceGpuRestartRequired,
+            onHighPerformanceGpuEnabledChanged:
+                _changeHighPerformanceGpuEnabled,
+            lensIntensity: _lensIntensity,
+            onLensIntensityChanged: _changeLensIntensity,
+            onLensIntensityChangeStart: _beginGlassTransparencyChange,
+            onLensIntensityChangeEnd: _persistLensIntensity,
+            onLensShaderMemoryPressure: _handleLensShaderMemoryRisk,
+            visualTheme: _visualTheme,
+            onVisualThemeChanged: _changeVisualTheme,
+            cardToneMode: _cardToneMode,
+            onCardToneModeChanged: _changeCardToneMode,
+            cardDensity: _cardDensity,
+            onCardDensityChanged: _changeCardDensity,
+            buttonBounceEnabled: _buttonBounceEnabled,
+            onButtonBounceEnabledChanged: _changeButtonBounceEnabled,
+            launchAtStartupService: _launchAtStartupService,
+            petController: _petController,
+          ),
+          if (_showOnboarding)
+            Positioned.fill(
+              child: FirstRunOnboarding(onCompleted: _completeOnboarding),
+            ),
+        ],
       ),
       locale: const Locale('zh', 'CN'),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -570,6 +591,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         _glassSettingsStore.loadCardDensity(),
         _glassSettingsStore.loadButtonBounceEnabled(),
         _glassSettingsStore.loadBackgroundPresetId(),
+        _glassSettingsStore.loadOnboardingCompleted(),
       ]);
       final backgroundPath = await _resolveBackgroundPath(values[1] as String?);
       if (mounted) {
@@ -583,6 +605,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         final cardDensity = values[8] as GlassCardDensity;
         final buttonBounceEnabled = values[9] as bool;
         final backgroundPresetId = values[10] as String?;
+        final onboardingCompleted = values[11] as bool;
         setState(() {
           if (transparency != null) {
             _glassTransparency = transparency.clamp(0.0, 1.0).toDouble();
@@ -601,7 +624,11 @@ class _AppState extends State<App> with WidgetsBindingObserver {
           _highPerformanceGpuEnabled = highPerformanceGpuEnabled;
           _highPerformanceGpuEnabledAtLaunch = highPerformanceGpuEnabled;
           _highPerformanceGpuRestartRequired = false;
+          _showOnboarding = !onboardingCompleted;
         });
+        if (onboardingCompleted) {
+          unawaited(_requestAndroidNotificationPermissionIfNeeded());
+        }
         if (lensShaderEnabled && _lensShaderFallbackReason != null) {
           _showLensCompatibilityWarning();
         }
@@ -612,6 +639,18 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         _showLensCompatibilityWarning();
       }
     }
+  }
+
+  Future<void> _completeOnboarding() async {
+    if (mounted && _showOnboarding) {
+      setState(() => _showOnboarding = false);
+    }
+    try {
+      await _glassSettingsStore.saveOnboardingCompleted(true);
+    } on Object {
+      // Completing the guide must still close it; next launch can retry.
+    }
+    unawaited(_requestAndroidNotificationPermissionIfNeeded());
   }
 
   void _changeGlassTransparency(double value) {

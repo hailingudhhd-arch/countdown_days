@@ -29,6 +29,27 @@ class CountdownImportOutcome {
   final String? backupPath;
 }
 
+/// In-memory snapshot of one committed deletion. Media bytes are retained only
+/// so an immediate single-level undo can restore them after the cleanup pass;
+/// nothing here is persisted or written to the event file.
+class CountdownDeletionUndo {
+  const CountdownDeletionUndo({
+    required this.event,
+    required this.dataEpoch,
+    this.coverBytes,
+    this.coverExtension,
+    this.soundBytes,
+    this.soundExtension,
+  });
+
+  final CountdownEvent event;
+  final int dataEpoch;
+  final List<int>? coverBytes;
+  final String? coverExtension;
+  final List<int>? soundBytes;
+  final String? soundExtension;
+}
+
 class CountdownDataChangedException implements Exception {
   const CountdownDataChangedException(this.message);
 
@@ -74,6 +95,7 @@ class CountdownController extends ChangeNotifier {
   final Random _idRandom = Random.secure();
   int _coverSequence = 0;
   int _dataEpoch = 0;
+  CountdownDeletionUndo? _lastDeletion;
 
   bool get isLoading => _isLoading;
   bool get hasReadError => _hasReadError;
@@ -81,6 +103,17 @@ class CountdownController extends ChangeNotifier {
   bool get supportsFullBackup => fullBackupService != null;
   String? get errorMessage => _errorMessage;
   DateTime get now => _clock();
+
+  /// A single-level undo token for the latest committed deletion. It expires
+  /// when another deletion replaces it or when the data epoch changes
+  /// (import/full restore). The operation still requires an explicit user
+  /// action; nothing is restored automatically.
+  CountdownDeletionUndo? get lastDeletion {
+    final token = _lastDeletion;
+    return token != null && token.dataEpoch == _dataEpoch ? token : null;
+  }
+
+  bool get canUndoDelete => lastDeletion != null;
 
   /// Increments whenever events are replaced or restored from an external
   /// snapshot. Editors capture this token before opening and reject stale
@@ -234,6 +267,7 @@ class CountdownController extends ChangeNotifier {
         _events.add(_newYearSample(now));
         await repository.save(_events);
       }
+      _lastDeletion = null;
       _invalidateSortedEventsCache();
       _hasReadError = false;
       _errorMessage = null;
@@ -442,6 +476,148 @@ class CountdownController extends ChangeNotifier {
     );
   }
 
+  /// Deletes [id] and returns an undo token that includes managed media bytes.
+  ///
+  /// The regular [delete] contract stays unchanged for import/migration
+  /// callers; the interactive UI uses this method so the snackbar action can
+  /// restore the event without relying on an orphan file that may have been
+  /// cleaned up or overwritten.
+  Future<CountdownDeletionUndo> deleteWithUndo(String id) async {
+    CountdownDeletionUndo? token;
+    String? removedCoverPath;
+    String? removedSoundPath;
+    await _mutate(
+      (events) async {
+        final index = events.indexWhere((event) => event.id == id);
+        if (index == -1) {
+          throw StateError('Countdown event $id does not exist.');
+        }
+        final event = events[index];
+        removedCoverPath = event.coverImagePath;
+        removedSoundPath = event.soundPath;
+        final coverPath = event.coverImagePath;
+        final soundPath = event.soundPath;
+        List<int>? coverBytes;
+        String? coverExtension;
+        if (coverPath != null) {
+          final reader = coverImageStore;
+          if (reader is! CoverImageReader) {
+            throw StateError('当前封面存储不支持撤销快照。');
+          }
+          coverBytes = await (reader as CoverImageReader).read(coverPath);
+          if (coverBytes != null) {
+            coverExtension = _managedExtension(coverPath);
+          }
+        }
+        List<int>? soundBytes;
+        String? soundExtension;
+        if (soundPath != null) {
+          final reader = audioFileStore;
+          if (reader is! AudioFileReader) {
+            throw StateError('当前音频存储不支持撤销快照。');
+          }
+          soundBytes = await (reader as AudioFileReader).read(soundPath);
+          if (soundBytes != null) {
+            soundExtension = _managedExtension(soundPath);
+          }
+        }
+        token = CountdownDeletionUndo(
+          event: event,
+          dataEpoch: _dataEpoch,
+          coverBytes: coverBytes,
+          coverExtension: coverExtension,
+          soundBytes: soundBytes,
+          soundExtension: soundExtension,
+        );
+        events.removeAt(index);
+      },
+      afterCommit: () async {
+        await _deleteCoverIfUnreferenced(removedCoverPath);
+        await _deleteSoundIfUnreferenced(removedSoundPath);
+      },
+    );
+    final committed = token;
+    if (committed == null) {
+      throw StateError('删除未生成可撤销记录。');
+    }
+    _lastDeletion = committed;
+    _notifySafely();
+    return committed;
+  }
+
+  /// Restores the latest deletion exactly once. Returns false when there is
+  /// no valid undo token (for example after an import changed the data epoch).
+  Future<bool> undoDelete() {
+    final token = lastDeletion;
+    if (token == null) {
+      if (_lastDeletion != null) {
+        _lastDeletion = null;
+        _notifySafely();
+      }
+      return Future<bool>.value(false);
+    }
+    String? restoredCoverPath;
+    String? restoredSoundPath;
+    return _mutate(
+      (events) async {
+        if (events.any((event) => event.id == token.event.id)) {
+          throw StateError('Countdown event ${token.event.id} already exists.');
+        }
+        if (token.coverBytes != null && token.coverExtension != null) {
+          restoredCoverPath = await coverImageStore.save(
+            eventId: _nextCoverStorageId(),
+            bytes: token.coverBytes!,
+            extension: token.coverExtension!,
+          );
+        }
+        if (token.soundBytes != null && token.soundExtension != null) {
+          restoredSoundPath = await audioFileStore.save(
+            eventId: _nextSoundStorageId(),
+            bytes: token.soundBytes!,
+            extension: token.soundExtension!,
+          );
+        }
+        events.add(
+          token.event.copyWith(
+            coverImagePath: token.coverBytes != null ? restoredCoverPath : null,
+            soundPath: token.soundBytes != null ? restoredSoundPath : null,
+            soundName: token.soundBytes != null ? token.event.soundName : null,
+          ),
+        );
+      },
+      rollback: () async {
+        await _deleteCoverIfPresent(restoredCoverPath);
+        await _deleteSoundIfPresent(restoredSoundPath);
+      },
+      afterCommit: () async {
+        // Clear only after the new event row is safely committed.
+        _lastDeletion = null;
+      },
+    ).then((_) {
+      _notifySafely();
+      return true;
+    });
+  }
+
+  static String _managedExtension(String path) {
+    final dot = path.lastIndexOf('.');
+    if (dot < 0 || dot == path.length - 1) {
+      throw StateError('Managed media path has no extension.');
+    }
+    return path.substring(dot + 1).toLowerCase();
+  }
+
+  /// Drops the in-memory delete snapshot when its undo surface is gone.
+  /// The event and media were already removed at commit; this only releases
+  /// the retained bytes so a large audio snapshot does not stay resident.
+  void discardDeletionUndo() {
+    if (_lastDeletion == null) {
+      return;
+    }
+    _lastDeletion = null;
+    _notifySafely();
+  }
+
   Future<void> togglePinned(String id) {
     return _mutate((events) {
       final index = events.indexWhere((event) => event.id == id);
@@ -568,6 +744,7 @@ class CountdownController extends ChangeNotifier {
       }
 
       _dataEpoch += 1;
+      _lastDeletion = null;
       return CountdownImportOutcome(
         mode: mode,
         importedCount: plan.addedCount,
@@ -657,6 +834,7 @@ class CountdownController extends ChangeNotifier {
           reason: 'fullBackupRestore',
         );
         _dataEpoch += 1;
+        _lastDeletion = null;
         try {
           await onFullBackupRestored?.call(outcome);
         } on Object {

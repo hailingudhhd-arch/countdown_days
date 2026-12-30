@@ -14,6 +14,10 @@ abstract interface class AudioFileStore {
   Future<void> delete(String path);
 }
 
+abstract interface class AudioFileReader {
+  Future<List<int>?> read(String path);
+}
+
 typedef AudioDirectoryProvider = Future<Directory> Function();
 
 const Set<String> allowedAudioFileExtensions = <String>{
@@ -26,7 +30,7 @@ const Set<String> allowedAudioFileExtensions = <String>{
 
 const int maximumAudioBytes = 50 * 1024 * 1024;
 
-class FileAudioFileStore implements AudioFileStore {
+class FileAudioFileStore implements AudioFileStore, AudioFileReader {
   FileAudioFileStore({AudioDirectoryProvider? directoryProvider})
     : _store = ManagedFileStore(
         directoryProvider:
@@ -50,9 +54,12 @@ class FileAudioFileStore implements AudioFileStore {
 
   @override
   Future<void> delete(String path) => _store.delete(path);
+
+  @override
+  Future<List<int>?> read(String path) => _store.read(path);
 }
 
-class MemoryAudioFileStore implements AudioFileStore {
+class MemoryAudioFileStore implements AudioFileStore, AudioFileReader {
   static const _root = 'memory://countdown_days/sounds/';
 
   final ManagedMemoryStore _store = ManagedMemoryStore(
@@ -75,4 +82,7 @@ class MemoryAudioFileStore implements AudioFileStore {
 
   @override
   Future<void> delete(String path) => _store.delete(path);
+
+  @override
+  Future<List<int>?> read(String path) => _store.read(path);
 }

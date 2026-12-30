@@ -6,9 +6,19 @@
 
 仓库当前包含四块边界清晰、互不阻塞的工程资产：现有 Flutter 五端应用（`lib/`、`android/`、`ios/`、`windows/`、`linux/`、`macos/`）、语言无关的跨端数据契约（`shared_contracts/`）、独立 Wear OS 手表工程（`wear_app/`，仅有源码，未编译未运行）与独立的 HarmonyOS Stage 原生可行性工程（`harmony_app/`）。HarmonyOS 工程不进入 Flutter 依赖图；第九轮已用公开 OpenHarmony 5.0.3 公共 SDK 编译出未签名 HAP，但**尚未经官方 HarmonyOS SDK 编译、签名安装或真机验证**，不能算作已完成鸿蒙适配；其证据边界见 [harmony_app/README.md](harmony_app/README.md) 与 [FEASIBILITY.md](harmony_app/docs/FEASIBILITY.md)。
 
+## 界面预览
+
+以下截图来自 Windows x64 真实运行（Round14 展示册素材，非 AI 生成界面图）：
+
+| 首页 | 月历视图 | 数据概览 |
+|---|---|---|
+| ![首页](tool/showcase/assets/shot_003.jpg) | ![月历视图](tool/showcase/assets/shot_016.jpg) | ![数据概览](tool/showcase/assets/shot_017.jpg) |
+
+当前 `main` 已在该基线之上继续迭代（包括 Round16 首次启动引导与删除撤销），截图用于展示主界面和核心入口，新引导页尚未重新截图。
+
 工程名为 `countdown_days`，应用显示名为“倒数日”。正式应用标识统一为 `io.github.hailingudhhd.countdown_days`（Android `applicationId`、HarmonyOS `bundleName`、Linux `APPLICATION_ID`、Windows 单实例互斥量），iOS/macOS 因 Apple Bundle ID 约定使用 `io.github.hailingudhhd.countdownDays`，单元测试 Bundle ID 为 `io.github.hailingudhhd.countdownDays.RunnerTests`；上述平台标识已由 `test/tooling_config_test.dart` 静态约束，不保留模板占位标识符。版本以 `pubspec.yaml` 的 `version`（当前 `0.1.2+3`）为唯一来源：Android/iOS/macOS/Windows/Linux 由 Flutter 构建注入，Windows 安装脚本与 `installer/countdown_days.iss` 使用版本名 `0.1.2`，HarmonyOS `AppScope/app.json5` 的 `versionName/versionCode` 必须同步为 `0.1.2/3`；`tool/release_check.dart` 与单元测试共同校验，缺失或不一致会阻断构建/发布。
 
-**当前状态（2026-12-30，Round15）**：发布前工程一致性审计完成，**功能开发冻结继续生效**，进入正式发布准备；只接受 P0 发布阻断修复与验收证据补充，不再新增功能。当前主机验证：594 项测试（593 通过 + 1 Windows-only 跳过）、覆盖率核心 91.37%/存储 85.50%/整体 86.58%、架构 0 违规、50k 回归门槛 38/38 通过；HarmonyOS 身份/版本已与根工程统一，`.cdbak` 增加 ZIP 中央目录预检，新增发布物可追溯清单工具 `tool/release_manifest.dart`，并已接入 `.github/workflows/release.yml`；独立 `.github/workflows/data-contract.yml` 已启用（此前两条被 GitHub 拒绝的 workflow 已推送，CI 结果见下）。Round15 收尾提交 `09e3b48` 的 Cross-platform CI run `52770349901` 8/8 success、Data Contract and HarmonyOS Native CI run `52770349788` success（仅代表 L1 构建与静态契约检查）。五平台真实运行、移动端导出真机点按、Wear OS 编译/模拟器、官方 HarmonyOS SDK/签名/真机、真机内存与无障碍验收仍 blocked，不得把主机测试当作发布签收。冻结条件与发布前缺口见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)。
+**当前状态（2026-12-30，Round16：用户提出的“第十二轮”产品成熟度收尾）**：按用户指定清单完成发布前最后一轮产品完善，**完成后重新进入发布准备冻结**；只接受发布阻断修复与验收证据补充，不再新增功能。本轮新增：三页可跳过的首次启动引导（持久化完成状态、遵循减少动画、Android 通知权限延后到引导完成后请求）、删除单级撤销（提示条“撤销”可恢复事件字段及封面/音频字节，新删除/导入/恢复或提示条关闭后令牌失效，保存失败自动回滚恢复的媒体并保留重试）、统一 `AppErrorFeedback`/`AppErrorCode` 分类与首页变更失败“重试”入口、README 真实运行截图、升级迁移说明与逐项产品成熟度审计。没有重复实现既有 `.cdbak`、原子写入、缓存、折叠屏与诊断中心。当前 Linux 主机验证：**605 项测试（604 通过 + 1 Windows-only 跳过）**、覆盖率核心 91.28%/存储 85.01%/导入导出 85.92%/整体 86.58%、静态分析 0 问题、架构审计 0 违规；50k 回归门槛沿用 Round14 38/38 通过记录，本轮未改事件排序/存储热路径。首次启动引导/权限延后与删除撤销新增 11 项测试。逐项核对结果见 [产品成熟度与发布质量审计](docs/PRODUCT_MATURITY_AUDIT.md)，升级规则见 [升级与数据迁移说明](docs/UPGRADE_MIGRATION.md)，冻结条件与发布前缺口见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)。移动端导出真机点按、五平台真实运行、Wear OS 编译/模拟器、官方 HarmonyOS SDK/签名/真机、真机无障碍与内存验收仍 blocked，不得把主机测试当作发布签收。
 
 ## 当前产品起点
 
