@@ -56,3 +56,7 @@ harmony_app/entry/oh_modules/
 harmony_app/local.properties
 harmony_app/entry/build/
 harmony_app/build/
+
+# Python tooling
+__pycache__/
+*.pyc
