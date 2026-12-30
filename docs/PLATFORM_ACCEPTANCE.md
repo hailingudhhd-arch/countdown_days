@@ -14,7 +14,7 @@
 | L3 | 真机运行 | 在物理设备上安装并执行第 3 节验收项 | **未验证** |
 | L4 | 正式签名与发布 | Android 正式签名、Windows/macOS 签名与公证、安装包升级验证 | **未验证** |
 
-最近一次已确认的全量 CI 记录：第十三轮 commit `0977678`，GitHub Actions run `52712004041`，8 个 job 全部 success（依赖安全审计、格式/分析/测试/覆盖率、Linux、Android APK、Windows、macOS、iOS simulator、CI 汇总）；第十四轮提交后的 CI 结果以对应 commit 的 CI run 为准。Windows/Android/Linux 桌面真机/模拟器验收及 iOS/macOS 签名安装仍未执行。
+最近一次已确认的全量 CI 记录：第十四轮 commit `fbcd9d0`，GitHub Actions run `52727119801`，8 个 job 全部 success（依赖安全审计、格式/分析/测试/覆盖率、Linux、Android APK、Windows、macOS、iOS simulator、CI 汇总）；仅代表 L1 构建，Windows/Android/Linux 桌面真机/模拟器验收及 iOS/macOS 签名安装仍未执行。
 
 ## 2. 当前五平台验证状态
 

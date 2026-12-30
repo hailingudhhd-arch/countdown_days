@@ -142,7 +142,7 @@ Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整�
 
 - **P0 补强**：新增 ZIP 截断/随机字节/重复条目/5000 条目上限/单文件声明超限故障注入；新增事务日志写入失败不改旧数据、提交后回读不一致回滚事件/资源/v2 模块；事件排序缓存加入时区/UTC 签名失效（修复运行中切时区后复用旧顺序）；旧设置 schemaVersion 1 保存升级为 2（原实现仍写 1），并新增背景主文件缺失/为空时从 `.bak` 恢复、失效偏好启动清理。
 - **P1 与升级兼容**：Android `ACTION_CREATE_DOCUMENT` 与 iOS `UIDocumentPickerViewController` 接入系统保存面板，Dart 通道/取消/失败/旧壳回退与 `content://` 友好文案测试通过（原生仅 CI 构建，未真机点按）；新增旧版本安装→新版本加载/保存→v2 完整备份→干净恢复升级兼容测试，事件、设置、背景、封面、音频与旧 v1 `.cdbak` 完整保留。
-- **门禁与冻结**：全量 **591 项（590 通过 + 1 Windows-only 跳过）**，覆盖率核心 91.37%、存储 85.33%、导入导出 85.75%、整体 86.55%；50k 回归门槛对比 Round10 基线 38/38 通过，四档基准归档 `docs/benchmarks/round14/`（首次宿主机 RSS 漂移与重跑记录在报告中披露，50k 备份导入约 15.3 s 列为发布前观察项）；新增 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)，开发冻结生效。五平台构建与推送后 CI 以本次提交的 Actions 为准，真机/Wear/官方 HarmonyOS/内存分项仍 blocked。详见 [第十四轮维护报告](docs/MAINTENANCE_REPORT_2026-12-30_ROUND14.md)。
+- **门禁与冻结**：全量 **591 项（590 通过 + 1 Windows-only 跳过）**，覆盖率核心 91.37%、存储 85.33%、导入导出 85.75%、整体 86.55%；50k 回归门槛对比 Round10 基线 38/38 通过，四档基准归档 `docs/benchmarks/round14/`（首次宿主机 RSS 漂移与重跑记录在报告中披露，50k 备份导入约 15.3 s 列为发布前观察项）；新增 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)，开发冻结生效。提交 `fbcd9d0` 的 GitHub Actions run `52727119801` 8/8 成功（质量/覆盖率、Android APK、iOS 模拟器、Windows、Linux、macOS、依赖审计与汇总，仅代表 L1 构建）；真机/Wear/官方 HarmonyOS/内存分项仍 blocked。详见 [第十四轮维护报告](docs/MAINTENANCE_REPORT_2026-12-30_ROUND14.md)。
 
 ## 构建主机矩阵
 

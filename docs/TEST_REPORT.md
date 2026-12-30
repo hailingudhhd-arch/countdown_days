@@ -5,7 +5,7 @@
 
 ## 1. 本轮实际运行结果（Linux 主机 `vm`）
 
-环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行；五平台构建与 CI 结果以提交后的 GitHub Actions 为准。
+环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行；Round14 提交 `fbcd9d0` 的 GitHub Actions run `52727119801` 8/8 success（含五平台 L1 构建与质量/覆盖率/汇总），仅代表构建通过，不等于设备运行验收。
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
