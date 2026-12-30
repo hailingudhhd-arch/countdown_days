@@ -193,7 +193,9 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 
 ## 当前这台 Windows 主机与测试记录
 
-当前验证环境使用 `.fvmrc` 固定的 Flutter 3.47.1 / Dart 3.13.1、Visual Studio 2022 与便携 JBR SDK 25.0.2；`flutter doctor` 仍有 SDK branch/PATH 提示，默认 `JAVA_HOME` 为 JRE，运行 Android 命令需指定 JBR。下列测试数量均对应实际运行或历史提交记录，测试日期为提交日期（Asia/Shanghai）：
+当前验证环境使用 `.fvmrc` 固定的 Flutter 3.47.1 / Dart 3.13.1、Visual Studio 2022 与便携 JBR SDK 25.0.2；`flutter doctor` 仍有 SDK branch/PATH 提示，默认 `JAVA_HOME` 为 JRE，运行 Android 命令需指定 JBR。下列测试数量均对应实际运行或历史提交记录，测试日期为提交日期（Asia/Shanghai）。
+
+> 下表是逐日追加的**历史阶段快照**：早期条目中的测试数量、CI 和“未推送”状态只代表当时节点，不代表当前仓库状态。当前基线为 **605 项测试（604 通过 + 1 Windows-only 跳过）**，最新 CI 与依赖审计见本页“当前状态”、[测试报告](docs/TEST_REPORT.md) 与 [Round17 发布收尾审计](docs/ROUND17_RELEASE_CLOSEOUT.md)。
 
 | 日期 | 提交 | 测试数 | 覆盖变化 | 验证范围与备注 |
 |---|---|---:|---|---|
@@ -209,7 +211,7 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | 2026-12-27 | `94a1e28` | 260 | 新增 21 项完整备份、事务导入与界面测试 | `.cdbak` 完整备份与两阶段事务导入；`dart format` 0 改动、`flutter analyze --fatal-infos --fatal-warnings` 无问题、全量 `flutter test` 260 项通过；阶段提交时 CI 尚未运行，孤儿资源扫描未实现 |
 | 2026-12-27 | 本轮提交（阶段三） | 270 | 新增 9 项孤儿资源扫描、回查跳过、失败继续与确认清理界面测试，另新增 1 项 CI 固定 SHA/缓存配置回归测试 | 无用资源只读扫描、预览、用户确认删除；`dart format` 0 改动、`flutter analyze --fatal-infos --fatal-warnings` 无问题、全量 `flutter test` 270 项通过；本地全量覆盖率核心 91.29%、存储 85.54%、导入导出 84.22%、整体 84.87%；阶段提交时 CI 尚未运行，平台真机仍待验证 |
 | 2026-12-28 | `81e16e6`、`7699470`、`18e82aa` | 288 通过 + 1 跳过 | 新增 19 项宠物持久化/错误提示/奖励解耦、导入时区、媒体存储 ID 与暂存清理测试 | 全项目审计整改第一批；远端 CI run `52189103297`（8 个 job）全部通过 |
-| 2026-12-28 | `ad7f963`、`a7bc459`、`aead2e3` | 301 通过 + 1 跳过 | 新增 13 项 `.cdbak` 流式解压/CRC、玻璃设置与背景原子写、纯 JSON 媒体路径警告、排序与封面检查缓存、日期边界测试 | 全项目审计整改第二批；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 `flutter test` 301 通过 + 1 项仅 Windows 跳过；本地 2000 事件智能排序冷缓存 14 ms / 热缓存 5 µs；提交未推送，远端 CI 与真机待验证 |
+| 2026-12-28 | `ad7f963`、`a7bc459`、`aead2e3` | 301 通过 + 1 跳过 | 新增 13 项 `.cdbak` 流式解压/CRC、玻璃设置与背景原子写、纯 JSON 媒体路径警告、排序与封面检查缓存、日期边界测试 | 全项目审计整改第二批；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 `flutter test` 301 通过 + 1 项仅 Windows 跳过；本地 2000 事件智能排序冷缓存 14 ms / 热缓存 5 µs；该阶段结束时提交尚未推送（后续已推送，当前 CI 见当前状态）；历史快照 |
 | 2026-12-28 | `33041ab`、`0b829e0` | 302（301 通过 + 1 跳过） | 建立首次稳定性基线 | Android 预览音频焦点修复（Kotlin 原生，无 Dart 新增测试）与基线报告；远端 CI run `52206685719` 8 个 job 全部通过；Android 真机音频焦点仍未验证 |
 | 2026-12-28 | 本轮维护提交 | 323（322 通过 + 1 跳过） | 新增 21 项：数据健康检查单元测试 12、健康检查界面测试 4、仓库并发/恢复测试 4、控制器并发新增测试 1；基准脚本不计入常规全量测试 | 只读数据健康检查、并发/恢复回归、五平台验收表与 2000/5000/10000 条事件基准；`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 `flutter test` 322 通过 + 1 跳过；本地覆盖率核心 92.07%、存储 84.44%、导入导出 84.86%、整体 85.63%；模拟器/真机/正式签名未验证 |
 | 2026-12-28 | 本轮音频精简提交 | 323（322 通过 + 1 跳过） | 无新增测试；内置音频目录从 67 首精简为仅“暮春”1 首，更新选择器断言与文档 | `dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题、全量 `flutter test` 322 通过 + 1 跳过；覆盖率门槛通过，整体 85.62%；当前仓库工作区无 OGG 实体文件 |

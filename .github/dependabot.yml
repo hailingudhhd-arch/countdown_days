@@ -18,3 +18,10 @@ updates:
       pub-dependencies:
         patterns:
           - "*"
+    ignore:
+      # launch_at_startup 0.6.0 requires Dart SDK ^3.14.0; the repository is
+      # pinned to Flutter 3.47.1 / Dart 3.13.1. Re-evaluate after toolchain bump.
+      - dependency-name: "launch_at_startup"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"

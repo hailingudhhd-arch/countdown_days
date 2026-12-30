@@ -4,11 +4,11 @@
 
 状态说明：`已完成` 已有代码与本机可复现验证；`进行中` 部分实现或仍缺设备/环境验证；`阻塞` 当前执行环境无法完成，需指定硬件/系统环境；`暂缓` 明确移出当前路线图，不再作为下一阶段待办。
 
-最后更新：2026-12-30（Round16：按用户提出的“第十二轮”清单完成产品成熟度收尾；完成后重新进入发布准备冻结）。
+最后更新：2026-12-31（Round17：发布收尾审计，校正历史快照、复核失败 CI 与依赖 PR；完成后保持发布准备冻结）。
 
 ## 当前基线
 
-- **Round16 完成用户指定的产品成熟度收尾后重新进入发布准备冻结**（Round14 起冻结，Round16 经用户明确要求做最后一轮产品完善）：只接受 P0 发布阻断修复与验收证据补充，不再新增功能；冻结条件与发布前待补项见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)，逐项产品成熟度核对见 [产品成熟度审计](docs/PRODUCT_MATURITY_AUDIT.md)，升级规则见 [升级迁移说明](docs/UPGRADE_MIGRATION.md)。
+- **Round16 完成用户指定的产品成熟度收尾后重新进入发布准备冻结；Round17 完成发布收尾审计（[Round17 发布收尾审计](docs/ROUND17_RELEASE_CLOSEOUT.md)，只做文档/依赖/证据复核，无新增功能）**（Round14 起冻结，Round16 经用户明确要求做最后一轮产品完善）：只接受 P0 发布阻断修复与验收证据补充，不再新增功能；冻结条件与发布前待补项见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)，逐项产品成熟度核对见 [产品成熟度审计](docs/PRODUCT_MATURITY_AUDIT.md)，升级规则见 [升级迁移说明](docs/UPGRADE_MIGRATION.md)。
 - Flutter 五平台源码与 CI 构建保持通过（Round15 收尾提交 `09e3b48`：Cross-platform CI run `52770349901` 8/8 success，Data Contract and HarmonyOS Native CI run `52770349788` success；Round16 提交 `bad3caa` 的 Cross-platform CI run `52789806046` 8/8 success、Data Contract and HarmonyOS Native CI run `52789806055` success；L1 构建不等于真机运行）；本机 Linux 主机完成 `dart format`、`flutter analyze --no-pub --fatal-infos --fatal-warnings`、全量 Flutter 测试 **605 项（604 通过、1 项 Windows-only 跳过）**、覆盖率门槛（核心 91.28%、存储 85.01%、导入导出 85.92%、整体 86.58%）、架构审计 0 违规、50k 回归门槛沿用 Round14 对比 Round10 基线 38/38 通过记录（Round16 未改事件排序/存储热路径）；当前数字唯一入口见 [测试报告](docs/TEST_REPORT.md)。
 - 统一设备能力层、sync v2 事件级版本/墓碑/幂等、**1k/10k/25k/50k 主机 RSS/事件/Widget/备份四档基线**、设计 Token v2 与 Debug/Profile 诊断中心已有代码底座；Round14 补齐 ZIP/导入事务/时区缓存/背景恢复/移动导出/旧版本升级兼容测试与实现，修复旧设置 schemaVersion 未升级等真实缺陷。
 - **五平台真实运行、移动端导出真机点按、`wear_app` 编译与模拟器、官方 HarmonyOS SDK/签名/真机仍未验收**；当前仅完成 OpenHarmony 公共 SDK 未签名 HAP 预检与 GitHub Actions L1 构建，不能写成五平台或双原生端可用。50k 完整备份导入 Round14 复测约 15.3 s，仍为发布前观察项。
@@ -23,7 +23,7 @@
 | 折叠/展开/半折叠、旋转、窗口尺寸变化 | 进行中 | 追踪器已有事件分类与回归；本轮补键盘变化不误记 `windowResize`。真机连续折叠、自由窗口拖动、外接屏热插拔与多窗口切换仍待第三阶段设备验证 |
 | 折叠姿态与分屏状态竞争 | 进行中 | revision 指纹归一化与去重已测；需要设备级高频切换/监听器释放 soak 证据 |
 | 外接屏断开降级 | 进行中 | 仲裁器与诊断字段支持 `externalDisplayActive`；真实外接屏路径待设备验证 |
-| 模块依赖治理与自动审计 | 已完成（静态） | `tool/audit/architecture_rules.dart` / `architecture_audit.dart` + `test/tooling/architecture_rules_test.dart`：73 文件、213 内部 import、0 层违规、2 个已知循环白名单、0 新增循环；设备决策入口仅首页+引擎 3 处，7 处界面平台分支列入审计清单；`startup_media_check.dart` 归位 feature presentation；见 [依赖治理](docs/ARCHITECTURE_GOVERNANCE.md) 与自动生成 [依赖审计](docs/ARCHITECTURE_DEPENDENCIES.md) |
+| 模块依赖治理与自动审计 | 已完成（静态） | `tool/audit/architecture_rules.dart` / `architecture_audit.dart` + `test/tooling/architecture_rules_test.dart`：75 文件、215 内部 import、0 层违规、2 个已知循环白名单、0 新增循环；设备决策入口仅首页+引擎 3 处，7 处界面平台分支列入审计清单；`startup_media_check.dart` 归位 feature presentation；见 [依赖治理](docs/ARCHITECTURE_GOVERNANCE.md) 与自动生成 [依赖审计](docs/ARCHITECTURE_DEPENDENCIES.md) |
 
 ## 第二阶段：跨端一致性
 
@@ -65,6 +65,8 @@
 | 1k/10k/25k/50k 隔离事件/Widget 矩阵与回归门槛 | 已完成（主机） | Round14 四档冷热分进程归档 `docs/benchmarks/round14/event_stress_benchmark.*`、`widget_stress_benchmark.*`；`check_regression.dart` 对比 Round10 基线 38/38 通过，搜索重建 Element 在 25k/50k 维持 2033；冷/热首页 RSS 260.4/288.1 MB |
 | 完整备份不变量 | 已完成（主机） | `full_backup_test.dart` 含导出→清理→导入→再导出→再次导入不变量；Round14 增加 ZIP 故障注入（截断/随机字节/重复条目/5000 条目上限/声明超限）、事务日志写入失败与提交后回读不一致回滚测试；Round15 增加 EOCD 中央目录预检（4 MiB/条目数上限、越界/不足偏移、分卷/ZIP64、声明条目不一致 7 种异常） |
 | 旧版本升级兼容性 | 已完成（主机） | `test/migration/legacy_upgrade_compatibility_test.dart`：旧 schemaVersion 1 事件/设置、背景、封面、音频与旧 v1 `.cdbak` 升级到新版本逐项保留；修复旧设置保存仍写 schemaVersion 1 缺陷；升级后导出 v2 完整备份并在干净环境恢复成功 |
+| 通用自动迁移框架与回退工具 | 暂缓 | 当前只保证旧数据向后兼容读取、下一次保存原位升级与升级前备份；不自动改写旧版本文件，不提供跨版本一键回退，详见 [升级与数据迁移说明](docs/UPGRADE_MIGRATION.md) |
+| 备份快照轮转与保留上限 | 已完成（主机） | `countdown_repository.dart` 对同一 reason 的备份快照只保留最近 10 份，清理失败不影响已提交导入；`countdown_repository_test.dart` 断言“retains only the ten newest snapshots for the same reason” |
 | 移动端文件导出 | 进行中（待真机） | Android `ACTION_CREATE_DOCUMENT` 与 iOS `UIDocumentPickerViewController` 系统保存面板已实现，Dart 通道/取消/错误/旧壳回退/`content://` 文案测试通过；Android/iOS 真机与模拟器点按仍 blocked，仅待 CI 编译 |
 | 首次启动引导与权限说明 | 已完成（主机） | Round16 新增三页可跳过引导（`first_run_onboarding.dart`），完成状态写入玻璃设置，遵循减少动画与语义标签；Android 通知权限延后到引导完成后请求；默认“新年”示例事件保持；真机视觉与系统权限弹窗顺序待验收 |
 | 删除单级撤销与媒体恢复 | 已完成（主机） | Round16 `CountdownController.deleteWithUndo`/`undoDelete`/`discardDeletionUndo`：提示条“撤销”恢复事件字段与受管封面/音频字节；新删除/导入/完整恢复/提示条关闭使令牌失效，保存失败回滚恢复媒体并保留重试；未建立通用命令栈，批量撤销未实现 |
@@ -83,6 +85,7 @@
 - Liquid Glass 实验室、独立厚度/透明度/模糊参数、材质预设系统、跨平台菜单透明度统一；
 - 宠物成长阶段/新互动/新动画；
 - 数据恢复向导的交互式恢复源选择（保留现有健康检查与只读诊断，不扩张为自动修复）；
+- 通用自动迁移框架、跨版本一键回退与交互式迁移向导（当前仅做兼容读取与升级测试）；
 - 新平台或新端适配、其他横向功能。
 
 旧路线图中已完成的数据底座、JSON 导入导出、备份回滚、CI/依赖审计、文档与许可证、宠物基础能力等条目已归档，不再重复列入待办。

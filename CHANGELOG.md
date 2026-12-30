@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### 发布收尾审计（Round17：远端一致性、失败 CI 与依赖 PR 复核）
+
+- 基线校正：本轮从 `origin/main` 提交 `41034c1`（Round16 文档收尾）开始，当前测试基线为 **605 项（604 通过 + 1 Windows-only 跳过）**，不是历史 CHANGELOG 段落中的 301 项；已在 CHANGELOG 历史段落、README 历史表格和 `docs/STABILITY_BASELINE.md` 顶部加注“历史快照”，避免旧阶段数字被误读为当前状态。
+- 应用身份复核：README 明确列出正式标识 `io.github.hailingudhhd.countdown_days`（Android/Linux/Windows 单实例/HarmonyOS）与 `io.github.hailingudhhd.countdownDays`（iOS/macOS），受版本控制的构建配置与 README 中均无 `com.example`；`test/tooling_config_test.dart` 的占位标识断言扩展到 iOS/macOS 工程文件。未更换任何正式标识，避免破坏升级安装的数据目录与偏好。
+- 历史 CI 复核：Cross-platform CI #46（run `52442898962`，提交 `ff4e62c`）失败原因是 GitHub hosted runner 在约 15 分钟后仍未分配到 macOS/iOS job（annotation：“The job was not acquired by Runner of type hosted even after multiple attempts”），质量、依赖审计、Android、Windows、Linux 与 summary 均成功；后续 #47（run `52462402239`，提交 `19d19e9`）8/8 成功，证明不是代码缺陷，无需回退或补丁。
+- Dependabot 处理：#4 `actions/cache` v5.1.0 → v6.1.0 已审查确认可合并（v6 为 ESM 更新；原 PR CI 中所有使用该 action 的成功 job 证明兼容，唯一失败的 macOS job 是旧版 staging 硬编码 `countdown_days.app`，而实际产物为 `倒数日.app`，当前 main 已改为动态查找 `.app`），但当前推送凭据缺少 `workflow` scope，无法通过 CLI 合并或推送 `.github/workflows/ci.yml`，因此保留为开放 PR 并在 PR 评论中给出审查结论，待维护者在 GitHub 页面合并后由主线 CI 验证；本轮不修改 workflow 文件。#5 组合 PR 无法合并：`launch_at_startup 0.6.0` 要求 Dart SDK `^3.14.0`，而仓库固定 Dart `3.13.1`，`flutter pub get` 版本求解失败；已单独将 `crypto` 从 `3.0.7` 升级到 `3.0.8`（仍支持当前 SDK）并在 Dependabot 配置中忽略 `launch_at_startup` 的 minor 更新，待 Flutter/Dart 工具链升级后再评估 0.6.x；PR #5 关闭并说明原因。
+- 数据可靠性与生命周期复核（未改业务代码）：只读健康检查已有测试覆盖临时文件、导入日志/暂存目录、缺失媒体/孤儿文件均不删除不覆盖（`data_health_check_test.dart`）；宠物奖励批量结算 730 条仅一次保存、失败批次下次重试、删除与奖励事务并发一致性已有测试（`pet_completion_reward_batch_test.dart`、`cross_module_reward_consistency_test.dart`）；音频会话覆盖快速暂停/恢复、慢加载竞争、50 次快速切歌、dispose 后迟到流事件与资源引用释放（`countdown_audio_session_test.dart`、`audio_resource_lifecycle_test.dart`）。真机行为仍未验收。
+- ROADMAP 清理：架构审计数字更新为 75 文件/215 import/0 违规/2 已知循环；补充“备份快照按 reason 最多保留 10 份”为已完成（主机，`countdown_repository_test.dart`）；交互式恢复向导、通用自动迁移框架与 Liquid Glass 实验室明确列为暂缓，不再以“进行中/计划中”误导。
+- 边界：本轮只处理文档、依赖与验证证据，没有新增用户功能；五平台真实运行、Android/iOS 保存面板真机、正式签名、Wear OS 编译/模拟器、官方 HarmonyOS SDK/签名/真机、真机无障碍与 24 小时长稳仍 blocked。
+
 ### 产品成熟度与发布质量收尾（Round16，对应用户提出的“第十二轮”候选清单）
 
 - 首次启动体验（12-01）：新增三页可跳过的 `FirstRunOnboarding`（`lib/app/first_run_onboarding.dart`），完成状态写入 `glass-settings.v1.json` 的 `onboardingCompleted`；引导带语义标签并遵循系统减少动画（修复减少动画下 `animateToPage(Duration.zero)` 断言，改为 `jumpToPage`）。Android 通知权限请求从启动阶段延后到首次引导结束或已有完成标记后执行；默认“新年”示例事件逻辑保持。
@@ -200,6 +210,8 @@
 
 ### 全项目审计整改（第二批：`.cdbak` 解析安全、设置/背景原子持久化与热路径缓存）
 
+> 历史阶段记录：以下“301 项测试”和“提交未推送”只代表该阶段结束时的状态，后续提交已推送并由后续 CI 覆盖；当前基线与 CI 见本文件顶部 Round17 记录和 `docs/TEST_REPORT.md`。
+
 - `.cdbak` 解析安全：不再调用会一次性整包解压的 `ZipDecoder`，改为读取 `ZipDirectory` 后逐条流式解压到有界输出流，在缓冲区写入前执行单文件上限（事件 JSON 20 MB、封面 10 MB、音频 50 MB），随后校验声明大小一致与 CRC32；拒绝加密条目、不支持的压缩方式、符号链接、重复条目与路径穿越。新增 CRC 不匹配与虚假声明大小的 ZIP 炸弹测试。
 - 导入事务提交边界：`repository.save(finalEvents)` 回读验证通过后设置提交点；此后的旧资源清理、暂存目录/事务日志清理异常只记入 `cleanupWarnings` 或保留事务日志供下次启动核对，不再触发外层 JSON 回滚，避免已提交事件数据被旧快照覆盖。提交前失败仍沿用原有回滚、保留旧资源与暂存清理逻辑。
 - 玻璃设置持久化：`JsonFileGlassSettingsStore` 改为写 `.tmp` 并回读校验后替换，成功保存前保留上一份有效 `.bak`；主文件损坏时回退 `.bak`，损坏主文件另存 `.corrupt` 且不覆盖有效备份；写入失败保留原有主文件。文件名和 schema 不变。
@@ -208,7 +220,7 @@
 - 性能热路径：`CountdownController.events` 将状态计算与排序改为修饰-排序并按时钟状态边界缓存不可变结果，跨过目标时间、数据变更或时钟回拨（系统时间调整）时失效；封面状态检查按受管路径缓存，避免列表重建重复执行同步 stat/header I/O。本地 2000 事件微基准：冷缓存 14 ms、热缓存 5 µs。
 - 日期测试补充：百年闰年（2000 闰年 / 2100 平年）、31 日月度全天事件跨年钳制、系统时钟向前/向后改变后的状态重算。
 - 文档同步：README、ARCHITECTURE、DEVELOPMENT、ROADMAP 更新测试基线、ZIP 解析/事务提交边界、设置/背景恢复策略、缓存行为与性能数据。
-- 测试：新增 13 项（`.cdbak` CRC 与 ZIP 炸弹 2；玻璃设置恢复与写失败 1；背景存储 3；纯 JSON 媒体路径警告 1；排序缓存与 2000 事件性能 2；日期边界 3；封面状态缓存 1）。本地 `flutter test --no-pub` 301 项通过、1 项仅 Windows 用例在 Linux 跳过；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；`dart format` 0 改动。本次 3 个代码提交仅保存在本地，未推送 GitHub，远端 CI 最新成功记录仍为 `18e82aa` 的 run `52189103297`；P0-01 内置音频分发、P0-02 Android 正式签名、P1-04 移动端导出保存入口、P1-10 `.cdbak` 是否纳入宠物/设置/背景等待人工决策，未在本轮处理。
+- 测试：新增 13 项（`.cdbak` CRC 与 ZIP 炸弹 2；玻璃设置恢复与写失败 1；背景存储 3；纯 JSON 媒体路径警告 1；排序缓存与 2000 事件性能 2；日期边界 3；封面状态缓存 1）。本地 `flutter test --no-pub` 301 项通过、1 项仅 Windows 用例在 Linux 跳过；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；`dart format` 0 改动。截至该阶段结束时，3 个代码提交尚仅保存在本地、未推送 GitHub，远端 CI 当时最新成功记录为 `18e82aa` 的 run `52189103297`（这些提交随后已推送并被后续轮次 CI 覆盖）；P0-01 内置音频分发、P0-02 Android 正式签名、P1-04 移动端导出保存入口、P1-10 `.cdbak` 是否纳入宠物/设置/背景等待人工决策，未在本轮处理。
 
 ### 全项目审计整改（第一批：宠物持久化、奖励解耦与数据层加固）
 
