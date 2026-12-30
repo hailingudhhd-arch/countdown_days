@@ -91,7 +91,7 @@
   git push origin vX.Y.Z
   ```
 
-- [ ] `release.yml` 的 `validate`、`ci`、`publish` 全部成功；`publish` 确认五类必需产物各恰好一个并生成合并 `SHA256SUMS.txt`。发布前已应用 `tool/ci/release-manifest-workflow.patch`（需 `workflow` scope）或由发布负责人手动运行 `tool/release_manifest.dart`，生成 `release-manifest.json` 且其 SHA-256 已追加进 `SHA256SUMS.txt`。
+- [ ] `release.yml` 的 `validate`、`ci`、`publish` 全部成功；`publish` 确认五类必需产物各恰好一个，生成 `release-manifest.json` 与合并 `SHA256SUMS.txt`，且清单 SHA-256 已追加进 `SHA256SUMS.txt`。
 - [ ] 在 GitHub Releases 页面核对：
   - [ ] 标题 `倒数日 vX.Y.Z`、标签指向发布提交、发布说明由 `tool/release_check.dart` 生成；
   - [ ] 资产包含 Android APK、Windows ZIP 与安装包、Linux `tar.gz`、macOS ZIP、`release-manifest.json`、`SHA256SUMS.txt`（iOS 模拟器包仅 CI artifact，不进入 Release）；

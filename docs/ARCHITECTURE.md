@@ -346,7 +346,7 @@ Android 权限仅围绕到期提醒与本地媒体：`POST_NOTIFICATIONS`、`SCH
 - **重建隔离与列表性能**：首页外层不订阅控制器，标题计数、主内容、常驻详情各自订阅；筛选/排序/筛选计数缓存；常驻详情空态复用筛选计数；列表滚动控制器在 resize remount 时恢复 offset，`>= 2000` 条大列表离开首页列表后回顶部以避免可变高度 SliverList 深偏移重建。尺寸与重建隔离测试位于 `test/features/countdowns/presentation/countdown_responsive_matrix_test.dart`。
 - **折叠能力层**：`foldable_capability.dart` 定义 `FoldPosture`、`FoldPanelFormFactor`、`FoldFeatureGeometry`、`FoldPanelRegion`、`FoldableSnapshot`、`FoldableCapability`、`FoldableWindowObserver`、`FoldableCapabilityScope/Host` 与 `FoldableLayoutPlan`。`resolveFoldableSnapshot` 只依赖 `DisplayFeature` 几何切分面板，不写死设备分辨率；`App` 通过 `FoldableCapabilityHost` 注入，普通设备无折叠能力时自动退化；半折叠横向铰链首页退回单列。三折叠/双屏真机验收尚未执行。
 - **HarmonyOS 原生可行性工程**：`harmony_app/` 为独立 Stage 模型 ArkTS/ArkUI 工程（`phone/tablet/2in1`，`compatibleSdkVersion 5.0.0(12)`，`runtimeOS=HarmonyOS`），实现契约模型/规范 JSON/SHA-256、事件计算、JSON 导入导出、沙箱存储、AVPlayer 与提醒服务源码；不含 Android 兼容层/APK/AOSP 依赖，不修改 Flutter 五端工程。`harmony_app/scripts/verify_contract_logic.mjs`、`verify_project_layout.py` 为无 SDK 离线校验。**当前没有 HarmonyOS SDK/真机，未编译、未运行，不能宣称已适配**；详见 `harmony_app/README.md`、`harmony_app/docs/FEASIBILITY.md`。
-- **独立 CI 模板**：`tool/ci/data-contract-workflow.yml` 独立运行共享契约 Schema/参考向量、Harmony 契约向量与 Stage 静态检查，不启动 Flutter 五平台构建；因当前 GitHub 推送凭据缺少 `workflow` scope，模板尚未推送到 `.github/workflows/data-contract.yml`。现有 `ci.yml` 五平台质量/构建流程不因 Harmony 实验工程改变。
+- **独立契约 CI**：`.github/workflows/data-contract.yml` 独立运行共享契约 Schema/参考向量、兼容向量、设计 Token 与 HarmonyOS Stage 静态检查，不启动 Flutter 五平台构建；OpenHarmony 原生预检手动触发，官方 HarmonyOS SDK 设备 job 保持 `if: false`。现有 `ci.yml` 五平台质量/构建流程不因 Harmony 实验工程改变。
 
 ## 11. 架构约束
 

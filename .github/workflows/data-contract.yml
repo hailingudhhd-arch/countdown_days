@@ -1,6 +1,3 @@
-# Pending activation: copy this file to .github/workflows/data-contract.yml with a GitHub
-# token/app that has the `workflow` scope, then commit and push. Current OAuth token only
-# has repo/gist/read:org, and GitHub rejects workflow file creation without `workflow`.
 name: Data Contract and HarmonyOS Native CI
 
 on:
@@ -53,7 +50,7 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: Free disk space for public SDK extraction
@@ -87,7 +84,7 @@ jobs:
           OHOS_BASE_SDK_HOME: ${{ runner.temp }}/harmony_tools/sdk
           HVIGORW: ${{ runner.temp }}/harmony_tools/clt/bin/hvigorw
         run: harmony_app/scripts/run_openharmony_preflight.sh "$GITHUB_WORKSPACE/harmony_app/build/harmony-preview"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: harmony-openharmony-preflight-hap
           path: harmony_app/build/harmony-preview/
@@ -117,4 +114,4 @@ jobs:
           HAP="$(find entry/build/default/outputs -name '*.hap' | head -1)"
           test -n "$HAP"
           hdc -t "$HDC_TARGET" install -r "$HAP"
-          hdc -t "$HDC_TARGET" shell aa start -a EntryAbility -b com.aetherimofic.countdowndays
+          hdc -t "$HDC_TARGET" shell aa start -a EntryAbility -b io.github.hailingudhhd.countdown_days

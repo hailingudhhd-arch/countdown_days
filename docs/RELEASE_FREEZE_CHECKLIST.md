@@ -1,7 +1,7 @@
 # 功能冻结与发布准备检查单（Round14 起，Round15 冻结内补丁）
 
 冻结日期：2026-12-30  
-冻结基线：`main` 分支 Round14 提交（报告见 [第十四轮维护报告](MAINTENANCE_REPORT_2026-12-30_ROUND14.md)）；2026-12-30 Round15 在冻结内完成 P0 工程一致性补丁（提交 `8845cf0`：身份/版本统一、ZIP 中央目录预检、发布物清单工具/补丁与文档纠错，不新增用户功能；`release.yml` 接线因凭据缺 `workflow` scope 以补丁保存）。
+冻结基线：`main` 分支 Round14 提交（报告见 [第十四轮维护报告](MAINTENANCE_REPORT_2026-12-30_ROUND14.md)）；2026-12-30 Round15 在冻结内完成 P0 工程一致性补丁（提交 `8845cf0`：身份/版本统一、ZIP 中央目录预检、发布物清单工具与文档纠错，不新增用户功能）；随后补齐 GitHub `workflow` scope，启用此前被拒的两条 workflow：`.github/workflows/data-contract.yml` 与 `.github/workflows/release.yml` 发布清单接线。
 
 ## 1. 冻结规则
 

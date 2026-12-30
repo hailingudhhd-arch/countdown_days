@@ -44,12 +44,12 @@
 | 基准脚本（`tool/benchmarks/**`） | 位于 `tool/`，不在 `test/` | 主机 | 按需性能采样，不进入常规全量测试，避免耗时与阈值波动阻断功能回归 | 由性能专项手动/独立任务执行并归档结果 |
 | Kotlin / Wear JVM 单测源码 | `wear_app/app/src/test/**` | Android/JDK17 | 当前 Linux 主机无 JDK 17 / Android SDK / 模拟器，`run_compat_lab.py` 标为 `not-run` | 在带 JDK17 + Android SDK 的构建环境执行 Gradle 测试与模拟器验收 |
 
-说明：第十五轮新增 3 项通过测试（全量 591 → 594；593 通过 + 1 Windows-only 跳过），无新增跳过、无静默跳过：ZIP 中央目录预检 1（覆盖越界/过大/条目数不符/分卷/ZIP64/大小不足/声明不一致 7 种异常），`tool/release_manifest.dart` 2（字段与资产分类、非法 pubspec 版本拒绝）；HarmonyOS 身份/版本断言与 `tool/ci/release-manifest-workflow.patch` 内容断言并入既有 `test/tooling_config_test.dart`。第十四轮新增 16 项通过测试（575 → 591）保留记录。
+说明：第十五轮新增 3 项通过测试（全量 591 → 594；593 通过 + 1 Windows-only 跳过），无新增跳过、无静默跳过：ZIP 中央目录预检 1（覆盖越界/过大/条目数不符/分卷/ZIP64/大小不足/声明不一致 7 种异常），`tool/release_manifest.dart` 2（字段与资产分类、非法 pubspec 版本拒绝）；HarmonyOS 身份/版本断言与两条已启用 workflow 的关键步骤断言并入既有 `test/tooling_config_test.dart`。第十四轮新增 16 项通过测试（575 → 591）保留记录。
 
 ## 4. 本轮测试质量落点
 
 - **Round15 ZIP 中央目录预检**：在解析中央目录前读取 EOCD 并校验中央目录大小/偏移/条目数上限、分卷与 ZIP64 特例；越界、过大、声明条目不符或 ZIP64 包在 `ZipDirectory.read()` 前即被拒绝，不进入全量条目对象分配。
-- **Round15 发布物清单**：`buildReleaseManifest` 生成 release-manifest.json，校验 tag/commit/版本/工具链/锁文件摘要/测试报告摘要/CI run 链接与五类资产平台/架构/字节数/SHA-256，忽略 `SHA256SUMS.txt` 与清单自身；`tool/ci/release-manifest-workflow.patch` 提供 release workflow 接入步骤（因当前凭据缺 `workflow` scope 尚未应用，工具性测试仅校验补丁内容，不宣称标签发布已自动生成清单）。
+- **Round15 发布物清单**：`buildReleaseManifest` 生成 release-manifest.json，校验 tag/commit/版本/工具链/锁文件摘要/测试报告摘要/CI run 链接与五类资产平台/架构/字节数/SHA-256，忽略 `SHA256SUMS.txt` 与清单自身；`.github/workflows/release.yml` 已接入发布清单生成与 `SHA256SUMS.txt` 摘要追加；`.github/workflows/data-contract.yml` 已启用，`test/tooling_config_test.dart` 同时断言两条 workflow 的关键步骤、固定 action SHA 与官方设备包名；实际标签发布尚未触发。
 - **Round15 身份与版本一致性**：HarmonyOS `bundleName/versionName/versionCode` 纳入 `release_check.dart`、项目静态检查与 `tooling_config_test.dart`，与根 `pubspec.yaml` 的 `0.1.2+3` 对齐；README/DEVELOPMENT/ARCHITECTURE/PRIVACY 清除过时的移动端导出与内置音频描述，旧审计文档标注历史快照。
 - **ZIP 解压故障注入**：截断包、随机字节、重复条目、超过 5000 条目、单文件声明超限全部明确拒绝；既有 CRC、路径穿越、符号链接、假解压大小、导入中断恢复继续通过。
 - **导入事务**：事务日志写入失败不改旧数据/资源/暂存；提交后回读不一致会回滚事件、资源与 v2 宠物/设置/背景；既有提交前失败、清理失败警告与异常退出恢复继续通过。

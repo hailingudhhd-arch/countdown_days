@@ -68,7 +68,8 @@
 | 移动端文件导出 | 进行中（待真机） | Android `ACTION_CREATE_DOCUMENT` 与 iOS `UIDocumentPickerViewController` 系统保存面板已实现，Dart 通道/取消/错误/旧壳回退/`content://` 文案测试通过；Android/iOS 真机与模拟器点按仍 blocked，仅待 CI 编译 |
 | 测试质量与文档一致性 | 已完成（本轮） | Round15 [测试报告](docs/TEST_REPORT.md) 统一当前 594 项（593 通过+1 Windows-only 跳过）、覆盖率与跳过登记；README/ROADMAP/CHANGELOG/TEST_REPORT/RELEASE_FREEZE_CHECKLIST/RELEASE_CHECKLIST/PLATFORM_ACCEPTANCE 同步 Round15 与冻结状态；旧审计报告顶部标注历史快照；重复/脆弱测试自动扫描未实现 |
 | 应用身份与版本统一 | 已完成（静态/发布校验） | Android applicationId、Linux APPLICATION_ID、Windows 单实例互斥量为 `io.github.hailingudhhd.countdown_days`，Apple 为 `io.github.hailingudhhd.countdownDays`；HarmonyOS AppScope 包名/版本统一为 `io.github.hailingudhhd.countdown_days` `0.1.2+3` 并纳入 `release_check.dart`、`tooling_config_test.dart` 与 Harmony 布局静态检查；单一版本源为 `pubspec.yaml`，自动改写同步脚本尚未实现（靠校验阻断） |
-| 发布物可追溯性 | 进行中（脚本完成，工作流接线阻塞） | `tool/release_manifest.dart` 生成 `release-manifest.json`（tag、commit SHA、ref、固定工具链、`pubspec.lock`/测试报告 SHA-256、CI run 链接、各产物平台/架构/字节数/SHA-256），单测 2 项通过；`tool/ci/release-manifest-workflow.patch` 保存 `release.yml` publish 接入补丁，但当前 GitHub 凭据缺 `workflow` scope，`.github/workflows/release.yml` 无法推送，需有权限维护者应用后再验证标签发布 |
+| 发布物可追溯性 | 已完成（工作流已推送） | `tool/release_manifest.dart` 生成 `release-manifest.json`（tag、commit SHA、ref、固定工具链、`pubspec.lock`/测试报告 SHA-256、CI run 链接、各产物平台/架构/字节数/SHA-256），单测 2 项通过；`.github/workflows/release.yml` `publish` 已接入并在 `SHA256SUMS.txt` 中包含清单摘要；实际语义化标签发布尚未触发 |
+| 独立契约与 HarmonyOS 检查工作流 | 已完成（静态/自动 job） | `.github/workflows/data-contract.yml` 已启用：push/PR 运行 `contracts`（共享 Schema、兼容向量、设计 Token、HarmonyOS 静态检查）；`harmony-openharmony-preflight` 手动触发；`harmony-official-device` 保持 `if: false`，官方 SDK/真机仍 blocked |
 | 首次贡献体验 | 已完成 | `docs/DEVELOPMENT.md` 增补首次运行、无音频路径、诊断中心开关、Wear/Harmony/契约命令；媒体资源规则写入开发约定 |
 
 ## 暂缓与移出当前路线图（不再作为下一阶段待办）

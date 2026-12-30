@@ -229,13 +229,21 @@ void main() {
       ),
     );
 
-    final patch = File('tool/ci/release-manifest-workflow.patch')
-        .readAsStringSync();
-    expect(patch, contains('dart tool/release_manifest.dart'));
-    expect(patch, contains('release-assets/release-manifest.json'));
+    final release = File('.github/workflows/release.yml').readAsStringSync();
+    expect(release, contains('uses: ./.github/actions/setup-toolchain'));
+    expect(release, contains('dart tool/release_manifest.dart'));
+    expect(release, contains('release-assets/release-manifest.json'));
     expect(
-      patch,
+      release,
       contains('sha256sum release-manifest.json >> SHA256SUMS.txt'),
     );
+    final dataContract = File('.github/workflows/data-contract.yml')
+        .readAsStringSync();
+    expect(dataContract, contains('verify_contracts.py'));
+    expect(
+      dataContract,
+      contains('harmony_app/scripts/run_openharmony_preflight.sh'),
+    );
+    expect(dataContract, contains('io.github.hailingudhhd.countdown_days'));
   });
 }

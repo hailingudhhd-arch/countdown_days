@@ -30,7 +30,7 @@ python3 -m pip install jsonschema   # 或使用已有含 jsonschema 的 Python �
 python3 shared_contracts/scripts/verify_contracts.py
 ```
 
-本机结果：`PASS shared contracts: schemas aligned, 5 valid fixtures and 4 invalid fixtures checked`。设计 Token 对拍：`node harmony_app/scripts/verify_design_tokens.mjs` 输出 `PASS design token parity: 35 numeric tokens, 4 themes`。Flutter 侧由 `test/contracts/shared_data_contract_test.dart` 读取相同常量与 fixture 做实现对照，`test/contracts/design_tokens_contract_test.dart` 对拍设计 Token；HarmonyOS 侧由 `harmony_app/scripts/verify_contract_logic.mjs`、`verify_design_tokens.mjs` 与 `verify_project_layout.py` 做离线对照；独立 CI 工作流模板为 `tool/ci/data-contract-workflow.yml`；当前 GitHub 推送凭据缺少 `workflow` scope，尚未激活到 `.github/workflows/data-contract.yml`。
+本机结果：`PASS shared contracts: schemas aligned, 5 valid fixtures and 4 invalid fixtures checked`。设计 Token 对拍：`node harmony_app/scripts/verify_design_tokens.mjs` 输出 `PASS design token parity: 35 numeric tokens, 4 themes`。Flutter 侧由 `test/contracts/shared_data_contract_test.dart` 读取相同常量与 fixture 做实现对照，`test/contracts/design_tokens_contract_test.dart` 对拍设计 Token；HarmonyOS 侧由 `harmony_app/scripts/verify_contract_logic.mjs`、`verify_design_tokens.mjs` 与 `verify_project_layout.py` 做离线对照；独立 CI 工作流为 `.github/workflows/data-contract.yml`，已启用并在 push/PR 运行契约向量、兼容向量、设计 Token 与 HarmonyOS 静态检查。
 
 ## 兼容边界
 

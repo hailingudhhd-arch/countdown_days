@@ -73,7 +73,7 @@ HVIGORW=/home/user/harmony_tools/clt-5.0.11/bin/hvigorw \
 
 脚本只在临时副本中把 `runtimeOS` 改为 `OpenHarmony`、SDK 降为 API 15、`deviceTypes` 改为 `default/tablet`，仓库配置保持不变；输出 `build/harmony-preview/entry-default-unsigned.hap` 与 `preflight.txt`（`signed=false`、`deviceRun=not-run`、`officialHarmonyOSAcceptance=false`）。
 
-独立 CI 工作流模板 `tool/ci/data-contract-workflow.yml` 含 `contracts` 与手动 `harmony-openharmony-preflight` job；因当前 GitHub 推送凭据缺少 `workflow` scope，尚未激活到 `.github/workflows/`，该模板 job 未在 Actions 实跑。
+独立 CI 工作流 `.github/workflows/data-contract.yml` 已启用，含 `contracts` 与手动 `harmony-openharmony-preflight` job；`contracts` 随 push/PR 运行，OpenHarmony 原生预检仍需手动触发；官方 HarmonyOS SDK/真机验收仍 blocked。
 
 ## 在官方工具链与真机上验收（待执行）
 

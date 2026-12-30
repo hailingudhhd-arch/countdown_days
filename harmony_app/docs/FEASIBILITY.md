@@ -28,7 +28,7 @@
 3. `python3 harmony_app/scripts/verify_project_layout.py`：验证 Stage 布局、`runtimeOS=HarmonyOS`、设备类型 phone/tablet/2in1、提醒权限、契约常量；新增 `foldable_layout`（窗口/折叠/避让回调与 `FoldableLayoutPlanner`）、`full_backup_cdbak`（ZIP codec、`zlib.decompressFile`、`moduleRevisions`、`snapshotAttempt`、references）与 `design_tokens` 检查。
 4. `python3 shared_contracts/scripts/verify_contracts.py`：验证共享 Schema、常量与 5 个合法 / 4 个非法参考向量。
 5. **OpenHarmony 原生预检**：`harmony_app/scripts/run_openharmony_preflight.sh` 在临时副本中把 SDK 设为 OpenHarmony API 15、`deviceTypes` 设为 `default/tablet`，用 hvigor `5.16.2` 执行 `assembleHap`；最终一轮 `BUILD SUCCESSFUL`，产出 326KB 未签名 HAP（SHA-256 `5c5975dd...f4a66e8`）及 `preflight.txt`（`signed=false`、`deviceRun=not-run`、`officialHarmonyOSAcceptance=false`）。
-6. `tool/ci/data-contract-workflow.yml`：与 Flutter 五平台 CI 分离的独立工作流模板，含 `contracts`、手动触发 `harmony-openharmony-preflight` 与 `if: false` 的 `harmony-official-device` 占位；因 GitHub 推送凭据缺少 `workflow` scope 尚未推送到 `.github/workflows/`，模板 job 未在 Actions 实跑。
+6. `.github/workflows/data-contract.yml`：与 Flutter 五平台 CI 分离的已启用独立工作流，含 `contracts`、手动触发 `harmony-openharmony-preflight` 与 `if: false` 的 `harmony-official-device` 占位；`contracts` 随 push/PR 自动运行，OpenHarmony 预检与官方设备 job 不冒充已执行。
 
 ## 风险与未验证项
 
