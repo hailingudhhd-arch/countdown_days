@@ -47,6 +47,7 @@
 | 架构审计 | 75 文件、215 内部 import、0 分层违规、2 个已知循环、0 新增循环 |
 | 共享契约 / 兼容向量 / 设计 Token / Harmony 检查 | 沿用既有命令，推送前重跑记录见下 |
 | 50k 回归门槛 | 本轮未改事件排序/存储热路径，沿用 Round14 对比 Round10 基线 38/38 通过记录；未重新采样 50k 四档 |
+| 远端 CI（2026-12-31 补记） | 提交 `bad3caa`：Cross-platform CI run `52789806046` **8/8 success**（quality 604 通过 + 1 跳过，CI 覆盖率报告与本地一致；iOS 缓存恢复 warning 未导致失败），Data Contract and HarmonyOS Native CI run `52789806055` **success**（OpenHarmony 预检与官方设备 job 按设计 skipped） |
 
 新增 11 项测试：
 
@@ -65,4 +66,4 @@
 
 ## 4. 冻结与后续
 
-按用户要求，本轮完成后重新进入发布准备冻结：后续只接受 P0 发布阻断修复与验收证据补充，不再以“增加测试数量”为由扩张功能。推送后补充 GitHub Actions 的 Cross-platform CI 与 Data Contract CI 结果到 README / 本报告 / 冻结检查单。
+按用户要求，本轮完成后重新进入发布准备冻结：后续只接受 P0 发布阻断修复与验收证据补充，不再以“增加测试数量”为由扩张功能。已补充 GitHub Actions 的 Cross-platform CI run `52789806046`（8/8 success）与 Data Contract CI run `52789806055`（success）到 README / 本报告 / 冻结检查单，7 项冻结条件均已满足（仅代表 L1 构建与主机验证，真机/正式签名仍 blocked）。

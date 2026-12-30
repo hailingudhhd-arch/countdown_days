@@ -1,11 +1,11 @@
 # 测试报告与质量基线
 
-最后更新：2026-12-30（Round16：用户提出的“第十二轮”产品成熟度收尾；代码基线下文对应 Round16 工作区，含首次启动引导、删除单级撤销与媒体恢复、统一错误反馈分类、README 截图与升级迁移说明）。  
+最后更新：2026-12-31（Round16：用户提出的“第十二轮”产品成熟度收尾；代码基线下文对应 Round16 工作区，含首次启动引导、删除单级撤销与媒体恢复、统一错误反馈分类、README 截图与升级迁移说明）。  
 本文件是当前测试数量、跳过项、覆盖率与兼容检查的唯一汇总入口；README、CONTRIBUTING、DEVELOPMENT、RELEASE_CHECKLIST 中的当前状态以本文件为准，历史轮次报告中的数字保留为历史记录，不再当作当前基线。
 
 ## 1. 本轮实际运行结果（Linux 主机 `vm`）
 
-环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行；Round15 收尾提交 `09e3b48` 的 Cross-platform CI run `52770349901` **8/8 success**、Data Contract and HarmonyOS Native CI run `52770349788` **success** 保留为历史证据；Round16 推送后的 CI 结果以 GitHub Actions 与 README 当前状态为准，仅代表对应提交的 L1 构建与静态契约检查，不等于设备运行验收。本表以 Round16 本地实测为准。
+环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行；Round15 收尾提交 `09e3b48` 的 Cross-platform CI run `52770349901` **8/8 success**、Data Contract and HarmonyOS Native CI run `52770349788` **success** 保留为历史证据；Round16 提交 `bad3caa` 的 Cross-platform CI run `52789806046` **8/8 success**（quality 604 通过 + 1 跳过、依赖审计、Android APK、Windows ZIP/安装包、iOS 模拟器、Linux、macOS、summary；CI 下载的 `flutter-test.log` 与覆盖率摘要同本地一致：核心 91.28%、存储 85.01%、导入导出 85.92%、整体 86.58%），Data Contract and HarmonyOS Native CI run `52789806055` **success**（`contracts` 通过；OpenHarmony 原生预检与官方设备 job 按设计 skipped）；这些仅代表对应提交的 L1 构建与静态契约检查，不等于设备运行验收。本表以 Round16 本地实测为准。
 
 | 检查 | 命令 | 结果 |
 |---|---|---|

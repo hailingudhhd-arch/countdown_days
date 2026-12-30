@@ -1,7 +1,7 @@
 # 功能冻结与发布准备检查单（Round14 起，Round16 产品成熟度收尾后重新冻结）
 
 冻结日期：2026-12-30  
-冻结基线：`main` 分支 Round15 收尾 `8c7a8e6`（Round15 收尾记录见 `CHANGELOG.md`；身份/版本统一、ZIP 中央目录预检、发布物清单与两条 workflow 已启用）。2026-12-30 用户明确指定按“第十二轮：产品成熟度与发布质量提升”清单做最后一轮产品完善；Round16 完成后重新进入发布准备冻结，见 [Round16 维护报告](MAINTENANCE_REPORT_2026-12-30_ROUND16.md) 与 [产品成熟度审计](PRODUCT_MATURITY_AUDIT.md)。
+冻结基线：`main` 分支 Round16 收尾 `bad3caa`（前序 Round15 收尾 `8c7a8e6`；Round15 收尾记录见 `CHANGELOG.md`；身份/版本统一、ZIP 中央目录预检、发布物清单与两条 workflow 已启用）。2026-12-30 用户明确指定按“第十二轮：产品成熟度与发布质量提升”清单做最后一轮产品完善；Round16 完成后重新进入发布准备冻结，见 [Round16 维护报告](MAINTENANCE_REPORT_2026-12-30_ROUND16.md) 与 [产品成熟度审计](PRODUCT_MATURITY_AUDIT.md)。
 
 ## 1. 冻结规则
 
@@ -17,9 +17,9 @@
 | 2 | 自动化测试全部通过，平台跳过项有明确原因 | 全量 Flutter 测试无失败；唯一跳过项必须登记原因与重启用条件 | 通过：605 项（604 通过 + 1 Windows-only 跳过，Round16 本地；新增 11 项） | `docs/TEST_REPORT.md` 第 1、3 节 |
 | 3 | 备份、恢复、导入和导出异常测试通过 | ZIP 损坏/超限、导入提交前后异常、恢复日志、设置/背景回退、移动导出 Dart 通道测试全部通过 | 通过；Round16 另新增撤销保存失败回滚媒体/保留重试令牌测试，既有备份恢复测试无回归 | `docs/TEST_REPORT.md` 第 1、4 节；Round14 报告第 3 节 |
 | 4 | 50,000 条事件性能没有未解释的明显回归 | 同主机对比 Round10 基线回归门槛通过；任何超限/波动须有数据解释与重新测量记录 | 通过（沿用证据）：38/38；Round16 未改事件排序/存储热路径，未重新采样 50k；50k 备份导入仍慢，单列为发布前观察项 | `docs/benchmarks/round14/regression_gate.md`；Round16 报告第 2 节 |
-| 5 | 五平台构建成功 | 远端 GitHub Actions 中 Android APK、iOS 模拟器、Windows、Linux、macOS 与质量/汇总 job 全部 success | 待 Round16 推送后确认（历史 Round15 run `52770349901` 8/8 success；Round16 提交后补记） | GitHub Actions 对应提交 checks |
+| 5 | 五平台构建成功 | 远端 GitHub Actions 中 Android APK、iOS 模拟器、Windows、Linux、macOS 与质量/汇总 job 全部 success | 通过：Round16 提交 `bad3caa` 的 run `52789806046` 8/8 success（iOS 构建缓存恢复有 warning，但 job 最终成功）；独立 Data Contract CI run `52789806055` success | `https://github.com/hailingudhhd-arch/countdown_days/actions/runs/52789806046` |
 | 6 | README、ROADMAP、CHANGELOG 状态一致 | 三处均写明 Round16、605 项测试、重新冻结、最新基线与阻塞项 | 通过（Round16 更新） | `README.md`、`ROADMAP.md`、`CHANGELOG.md` 顶部；`docs/TEST_REPORT.md` |
-| 7 | 本地修改推送后，远端 CI 成功 | 本次提交推送 `main` 后的 Actions run conclusion 为 success（8/8），Data Contract CI 同步成功 | 待 Round16 推送后确认（历史 Round15 run `52770349901` / `52770349788` 均 success） | GitHub Actions 对应提交 checks |
+| 7 | 本地修改推送后，远端 CI 成功 | 本次提交推送 `main` 后的 Actions run conclusion 为 success（8/8），Data Contract CI 同步成功 | 通过：提交 `bad3caa` 的 Cross-platform CI run `52789806046` conclusion success（8/8），Data Contract CI run `52789806055` conclusion success；后续文档补记提交仅改文档并再次核对 CI | `https://github.com/hailingudhhd-arch/countdown_days/actions/runs/52789806046` |
 
 **状态口径**：上表 7 项已全部为“通过”，可声明“达到冻结条件并转入正式发布准备”；这不等于正式发布签收，第 4 节平台与真机证据仍须补齐。
 
@@ -27,7 +27,7 @@
 
 | 允许 | 禁止 |
 |---|---|
-| 修复导致无法发布、数据损坏或构建失败的 P0 缺陷（Round15 的身份/版本、中央目录预检与发布清单属于此类） | 新页面、新功能、新同步能力、新主题/视觉特性 |
+| 修复导致无法发布、数据损坏或构建失败的 P0 缺陷；Round16 用户明确指定的产品成熟度收尾项（首次启动引导、删除单级撤销、统一错误反馈、截图与迁移文档） | 新页面、新功能、新同步能力、新主题/视觉特性（Round16 收尾后不再新增） |
 | 补测已存在的发布阻断路径，且不改变功能语义 | 以“提高覆盖率”为由无限扩写测试或重构 |
 | 补齐真机/模拟器证据、截图、运行日志与发布说明 | 用主机测试、CI 构建或公共 SDK 预检冒充真机验收 |
 | 纠正文档数字、链接、错别字 | 改写 git 历史、隐藏 known issue 或回退用户数据兼容 |

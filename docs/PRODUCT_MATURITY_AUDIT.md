@@ -54,4 +54,4 @@
 
 Round16 只把“用户能感知、且能显著减少发布不确定性”的两项做成闭环：**首次启动引导**与**删除单级撤销 + 媒体恢复**，并补齐统一错误分类、真实截图和升级迁移说明；没有重复实现已有 `.cdbak`、原子写入、缓存、折叠屏与诊断中心，也没有把候选清单中未做的批量撤销/真机能力写成已完成。
 
-完成本轮后重新进入发布准备冻结：后续只接受发布阻断修复与验收证据补充。冻结条件见 `docs/RELEASE_FREEZE_CHECKLIST.md`，真机/正式签名/Wear OS/官方 HarmonyOS 等阻塞项不被主机测试或 CI 构建替代。
+完成本轮后重新进入发布准备冻结：后续只接受发布阻断修复与验收证据补充。Round16 提交 `bad3caa` 的 Cross-platform CI run `52789806046` 为 8/8 success、Data Contract CI run `52789806055` 为 success（L1 构建/静态契约，不等于真机验收）；冻结条件见 `docs/RELEASE_FREEZE_CHECKLIST.md`，真机/正式签名/Wear OS/官方 HarmonyOS 等阻塞项不被主机测试或 CI 构建替代。
