@@ -21,7 +21,7 @@
 | 平台 | L1 CI 构建 | L2 模拟器/桌面运行 | L3 真机运行 | L4 签名/发布 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | Windows | 通过（Release + installer） | 未验证 | 未验证 | 未验证（未签名） | 安装包、升级、文件读写与窗口生命周期未实测 |
-| Android | 通过（Release APK） | 未验证 | 未验证 | 未验证（使用 debug 签名） | 后台切换、闹钟、权限、音频焦点未真机实测 |
+| Android | 通过（Release APK） | 未验证 | 未验证 | 未验证（无 key.properties 时回退 debug 签名；正式签名配置入口已准备） | 后台切换、闹钟、权限、音频焦点未真机实测 |
 | iOS | 通过（simulator Debug 构建） | 未验证 | 未验证 | 未验证（未配置签名） | 仅编译通过，未在模拟器或真机启动 |
 | macOS | 通过（Release `.app` ZIP） | 未验证 | 未验证 | 未验证（未签名/公证） | 沙盒权限、保存对话框写盘、原生通信未实测 |
 | Linux | 通过（Release tar.gz） | 未验证 | 未验证 | 不适用（无签名机制） | 仅 CI 构建通过，桌面布局与音频未实测 |
@@ -50,6 +50,8 @@
 - **设置与背景恢复（主机 L0）**：背景主文件缺失/为空从 `.bak` 恢复，主备均无时启动清除失效 `backgroundPath`；临时 I/O 异常保留路径重试；真机存储权限/后台被杀场景未验证。
 - **性能（主机）**：Round14 四档基准 `docs/benchmarks/round14/`，50k 回归对比 Round10 基线 38/38 通过；50k 完整备份导入约 15.3 s 仍偏慢，列发布前观察项；PSS/Dart Heap/Native Heap 真机分项仍 blocked。
 - **Wear OS / HarmonyOS**：Wear 仍未 Gradle 编译/模拟器运行；HarmonyOS 无非官方 SDK 之外的更新，官方 HarmonyOS SDK 编译、HAP 签名安装与真机仍阻塞，OpenHarmony 公共 SDK 预检不代表官方验收。
+- **Android 正式签名配置入口（L4 前准备，未验收）**：`android/app/build.gradle.kts` 支持从 gitignored 的 `android/key.properties` 创建 release `signingConfig`；文件不存在时回退 debug 签名并警告，文件存在但缺属性时构建直接失败。新增 `android/key.properties.example` 与 [Android 正式签名配置说明](ANDROID_RELEASE_SIGNING.md)。真实 keystore 未生成、正式签名 APK/AAB 未构建、未真机安装，AND-06 仍为 **未验证**。
+- **展示 PDF 刷新**：`docs/COUNTDOWN_DAYS_SHOWCASE.pdf` 已按 Round14 基线重新生成（12 页、真实 Windows 截图、591 项测试/整体 86.55%/8 个 CI job），生成脚本为 `tool/showcase/build_showcase_pdf.py`；不构成任何平台的 L2/L3/L4 验收证据。
 - Flutter 主机验证：`dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题、全量测试 591 项（590 通过、1 项 Windows-only 跳过）、覆盖率门槛通过（核心 91.37%、整体 86.55%）、架构审计 73 文件/213 import/0 违规、兼容向量与旧版升级测试通过；数字与命令统一见 [测试报告](TEST_REPORT.md) 与 [功能冻结检查单](RELEASE_FREEZE_CHECKLIST.md)。
 
 ## 3. 分平台验收清单
@@ -77,7 +79,7 @@
 | AND-03 | 存储与资源访问 | 导入封面/音频、导出 JSON、完整备份导入导出 | 文件选择和受管目录写入正常，导入后可播放/显示 | 未验证 |
 | AND-04 | 不同屏幕尺寸 | 小屏手机、大屏/折叠屏、横竖屏切换 | 首页、日历、编辑器和设置面板无关键操作遮挡 | 未验证 |
 | AND-05 | 音频焦点 | 预览音频播放时由其他应用播放音乐/来电打断 | 焦点被抢占时暂停并复位 UI，被拒绝时有提示；不与其他媒体混播 | 未验证 |
-| AND-06 | 正式签名 | 使用正式 keystore 构建 release 并安装 | 可安装，签名校验通过 | 未验证（当前为 debug 签名） |
+| AND-06 | 正式签名 | 使用正式 keystore 构建 release 并安装 | 可安装，签名校验通过 | 未验证（配置入口已准备，尚无真实 keystore；无 `key.properties` 时回退 debug 签名，见 [Android 正式签名配置说明](ANDROID_RELEASE_SIGNING.md)） |
 
 ### 3.3 iOS
 

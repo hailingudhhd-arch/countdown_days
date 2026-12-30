@@ -1,0 +1,7 @@
+# Copy this file to android/key.properties (gitignored) and replace every value.
+# Do NOT commit key.properties, the keystore, or real passwords.
+# storeFile may be an absolute path, or a path relative to the android/ directory.
+storeFile=/absolute/path/to/upload-keystore.jks
+storePassword=replace-with-keystore-password
+keyAlias=upload
+keyPassword=replace-with-key-password

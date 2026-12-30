@@ -40,3 +40,4 @@
 4. **真机资源与无障碍**：PSS/Dart Heap/Native Heap、VoiceOver/TalkBack、系统字体 1.3 倍以上、高对比、减少动画、键盘全程。
 5. **已知性能项**：明确是否接受 50k 完整备份导入约 15 s 的发布风险；若需要优化，应作为独立发布阻断修复实施并复测，不混入新功能。
 6. **发布签收**：完成 `docs/RELEASE_CHECKLIST.md` 全部条目，确定版本号/标签与发布说明后再正式发布。
+7. **发布材料与签名配置（2026-12-30 更新）**：展示 PDF 已按 Round14 基线重新生成（`tool/showcase/build_showcase_pdf.py`，真实 Windows 截图）；Android 正式签名配置入口、示例文件与说明文档已准备，真实 keystore、正式签名 APK/AAB 构建与真机安装仍待发布负责人执行（见 [Android 正式签名配置说明](ANDROID_RELEASE_SIGNING.md)）。

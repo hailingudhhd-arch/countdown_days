@@ -41,7 +41,7 @@
 | 平台 / 目标 | L1 构建 | L2/L3 实际运行 | 下一步（需对应环境） |
 |---|---|---|---|
 | Windows | CI Release + installer 通过 | 阻塞 | 在 Windows 10/11 实测安装、升级、卸载、文件权限、托盘与音频；保存截图/日志/环境并跑 `runtime_evidence.py` |
-| Android | CI Release APK 通过 | 阻塞 | 模拟器安装启动、真机前后台/权限/音频；保存运行证据 |
+| Android | CI Release APK 通过 | 阻塞 | 模拟器安装启动、真机前后台/权限/音频；保存运行证据；正式签名配置入口已准备（`android/key.properties`，无文件时 CI 回退 debug 签名），仍需真实 keystore、签名校验与真机安装 |
 | iOS | CI simulator Debug 通过 | 阻塞 | macOS + Xcode 模拟器启动与交互验证；真机签名发布另列 |
 | macOS | CI Release `.app` ZIP 通过 | 阻塞 | 沙盒文件授权、音频、窗口生命周期验证 |
 | Linux | CI Release tar.gz 通过 | 阻塞 | 原生桌面环境启动、音频、文件权限；当前主机缺 `clang++` / GTK3 头无法本地构建 |

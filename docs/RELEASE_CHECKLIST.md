@@ -46,7 +46,7 @@
 
 ## 4. 平台签名与分发前置条件
 
-- [ ] Android：已配置正式 keystore 与签名（当前 `android/app/build.gradle.kts` 仍使用 debug 签名），并在至少一台真机/模拟器安装验证。
+- [ ] Android：已准备 `android/key.properties` 可选正式签名配置、`android/key.properties.example` 与 [Android 正式签名配置说明](ANDROID_RELEASE_SIGNING.md)；**尚未生成真实 keystore 或执行正式签名构建**（无 `android/key.properties` 时 release 回退 debug 签名并输出警告），也未在真机/模拟器安装验证。
 - [ ] Windows：已配置代码签名证书（如对外分发），并验证 SmartScreen/安装卸载。
 - [ ] macOS：已完成 Developer ID 签名与公证，并确认沙盒下 JSON 导出保存对话框写盘正常（当前 `Release.entitlements` 仅只读用户所选文件权限，未实机验证）。
 - [ ] iOS：已配置 Apple Developer Team、证书与 Provisioning Profile，并完成模拟器/真机运行验证（当前仅 `--no-codesign` 模拟器 Debug 构建）。
@@ -106,11 +106,11 @@
 
 ## 10. 当前已知阻塞项（首次正式 Release 前必须处理或明确声明）
 
-1. Android 仍为 debug 签名，缺模拟器/真机验证。
+1. Android 尚未配置真实 keystore：无 `android/key.properties` 时 release 回退 debug 签名；配置入口与校验步骤已准备（见 [Android 正式签名配置说明](ANDROID_RELEASE_SIGNING.md)），缺正式签名构建、证书指纹核对与模拟器/真机安装验证。
 2. iOS 无签名与模拟器/真机运行验证。
 3. macOS 未签名/未公证，x86_64 以外架构与沙盒导出写盘未验证。
 4. Linux 未在桌面环境运行验证。
 5. 除 Windows 本机外，其他平台没有真实设备验证记录；如按预发布（pre-release）发布，必须在 Release Notes 中明确标注。
 6. 仓库跟踪自著 CC0 示例音 `sample_chime.wav`，不跟踪 `暮春.ogg`；发布包若注入可选“暮春”需确认授权与完整性，否则保持默认示例音与静音/本地导入路径。
 7. GitHub 私密漏洞报告功能当前未启用（2026-12-26 通过 API 核验 `enabled=false`），`SECURITY.md` 已如实标注并给出启用前过渡渠道；仓库管理员启用并复核前，此项阻塞正式 Release。
-8. `docs/COUNTDOWN_DAYS_SHOWCASE.pdf` 为第一阶段与第二阶段之前的快照（测试数 227、CI 7 个 job，提交 `576d877` / run `51957093696`），本轮按“已存在不覆盖”要求未修改；正式发布前如继续附带该 PDF，需由发布负责人确认是否重新生成以匹配 [测试报告](TEST_REPORT.md) 的当前测试/覆盖率与 8 个 CI job 的现状。
+8. `docs/COUNTDOWN_DAYS_SHOWCASE.pdf` 已于 2026-12-30 按 Round14 基线重新生成（12 页 A4 横向，全部为真实 Windows 运行截图，未使用 AI 生成界面图；591 项测试、整体覆盖率 86.55%、CI run `52727119801` 8/8、提交 `fbcd9d0`），可由 `python3 tool/showcase/build_showcase_pdf.py` 复现。该文档仅作视觉与功能说明，不能替代五平台 L2/L3 真机运行与 Android 正式签名验收；正式发布前需核对基线数字是否仍与 [测试报告](TEST_REPORT.md) 一致。

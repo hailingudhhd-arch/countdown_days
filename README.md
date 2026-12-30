@@ -163,7 +163,7 @@ Windows 不能直接产出 iOS/macOS 应用；WSL 也不能代替 Windows 原生
 | 平台 | Debug 编译通过 | Release 构建通过 | 模拟器运行验证 | 真实设备验证 | 证据与说明 |
 |---|---|---|---|---|---|
 | Windows | 未单独复核 | 是（CI + 本地） | 不适用（桌面平台） | 是（本机运行） | CI 构建 Release ZIP/安装包；本机 Windows 运行 `countdown_days.exe` 并截图（0.1.2 周期） |
-| Android | 未单独复核 | 是（CI Release APK，Debug 签名） | 未验证 | 未验证 | 当前 CI 执行 `flutter build apk --release`；未在模拟器或真机运行 |
+| Android | 未单独复核 | 是（CI Release APK，Debug 签名） | 未验证 | 未验证 | 当前 CI 执行 `flutter build apk --release`；无 `android/key.properties` 时回退 debug 签名，正式签名配置入口已准备（见 [Android 正式签名配置说明](docs/ANDROID_RELEASE_SIGNING.md)）；未在模拟器或真机运行 |
 | iOS | 是（CI 模拟器 Debug 编译） | 未验证 | 未验证（仅构建，未启动模拟器） | 未验证 | CI 执行 `flutter build ios --simulator --debug --no-codesign` |
 | Linux | 未单独复核 | 是（CI `tar.gz`） | 不适用（桌面平台） | 未验证 | 未在 Linux 主机运行 |
 | macOS | 未单独复核 | 是（CI ZIP，未签名/未公证） | 不适用（桌面平台） | 未验证 | 未在 Mac 真机运行 |
@@ -395,7 +395,8 @@ work/           本地 SDK 与临时文件，不提交
 - [响应式 UI 架构（宽度断点、双形态交互与尺寸矩阵）](docs/RESPONSIVE_UI_ARCHITECTURE.md)
 - [隐私政策](docs/PRIVACY.md)
 - [发布检查清单](docs/RELEASE_CHECKLIST.md)
-- [项目视觉与功能说明书（PDF）](docs/COUNTDOWN_DAYS_SHOWCASE.pdf)
+- [Android 正式签名配置说明](docs/ANDROID_RELEASE_SIGNING.md)
+- [项目视觉与功能说明书（PDF，Round14 基线）](docs/COUNTDOWN_DAYS_SHOWCASE.pdf)
 - [贡献指南](CONTRIBUTING.md)
 - [安全策略与漏洞报告](SECURITY.md)
 - [开源许可证（MIT）](LICENSE)

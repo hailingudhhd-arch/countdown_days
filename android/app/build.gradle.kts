@@ -1,8 +1,26 @@
+import java.io.FileInputStream
+import java.util.Properties
+import org.gradle.api.GradleException
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val releaseKeystorePropertiesFile = rootProject.file("key.properties")
+val hasReleaseSigning = releaseKeystorePropertiesFile.isFile
+val releaseKeystoreProperties = Properties()
+if (hasReleaseSigning) {
+    FileInputStream(releaseKeystorePropertiesFile).use { releaseKeystoreProperties.load(it) }
+}
+
+fun requiredSigningProperty(name: String): String =
+    releaseKeystoreProperties.getProperty(name)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: throw GradleException(
+            "Android release signing: '$name' is missing in ${releaseKeystorePropertiesFile.path}. " +
+                "See android/key.properties.example and docs/ANDROID_RELEASE_SIGNING.md.",
+        )
 
 android {
     namespace = "io.github.hailingudhhd.countdown_days"
@@ -42,11 +60,31 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(requiredSigningProperty("storeFile"))
+                storePassword = requiredSigningProperty("storePassword")
+                keyAlias = requiredSigningProperty("keyAlias")
+                keyPassword = requiredSigningProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Production builds use android/key.properties (gitignored). CI without a keystore
+            // falls back to debug signing so L1 build checks still run; such artifacts are not
+            // production-signed release packages.
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn(
+                    "Android release signing: android/key.properties not found; falling back to debug signing. " +
+                        "This build is NOT a production-signed release.",
+                )
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
