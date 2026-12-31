@@ -2,7 +2,7 @@
 
 本文档记录 `countdown_days`（倒数日）在 Windows、Linux、macOS、Android、iOS 五个平台上的配置、构建要求与实际验证状态。**“CI 编译通过”不等于“模拟器运行验证”或“真实设备验证”**；没有证据的项目明确标为“未验证”。
 
-基线时间：2026-12-26（2026-12-31 Round18 复核音频与 CI 说明）；应用版本：`0.1.2+3`；工具链：Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4`。
+基线时间：2026-12-26 初版（2026-12-31 Round18 复核音频与 CI 说明；2027-01-01 Round27 更新当前 CI 基线）；应用版本：`0.1.2+3`；工具链：Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4`。
 
 逐项验收步骤、L0–L4 验证等级与发布前报告模板见 [五平台验收表](PLATFORM_ACCEPTANCE.md)。
 
@@ -34,7 +34,7 @@
 补充说明：
 
 - 仓库早期 0.1.2 的 CI 曾配置五平台 Debug 构建，但相关提交没有保留可追溯的 GitHub Actions 运行记录，因此这里不把“配置存在”写成“Debug 编译通过”。
-- 最近的完整 CI 记录可在 [Cross-platform CI](https://github.com/hailingudhhd-arch/countdown_days/actions/workflows/ci.yml) 查看；第三轮工程审查开始前的成功基线为 run `51963815324`（提交 `ece36f9`，7 个 job，当时尚未加入 `summary` job）。
+- 最近的完整 CI 记录可在 [Cross-platform CI](https://github.com/hailingudhhd-arch/countdown_days/actions/workflows/ci.yml) 查看；当前基线为 Round27 提交 `135de66`（Cross-platform CI run `53009843773` 8/8 success，Data Contract CI run `53009843743` success，647 项：646 通过 + 1 Windows-only 跳过，详见 [测试报告](TEST_REPORT.md)）。第三轮工程审查开始前的 run `51963815324`（提交 `ece36f9`，7 个 job，当时尚未加入 `summary` job）仅作历史记录，不代表当前基线。
 - 当前工作流的 8 个 job 为：`quality`、`dependency-audit`、Android、Linux、Windows、macOS、iOS 与 `summary`。
 
 ## 3. 各平台构建要求

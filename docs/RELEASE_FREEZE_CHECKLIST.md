@@ -1,4 +1,4 @@
-# 功能冻结与发布准备检查单（Round14 起；Round26 更新发布冻结规则）
+# 功能冻结与发布准备检查单（Round14 起；Round27 更新当前基线）
 
 最后更新：2027-01-01（Round27：完成第一阶段 P0-2 存储一致性整改，继续发布准备冻结）
 
@@ -12,9 +12,9 @@
 - 新增用户功能必须先由用户明确解除冻结，不得以“顺手优化”为名绕过。
 - 本清单是**开发冻结门禁**，不等同于正式发布签收；正式发布仍需补齐第 4 节平台与真机验收证据。
 
-## 2. 冻结条件核对
+## 2. 冻结条件核对（Round16 历史快照，不代表当前发布门禁）
 
-| # | 条件 | 要求 | 当前状态 | 证据位置 |
+| # | 条件 | 要求 | 当时状态（Round16） | 证据位置 |
 |---:|---|---|---|---|
 | 1 | 静态分析无错误和警告 | `dart format --output=none --set-exit-if-changed lib test tool` 与 `flutter analyze --no-pub --fatal-infos --fatal-warnings` 通过 | 通过：Round16 格式 184 文件 0 改动，静态分析 0 问题 | `docs/TEST_REPORT.md` 第 1 节、[Round16 报告](MAINTENANCE_REPORT_2026-12-30_ROUND16.md) 第 2 节 |
 | 2 | 自动化测试全部通过，平台跳过项有明确原因 | 全量 Flutter 测试无失败；唯一跳过项必须登记原因与重启用条件 | 通过：605 项（604 通过 + 1 Windows-only 跳过，Round16 本地；新增 11 项） | `docs/TEST_REPORT.md` 第 1、3 节 |
@@ -24,7 +24,7 @@
 | 6 | README、ROADMAP、CHANGELOG 状态一致 | 三处均写明 Round16、605 项测试、重新冻结、最新基线与阻塞项 | 通过（Round16 更新） | `README.md`、`ROADMAP.md`、`CHANGELOG.md` 顶部；`docs/TEST_REPORT.md` |
 | 7 | 本地修改推送后，远端 CI 成功 | 本次提交推送 `main` 后的 Actions run conclusion 为 success（8/8），Data Contract CI 同步成功 | 通过：提交 `bad3caa` 的 Cross-platform CI run `52789806046` conclusion success（8/8），Data Contract CI run `52789806055` conclusion success；后续文档补记提交仅改文档并再次核对 CI | `https://github.com/hailingudhhd-arch/countdown_days/actions/runs/52789806046` |
 
-**状态口径**：上表 7 项已全部为“通过”，可声明“达到冻结条件并转入正式发布准备”；这不等于正式发布签收，第 4 节平台与真机证据仍须补齐。
+**状态口径（仅适用于 Round16 历史节点）**：上表 7 项当时全部为“通过”，可声明当时“达到冻结条件并转入正式发布准备”；这不等于正式发布签收。当前 Round27 基线、P0-3 与 P1/P2 未完成项、平台与真机证据缺口以本页顶部、[ROADMAP](../ROADMAP.md)、[TEST_REPORT](TEST_REPORT.md) 与 [PLATFORM_ACCEPTANCE](PLATFORM_ACCEPTANCE.md) 为准，正式 RC 仍为 **No-Go**。
 
 ## 3. 冻结后允许/禁止清单
 

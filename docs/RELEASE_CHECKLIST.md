@@ -2,7 +2,7 @@
 
 本清单用于 `countdown_days`（倒数日）的正式 GitHub Release 与商店分发前检查。每一项都需要有可核对的命令输出、CI 运行链接或人工验证记录；**未执行的验证不得勾选**。
 
-当前基线：`0.1.2+3`；首次正式 `v*.*.*` 标签尚未推送；最新已完成 CI 基线为 Round16 提交 `bad3caa`：Cross-platform CI run `52789806046` 8/8 success 与 Data Contract and HarmonyOS Native CI run `52789806055` success（L1 构建与静态契约检查；605 项测试，604 通过 + 1 Windows-only 跳过）；Round16 产品成熟度收尾后重新进入功能冻结：只接受 P0 发布阻断修复、验收证据补充与文档纠错，冻结条件与发布前待补项见 [功能冻结检查单](RELEASE_FREEZE_CHECKLIST.md)。发布负责人应在每次发布前复制本清单到 Release PR 或 Issue 并逐项填写结果。
+当前基线：`0.1.2+3`；首次正式 `v*.*.*` 标签尚未推送；当前测试基线 **647 项（646 通过 + 1 项 Windows-only 跳过）**（以 [测试报告](TEST_REPORT.md) 为唯一入口）；最新已完成 CI 基线为 Round27 文档提交 `135de66`：Cross-platform CI run `53009843773` 8/8 success、Data Contract and HarmonyOS Native CI run `53009843743` success（同轮代码提交 `1552db5` 对应 run `53006367519` 8/8 success、`53006367563` success），仅代表 L1 构建与静态契约检查。项目仍处于发布准备冻结：只接受缺陷、安全问题、性能回归与文档错误，正式 RC 为 **No-Go**（P0-1 与 P0-2 已整改，P0-3 与 P1/P2 尚未逐项完成），冻结条件与发布前待补项见 [功能冻结检查单](RELEASE_FREEZE_CHECKLIST.md)。发布负责人应在每次发布前复制本清单到 Release PR 或 Issue 并逐项填写结果。
 
 ## 1. 版本与元数据
 
@@ -57,7 +57,7 @@
 ## 5. 数据安全与兼容性
 
 - [ ] JSON `schemaVersion: 1` 与 `2` 兼容策略未被改动或绕过；变更时已提升版本并提供迁移/回退测试。
-- [ ] SHA-256 完整性校验、`.tmp` 原子写入、`.bak` 恢复、导入前 `backups/pre-import-*.json` 快照与失败回滚均有测试通过。
+- [ ] SHA-256 完整性校验、`.tmp` 原子写入、`.bak` 恢复、导入前 `backups/pre-import-*.json` 快照与失败回滚均有测试通过；Round26/27 新增的修复前安全快照、journal 提交点、未提交启动回滚、未来 `schemaVersion` fail-closed、JSON 未知字段拒绝与写入后回读也需保持通过（见 [Round26 报告](ENGINEERING_AUDIT_2026-12-31_ROUND26.md)、[Round27 报告](ENGINEERING_AUDIT_2027-01-01_ROUND27.md) 与 [存储一致性](STORAGE_CONSISTENCY.md)）。
 - [ ] 导入预览只读、合并/替换重复判定、空文件替换保护、20 MB/空文件/UTF-8 校验均正常。
 - [ ] 导出文件命名、UTF-8 JSON、原子写入与筛选规则未被破坏。
 - [ ] 手动执行一次“导出 → 修改事件 → 导入预览 → 合并/替换 → 查看备份”流程，确认不损坏现有数据。
@@ -114,4 +114,4 @@
 5. 除 Windows 本机外，其他平台没有真实设备验证记录；如按预发布（pre-release）发布，必须在 Release Notes 中明确标注。
 6. 仓库与发布包只包含自著 CC0 示例音 `sample_chime.wav`；早期内置曲库已彻底移除，发布包不得重新注入旧曲目。
 7. GitHub 私密漏洞报告功能当前未启用（2026-12-26 首次通过 API 核验，2026-12-31 复核仍为 `enabled=false`），`SECURITY.md` 已如实标注并给出启用前过渡渠道；仓库管理员启用并复核前，此项阻塞正式 Release。
-8. `docs/COUNTDOWN_DAYS_SHOWCASE.pdf` 已于 2026-12-30 按 Round14 基线重新生成（12 页 A4 横向，全部为真实 Windows 运行截图，未使用 AI 生成界面图；591 项测试、整体覆盖率 86.55%、CI run `52727119801` 8/8、提交 `fbcd9d0`），可由 `python3 tool/showcase/build_showcase_pdf.py` 复现。该文档仅作视觉与功能说明，不能替代五平台 L2/L3 真机运行与 Android 正式签名验收；正式发布前需核对基线数字是否仍与 [测试报告](TEST_REPORT.md) 一致。
+8. `docs/COUNTDOWN_DAYS_SHOWCASE.pdf` 已于 2026-12-30 按 Round14 基线重新生成（12 页 A4 横向，全部为真实 Windows 运行截图，未使用 AI 生成界面图；591 项测试、整体覆盖率 86.55%、CI run `52727119801` 8/8、提交 `fbcd9d0`），可由 `python3 tool/showcase/build_showcase_pdf.py` 复现。**该 PDF 是 Round14 历史视觉快照，其中 591 项测试与旧 CI run 不代表当前基线**；当前测试数字、覆盖率与 CI 以 [测试报告](TEST_REPORT.md) 和最新 `main` 提交为准，发布说明不得引用 PDF 中的旧数字作为当前证据。该文档仅作视觉与功能说明，不能替代五平台 L2/L3 真机运行与 Android 正式签名验收。
