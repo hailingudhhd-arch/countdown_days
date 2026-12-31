@@ -38,7 +38,7 @@
 - PR #4 原 CI run `51951652034` 中，使用 `actions/cache@v6.1.0` 的质量、依赖审计、Android、Windows、iOS、Linux job 均成功，说明 v6.1.0 与当前 GitHub hosted runner、锁文件缓存键兼容。
 - 唯一失败的 `macOS release build` 是旧版 staging 脚本硬编码 `countdown_days.app`，实际构建产物为 `倒数日.app`（`ditto: Cannot get the real path...`）；当前 `main` 的 `ci.yml` 已改为动态查找 `*.app`，与 cache 版本无关。
 - 处理：**结论为可合并，但本轮未能落地到 `main`**。当前 GitHub 推送/合并凭据只有 `repo` 等 scope、没有 `workflow` scope，GitHub 拒绝 `gh pr merge 4` 与推送 `.github/workflows/ci.yml`（`refusing to allow an OAuth App to create or update workflow ... without workflow scope`）。为避免留下未推送的 workflow 改动，本轮已还原 `ci.yml` 为 v5.1.0；随后 Dependabot 于 2026-12-30T23:38Z 自动关闭 #4，并把 github-actions 更新重分组为新 PR #6（`actions/cache` v6.1.0 + `actions/setup-node` v7.2.0）。
-- PR #6 状态：Data Contract 检查与 Format/analyze/test/coverage 已 success；因包含 workflow 文件且当前 token 无 `workflow` scope，保留开放等待维护者在 GitHub 页面 squash merge。合并后主线 Cross-platform CI 需 8/8 success 才视为闭环。
+- PR #6 状态：**已合并**（squash merge 提交 `0487187`，2026-12-31T01:54:21Z，源分支已删除）。合并前 Data Contract 与 Format/analyze/test/coverage 检查已 success；合并后主线 Cross-platform CI run `52882171027` **8/8 success**、Data Contract CI run `52882171063` **success**，闭环完成。
 
 ### PR #5：pub-dependencies group（crypto + launch_at_startup）
 
@@ -73,10 +73,11 @@
 ## 7. 最终提交与 CI 记录
 
 - 文档/依赖/测试收尾提交：`7ea01b2`（crypto 3.0.8、Dependabot ignore、历史快照标注、标识测试扩展与 Round17 文档）。
-- 本轮最终提交：`4ff42fb`（archive 4.8.3 安全升级、`ArchiveLimitException` 映射、最终文档与 CI 记录）。
+- 代码/依赖审计收尾提交：`4ff42fb`（archive 4.8.3 安全升级、`ArchiveLimitException` 映射）；其后 `b403da3`、`3b1e6d3` 为文档修订。
+- Dependabot PR #6 合并提交：`0487187`（actions/cache v6.1.0 + actions/setup-node v7.2.0；2026-12-31T01:54:21Z）。
 - Cross-platform CI run `52865381394`（提交 `4ff42fb`）：**8/8 success**（质量与覆盖率、依赖审计、Android APK、Windows ZIP/安装包、Linux、iOS 模拟器、macOS、summary；仅代表 L1 构建，不代表真机运行）。
 - Data Contract and HarmonyOS Native CI run `52865381411`（提交 `4ff42fb`）：**success**（共享契约/设计 Token/静态 HarmonyOS 检查通过；OpenHarmony 预检与官方设备 job 按设计 skipped）。
-- PR 状态：PR #4、#5、#7 已关闭（#4/#5 由 Dependabot 重分组自动关闭并已记录原因；#7 由本提交替代）；PR #6（actions/cache v6.1.0 + actions/setup-node v7.2.0）开放且 mergeable，因当前自动化凭据缺少 `workflow` scope 未能合并，待维护者在 GitHub 页面合并后验证主线 CI。
+- PR 状态：**全部 Dependabot PR 已关闭/合并，开放 PR 清零**。PR #4、#5 由 Dependabot 重分组自动关闭并已记录原因；PR #7 由 `4ff42fb` 替代关闭；PR #6 已通过 squash merge 成为提交 `0487187`，其主线 Cross-platform CI run `52882171027` **8/8 success**、Data Contract CI run `52882171063` **success**。
 
 ## 8. 发布验证边界（P2，未变化）
 
