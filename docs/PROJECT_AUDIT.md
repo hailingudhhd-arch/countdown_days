@@ -14,7 +14,7 @@ Countdown Days 已经具备一个成熟离线工具应用的骨架：事件模�
 
 但本轮审计确认了 **3 项 P0、10 项 P1、15 项 P2** 问题。最严重的风险不在主倒数数据层，而在发布完整性和电子宠物模块：
 
-1. **发布产物缺少全部 67 首内置音频**：`assets/audio/library/*.ogg` 被 `.gitignore` 排除，GitHub 仓库只有 `.gitkeep` 和 67 条元数据；CI 与 `release.yml` 从干净检出构建并直接发布产物，因此通过这些流程生成的安装包/压缩包不会包含 README 所称的 67 首内置音乐，而界面仍展示 67 首可选项，播放时只能提示“内置音频加载失败”。
+1. **发布产物缺少全部 早期内置音频曲库**：`assets/audio/library/*.ogg` 被 `.gitignore` 排除，GitHub 仓库只有 `.gitkeep` 和 早期内置条目元数据；CI 与 `release.yml` 从干净检出构建并直接发布产物，因此通过这些流程生成的安装包/压缩包不会包含 README 所称的 早期内置音乐曲库，而界面仍展示 早期内置曲目可选项，播放时只能提示“内置音频加载失败”。
 2. **Android Release APK 仍使用 debug 签名**（`android/app/build.gradle.kts:45-50`），`release.yml` 会直接发布该 APK。它不能作为正式升级链的发布产物。
 3. **电子宠物 `PetCompanion.caredFor` 丢弃签到、邀请、创建/完成奖励字段**（`lib/features/pet/domain/pet_companion.dart:145-170`），每次喂食、玩耍或休息都会清空这些记录，导致邀请奖励可重复领取、完成奖励记录丢失；同时宠物保存失败不回滚、写盘非原子、损坏文件静默重置。
 
@@ -157,7 +157,7 @@ flowchart TD
 
 | ID | 等级 | 问题 | 关键位置 | 详细报告 |
 |---|---|---|---|---|
-| P0-01 | P0 | Release/CI 产物缺失全部 67 首内置音频，界面仍展示不可播放曲目 | `assets/audio/library/`（仅 `.gitkeep`）、`.gitignore:48-49`、`bundled_sound_catalog_test.dart:42-47`、`.github/workflows/ci.yml` / `release.yml` | CROSS_PLATFORM_REVIEW、SECURITY_AND_DEPENDENCY_REVIEW |
+| P0-01 | P0 | Release/CI 产物缺失全部 早期内置音频曲库，界面仍展示不可播放曲目 | `assets/audio/library/`（仅 `.gitkeep`）、`.gitignore:48-49`、`bundled_sound_catalog_test.dart:42-47`、`.github/workflows/ci.yml` / `release.yml` | CROSS_PLATFORM_REVIEW、SECURITY_AND_DEPENDENCY_REVIEW |
 | P0-02 | P0 | Android Release APK 使用 debug 签名并会被 `release.yml` 发布 | `android/app/build.gradle.kts:45-50` | CROSS_PLATFORM_REVIEW、SECURITY_AND_DEPENDENCY_REVIEW |
 | P0-03 | P0 | 宠物 `caredFor` 丢弃签到/邀请/创建完成奖励字段，导致奖励记录丢失与可重复领取 | `lib/features/pet/domain/pet_companion.dart:145-170` | ARCHITECTURE_REVIEW、DATA_INTEGRITY_REVIEW |
 | P1-01 | P1 | `PetController` 先改内存后保存、失败不回滚；`initialize()` 异常静默重置并可能覆盖损坏文件 | `pet_controller.dart:48-57, 137-152` | ARCHITECTURE_REVIEW、DATA_INTEGRITY_REVIEW |
@@ -184,7 +184,7 @@ flowchart TD
 | P2-12 | P2 | 发布链路不完整：无正式签名/公证（Windows、macOS、iOS），macOS 仅 x64，iOS 仅模拟器 Debug，无 Apple Silicon 构建，无真机测试，私密漏洞报告未启用 | `.github/workflows/ci.yml`、`scripts/package_windows.ps1`、`SECURITY.md` | CROSS_PLATFORM_REVIEW、SECURITY_AND_DEPENDENCY_REVIEW |
 | P2-13 | P2 | 超大单文件与双套玻璃实现抬高维护成本 | 见 2.1 文件清单、`liquid_glass.dart` / `liquid_glass_sampled.dart` | ARCHITECTURE_REVIEW |
 | P2-14 | P2 | 测试缺口：无集成/golden/benchmark/真机测试；宠物字段保持与写失败、时区偏移、损坏恢复等未覆盖；干净检出音频测试提前 return；DST 测试未在非 UTC 时区实际执行 | `test/`、`bundled_sound_catalog_test.dart:42-47`、`countdown_date_boundaries_test.dart:159-187` | TEST_COVERAGE_REVIEW |
-| P2-15 | P2 | 仓库与文档漂移：`android/app/src/main/jniLibs` 保留约 18–19 MB 被排除的 `.so`；README 对 Windows 安装包内置 67 首音频的描述与 CI 产物不符；PDF 展示文档为旧基线快照 | `android/app/src/main/jniLibs/`、`README.md:50-52`、`docs/RELEASE_CHECKLIST.md:112` | CROSS_PLATFORM_REVIEW、SECURITY_AND_DEPENDENCY_REVIEW |
+| P2-15 | P2 | 仓库与文档漂移：`android/app/src/main/jniLibs` 保留约 18–19 MB 被排除的 `.so`；README 对 Windows 安装包内置 早期内置曲目音频的描述与 CI 产物不符；PDF 展示文档为旧基线快照 | `android/app/src/main/jniLibs/`、`README.md:50-52`、`docs/RELEASE_CHECKLIST.md:112` | CROSS_PLATFORM_REVIEW、SECURITY_AND_DEPENDENCY_REVIEW |
 | P3-01 | P3 | 界面文案硬编码中文，未接入 Flutter 本地化；搜索/排序/设置英文可用性不足 | `lib/` 各 presentation 文件 | ARCHITECTURE_REVIEW |
 | P3-02 | P3 | Android 预览音频未处理 AudioFocus，可能与其他应用音频混播 | `AndroidPreviewAudioController.kt:83-118` | CROSS_PLATFORM_REVIEW |
 | P3-03 | P3 | 导入重复判定仅比较标题、目标时间、全天标记与重复规则，备注/里程碑等不同的事件也会被当作重复跳过 | `countdown_exchange.dart:532-539` | ARCHITECTURE_REVIEW、DATA_INTEGRITY_REVIEW |
@@ -226,7 +226,7 @@ flowchart TD
 
 ## 5. 结论与建议顺序
 
-1. **先解决发布阻断项**：决定内置音频是否随 Release 分发（若分发，需解决版权/仓库分发方式与 CI 资产注入；若不分发，移除“67 首内置音频已打包”的产品承诺并在界面隐藏不可用曲目），配置 Android 正式签名，启用私密漏洞报告。
+1. **先解决发布阻断项**：决定内置音频是否随 Release 分发（若分发，需解决版权/仓库分发方式与 CI 资产注入；若不分发，移除“早期内置音频曲库已打包”的产品承诺并在界面隐藏不可用曲目），配置 Android 正式签名，启用私密漏洞报告。
 2. **再修宠物模块数据一致性与耦合**：修复 `caredFor` 字段透传，统一宠物原子持久化与写失败回滚，解耦首页创建流程与宠物奖励，补齐 UI 错误处理与回归测试。
 3. **随后修平台可用性与数据边界**：macOS entitlement、移动导出可达性、时区偏移导入、事件 ID 校验、`.cdbak` 解压流式上限/暂存清理与封面上限。
 4. **最后做性能与维护性改进**：按需 profile 后优化封面检查与排序，再考虑拆分巨型文件；不要先做大规模重构。

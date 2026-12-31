@@ -61,7 +61,7 @@
 | 数据操作与同步计时覆盖 | 已完成 | `load` / `save` / `importEvents` / `importFullBackup` 等操作写入耗时环；`syncDiagnosticsProvider` 接入手机-手表桥 |
 | 图片/音频/页面控制器释放 | 进行中 | 已有图片缓存上限、单播放器会话、50 次进页/退页释放回归；需真机长时与 50k 规模下 RSS/PSS 复测 |
 | 无障碍与视觉降级 | 进行中 | 设计 Token v2 含字体缩放钳制/减少动画/高对比/触控目标；已有 1.3 倍字体 golden 与低端玻璃降级三档；屏幕阅读器语义、键盘全程操作、1.3 倍以上全页面矩阵与低性能设备帧率/功耗仍待真机验收 |
-| 首次安装与无音频默认路径 | 已完成 | 新克隆含自著 CC0 `assets/audio/library/sample_chime.wav`；启动 `runStartupMediaCheck` 不阻塞不抛错；`resolveAvailableBundledSoundPaths` 按 `AssetManifest` 过滤缺失项；`暮春.ogg` 可选且缺失时隐藏并保留静音/本地导入；`assets/licenses/AUDIO-NOTICES.md`、README、DEVELOPMENT 与测试同步更新 |
+| 首次安装与无音频默认路径 | 已完成 | 仓库仅含自著 CC0 `assets/audio/library/sample_chime.wav`；旧内置曲库及可选旧曲目已彻底移除；启动 `runStartupMediaCheck` 不阻塞不抛错；`resolveAvailableBundledSoundPaths` 按 `AssetManifest` 过滤缺失项并保留静音/本地导入；`assets/licenses/AUDIO-NOTICES.md`、README、DEVELOPMENT 与测试同步更新 |
 | 1k/10k/25k/50k 内存曲线与备份往返基线 | 已完成（主机） | Round14 复测归档 `docs/benchmarks/round14/memory_curve.*`、`backup_roundtrip.*`；50k 备份导出 2.0 s / 导入 15.3 s（无媒体，复跑 17.1 s）仍列为发布前观察/优化项，不宣称通过历史目标；首次宿主机 RSS 漂移与重跑记录写入 Round14 报告 |
 | 1k/10k/25k/50k 隔离事件/Widget 矩阵与回归门槛 | 已完成（主机） | Round14 四档冷热分进程归档 `docs/benchmarks/round14/event_stress_benchmark.*`、`widget_stress_benchmark.*`；`check_regression.dart` 对比 Round10 基线 38/38 通过，搜索重建 Element 在 25k/50k 维持 2033；冷/热首页 RSS 260.4/288.1 MB |
 | 完整备份不变量 | 已完成（主机） | `full_backup_test.dart` 含导出→清理→导入→再导出→再次导入不变量；Round14 增加 ZIP 故障注入（截断/随机字节/重复条目/5000 条目上限/声明超限）、事务日志写入失败与提交后回读不一致回滚测试；Round15 增加 EOCD 中央目录预检（4 MiB/条目数上限、越界/不足偏移、分卷/ZIP64、声明条目不一致 7 种异常） |

@@ -325,9 +325,7 @@ String buildReleaseNotes({
     ..writeln()
     ..writeln('## 已知限制')
     ..writeln()
-    ..writeln(
-      '- 默认内置自著 CC0 示例提示音 `sample_chime.wav`；可选曲目《暮春.ogg》不随仓库分发，缺失时自动隐藏并保留静音/本地导入。',
-    )
+    ..writeln('- 内置音频仅含自著 CC0 示例提示音 `sample_chime.wav`；早期内置曲库已彻底移除，仍支持静音与本地导入。')
     ..writeln(
       '- Android APK 在未配置 `android/key.properties` 的 CI 环境回退 debug 签名，仅用于测试；正式发布需按 `docs/ANDROID_RELEASE_SIGNING.md` 配置 keystore 并校验签名。',
     )

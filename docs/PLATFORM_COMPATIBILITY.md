@@ -79,7 +79,7 @@
   flutter build linux --release
   ```
 
-- 输出：`countdown-days-<版本>-linux-x64.tar.gz`（含 bundle、`lib/`；默认内置音频为随仓库的 `sample_chime.wav`，本地存在 `暮春.ogg` 并参与构建时一并打包）。
+- 输出：`countdown-days-<版本>-linux-x64.tar.gz`（含 bundle、`lib/`；仅含随仓库的自著 CC0 示例提示音 `sample_chime.wav`）。
 - 应用 ID：`io.github.hailingudhhd.countdown_days`；窗口标题“倒数日”。
 - 限制：未在 Linux 桌面环境启动验证；系统托盘/最小化行为、不同发行版 GTK/GPU 差异尚未实机确认。
 
@@ -113,7 +113,7 @@
 
 - 所有平台共享 Dart 业务层、JSON 存储格式（`schemaVersion` 1/2 兼容）与导入导出校验规则；存储根路径不同但都落在应用私有目录（见 [ARCHITECTURE.md](ARCHITECTURE.md#51-数据根目录)）。
 - Liquid Glass 依赖 GPU/图形后端对自定义 `ShaderFilter` 的支持；不支持时会回退到基础模糊/着色。当前只在 Windows 本机做过完整界面截图验证，其他平台仅有 CI 编译结果，不能推断光学效果一致。
-- 仓库包含自著 CC0 示例提示音 `assets/audio/library/sample_chime.wav`（会随构建打包）；可选曲目 `暮春.ogg` 仍被 `.gitignore` 排除，CI 与干净克隆不包含该文件，安装包/本地打包在提供 `暮春.ogg` 后才包含。启动时按 `AssetManifest` 过滤真实可用内置音频，缺失可选文件不阻止启动，选择器隐藏不可用项并保留静音/本地导入。
+- 仓库仅包含自著 CC0 示例提示音 `assets/audio/library/sample_chime.wav`，会随所有平台构建打包；早期内置曲库已彻底移除。启动时按 `AssetManifest` 过滤真实可用内置音频，缺失时降级静音并保留本地导入。
 - 平台原生代码（Android Kotlin、Windows C++ Win32/DWM、Linux GTK、Apple Runner）不在 `flutter test` 覆盖率统计范围内；它们当前没有自动化原生测试，改动后必须通过对应平台构建与人工验证。
 
 ## 5. 未解决问题清单（截至 2026-12-26）

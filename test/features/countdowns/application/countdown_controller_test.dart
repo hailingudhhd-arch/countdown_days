@@ -127,12 +127,12 @@ void main() {
       colorValue: 0xFF0061A4,
       soundBytes: <int>[1, 2, 3],
       soundExtension: 'ogg',
-      soundName: '暮春（自定义音频）',
+      soundName: '自定义铃声',
     );
 
     final event = controller.events.single;
     expect(event.soundPath, isNotNull);
-    expect(event.soundName, '暮春（自定义音频）');
+    expect(event.soundName, '自定义铃声');
     expect(audioFileStore.sounds[event.soundPath], <int>[1, 2, 3]);
   });
 

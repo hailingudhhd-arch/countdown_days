@@ -57,7 +57,7 @@
 - **不向维护者、广告商、分析服务或任何第三方出售、出租或共享数据**。
 - 应用没有服务端接口、遥测、崩溃上报或自动更新检查。若用户通过系统浏览器打开 GitHub 等外部链接，将离开本应用并受对应网站隐私政策约束；本应用不会自动打开外部链接或后台上传任何信息。
 - 第三方开源库（Flutter、`liquid_glass_widgets`、`media_kit`、`file_selector`、`launch_at_startup`、`crypto` 等）在本地运行，不附带追踪 SDK；清单与许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 及 `assets/licenses/`。
-- 应用默认内置自著 CC0 示例提示音 `sample_chime.wav`；可选曲目《暮春.ogg》不随 Git 仓库分发，缺失时不会显示或加载。用户自行导入的音频只保存在本机，应用不会从网络下载或上传歌曲。
+- 应用仅内置自著 CC0 示例提示音 `sample_chime.wav`；早期内置曲库已彻底移除。用户自行导入的音频只保存在本机，应用不会从网络下载或上传歌曲。
 
 ## 4. 数据存储、完整性与保留期限
 

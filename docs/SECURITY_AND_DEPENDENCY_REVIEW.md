@@ -12,7 +12,7 @@
 **但正式发布前有需要关闭的安全/信任缺口**：
 
 1. **P0-02 Android Release APK 使用 debug 签名**（`android/app/build.gradle.kts:45-50`）并会被 `release.yml` 发布。
-2. **P0-01 内置音频资产不在仓库**，发布包却宣称/展示 67 首内置音乐；在分发与许可证材料上都是缺口（不是传统漏洞，但属于发布合规/供应链完整性问题）。
+2. **P0-01 内置音频资产不在仓库**，发布包却宣称/展示 早期内置音乐曲库；在分发与许可证材料上都是缺口（不是传统漏洞，但属于发布合规/供应链完整性问题）。
 3. **P1-07 `.cdbak` 解压大小校验过晚 + `archive 4.1.0` 的 `verify: true` 不执行 CRC**，恶意压缩包可导致内存耗尽/闪退；文档“ZIP 完整性”表述过度。
 4. **P2-05 普通 JSON 导入保留任意外部媒体绝对路径**，UI 会展示/播放对应本机文件；无外传通道，但可能被恶意文件用于显示用户未预期的本地图片/音频。
 5. **P2-12 GitHub 私密漏洞报告未启用**（按 SECURITY.md 记录），`SECURITY.md` 与实际渠道状态一致且诚实披露，但对外发布前应启用。
@@ -112,7 +112,7 @@
 | 14 张内置背景图 | `assets/images/backgrounds/` 14 张 JPEG（约 1.9 MB）；`assets/licenses/BACKGROUNDS-NOTICES.md` 与 8 个许可文件（`AESTHETIC-WALLPAPERS-MIT.txt`、`ANUERO-MIT.txt`、`DRACULA-WALLPAPER-MIT.txt`、`HAZE-APACHE-2.0.txt`、`LIQUID-GLASS-EASY-MIT.txt`、`LIQUID-GLASS-WIDGETS-MIT.txt`、`NORDIC-WALLPAPERS-MIT.txt`、`ROSE-PINE-WALLPAPERS-CC0-1.0.txt`） | 文件齐备，可追溯（需发布前由维护者确认 NOTICES 与原仓版本一致） |
 | `third_party/liquid_glass_widgets` | 本地 path 包，包内 `LICENSE` 存在；`assets/licenses/LIQUID-GLASS-WIDGETS-NOTICES.txt` 与 `LIQUID-GLASS-WIDGETS-MIT.txt`；上游 MIT | 有声明；该包含大量上游控件，发布时确认包内 LICENSE 随分发保留 |
 | `media_kit` / `media_kit_libs_audio` / `media_kit_libs_android_audio` | `docs/THIRD_PARTY_NOTICES.md` 列明；原生库来自 pub 依赖；Android 本地 override 包 | 需在发布文档保留第三方 notices；`jniLibs` 的 `.so`（libmpv、libmediakitandroidhelper）不在 APK 内但存于仓库，需记录来源/版本/许可证（P2-15） |
-| 67 首内置 OGG | **不在 Git 仓库**；仅 `assets/audio/library/.gitkeep`，无逐曲许可证/来源清单文件 | **发布合规缺口**：若随安装包分发，需在仓库/发布包中保留授权证明与许可证；`THIRD_PARTY_NOTICES.md` 目前仅以维护者确认/自有曲库口径说明（以现有文档为准），无法从仓库独立核实。结合 P0-01，这是“内置音频到底是否分发、以何授权分发”的决策项 |
+| 早期内置 OGG 曲库 | **不在 Git 仓库**；仅 `assets/audio/library/.gitkeep`，无逐曲许可证/来源清单文件 | **发布合规缺口**：若随安装包分发，需在仓库/发布包中保留授权证明与许可证；`THIRD_PARTY_NOTICES.md` 目前仅以维护者确认/自有曲库口径说明（以现有文档为准），无法从仓库独立核实。结合 P0-01，这是“内置音频到底是否分发、以何授权分发”的决策项 |
 | Dart/Flutter 依赖 | `docs/THIRD_PARTY_NOTICES.md` 人工清单；各依赖自身 LICENSE 随包 | 基本覆盖；建议用自动化许可证扫描（如 `flutter pub deps` + license 收集）作为发布 CI 检查（非阻塞） |
 | shaders / 字体 | 无自定义字体文件；`shaders/liquid_glass.frag` 项目自带/上游来源见 notices | 未发现需额外交付的字体许可证；shader 来源记录维持 |
 

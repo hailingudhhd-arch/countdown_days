@@ -110,7 +110,7 @@
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" .\installer\countdown_days.iss
 ```
 
-生成的安装程序位于 `outputs/installer/倒数日-安装包.exe`，默认按当前用户权限安装并创建开始菜单入口。Windows 安装包会把构建产物里的完整运行目录、音频解码器与内置音频一并安装（干净构建默认只有 CC0 示例提示音 `sample_chime.wav`；本地提供有授权的 `暮春.ogg` 后重新构建才会包含）。
+生成的安装程序位于 `outputs/installer/倒数日-安装包.exe`，默认按当前用户权限安装并创建开始菜单入口。Windows 安装包会把构建产物里的完整运行目录、音频解码器与内置音频一并安装（仅包含自著 CC0 示例提示音 `sample_chime.wav`，旧内置曲库已彻底移除）。
 
 ### 3. 从源码构建其他平台
 

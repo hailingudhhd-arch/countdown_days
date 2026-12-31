@@ -1040,7 +1040,7 @@ void main() {
         soundPicker: () async => SoundFileSelection(
           bytes: Uint8List.fromList(<int>[1, 2, 3]),
           extension: 'ogg',
-          name: '暮春',
+          name: '自定义铃声',
         ),
       ),
     );
@@ -1050,7 +1050,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('countdown-title')),
-      '暮春声音测试',
+      '自定义声音测试',
     );
     await _scrollEditorUntilHitTestable(
       tester,
@@ -1065,19 +1065,19 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('sound-picker-import')));
     await tester.pumpAndSettle();
 
-    expect(find.text('暮春'), findsOneWidget);
+    expect(find.text('自定义铃声'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.tap(find.byKey(const ValueKey('save-countdown')));
     await tester.pumpAndSettle();
 
     final withSound = await repository.load();
     expect(withSound, hasLength(1));
-    expect(withSound!.single.soundName, '暮春');
+    expect(withSound!.single.soundName, '自定义铃声');
     expect(withSound.single.soundPath, isNotNull);
     expect(audioFileStore.sounds, hasLength(1));
     expect(find.byTooltip('播放声音效果'), findsOneWidget);
 
-    await tester.tap(find.text('暮春声音测试'));
+    await tester.tap(find.text('自定义声音测试'));
     await tester.pumpAndSettle();
     await _scrollEditorUntilHitTestable(
       tester,
@@ -1109,7 +1109,7 @@ void main() {
       colorValue: 0xFF65558F,
       createdAt: DateTime(2026, 8, 21),
       soundPath: r'C:\app-data\sounds\spring.ogg',
-      soundName: '暮春',
+      soundName: '自定义铃声',
     );
     final audioPlayer = _FakeCountdownAudioPlayer();
     await tester.pumpWidget(
@@ -1442,8 +1442,7 @@ void main() {
     expect(LiquidGlassScope.lensIntensityOf(glassContext), 0.74);
     expect(LiquidGlassScope.lensShaderEnabledOf(glassContext), isTrue);
 
-    final hasOptionalSpring = File('assets/audio/library/暮春.ogg').existsSync();
-    final expectedAvailable = hasOptionalSpring ? 2 : 1;
+    const expectedAvailable = 1;
     final optionsList = tester.widget<ListView>(
       find.byKey(const ValueKey('sound-picker-options-list')),
     );
@@ -1461,15 +1460,6 @@ void main() {
       ),
       findsOneWidget,
     );
-    if (!hasOptionalSpring) {
-      expect(
-        find.byKey(
-          const ValueKey('sound-picker-option-assets/audio/library/暮春.ogg'),
-        ),
-        findsNothing,
-      );
-    }
-
     await tester.enterText(
       find.byKey(const ValueKey('sound-picker-search')),
       '示例',

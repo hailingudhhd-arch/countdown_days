@@ -59,18 +59,18 @@
 ### 3.1 实现
 
 - 新增 `assets/audio/library/sample_chime.wav`：由 Python 标准库 `wave`/`math` 合成为 0.75 秒 E5→A5 衰减提示音（44.1 kHz、16-bit、单声道 PCM，66,194 字节），项目自著并按 CC0 1.0 贡献；`assets/licenses/AUDIO-NOTICES.md` 记录来源与许可。
-- 重写 `lib/features/countdowns/presentation/bundled_sound_catalog.dart`：`BundledSoundOption` 增加从路径推导的 `extension`；目录登记 `sample_chime.wav`（“示例提示音”）与可选 `暮春.ogg`（“暮春”）；`resolveAvailableBundledSoundPaths()` 通过 `AssetManifest.loadFromAssetBundle` 过滤真实打包文件，任何异常返回空集，不抛出。
+- 重写 `lib/features/countdowns/presentation/bundled_sound_catalog.dart`：`BundledSoundOption` 增加从路径推导的 `extension`；当轮目录登记 `sample_chime.wav` 与一个可选旧曲目条目（Round22 已彻底移除该条目）；`resolveAvailableBundledSoundPaths()` 通过 `AssetManifest.loadFromAssetBundle` 过滤真实打包文件，任何异常返回空集，不抛出。
 - 新增 `lib/app/startup_media_check.dart`：启动时计算可用内置路径、目录条目数与 `silentFallbackActive`；`main.dart` 在启动阶段执行并记录到诊断中心，不阻塞首帧、缺失文件不报错。
 - `countdown_editor_screen.dart`：编辑页启动时异步刷新可用内置音频；选择器只展示真实打包项，计数改为“显示中 / 可用”；无可用内置音频时显示空状态提示（key `sound-picker-empty-message`），引导导入本地音频或静音运行；点选缺失项会被拦截并提示“当前构建未包含该内置音频，请改用本地导入”。
 - 文档：README、`docs/DEVELOPMENT.md`、`docs/THIRD_PARTY_NOTICES.md` 与 `assets/licenses/AUDIO-NOTICES.md` 同步说明；`.gitignore` 只排除 `*.ogg`，`sample_chime.wav` 会被仓库与 `assets/audio/library/` 资源打包。
 - 测试：
-  - 重写 `test/features/countdowns/presentation/bundled_sound_catalog_test.dart`（3 项）：目录两项且路径唯一、sample RIFF/语义/`rootBundle` 加载、`resolveAvailableBundledSoundPaths` 真实 bundle 行为、可选暮春存在时哈希不同、资源清单异常时降级为静音并测 `runStartupMediaCheck` JSON。
-  - 更新 `test/app_test.dart` 内置音频玻璃选择器用例：按 `暮春.ogg` 是否存在动态断言可用数量与搜索计数；sample 可选中且不显示旧“加载失败”提示。
+  - 重写 `test/features/countdowns/presentation/bundled_sound_catalog_test.dart`（3 项）：目录两项且路径唯一、sample RIFF/语义/`rootBundle` 加载、`resolveAvailableBundledSoundPaths` 真实 bundle 行为、可选旧曲目历史行为（Round22 已移除）、资源清单异常时降级为静音并测 `runStartupMediaCheck` JSON。
+  - 更新 `test/app_test.dart` 内置音频玻璃选择器用例：按旧曲目文件是否存在动态断言可用数量与搜索计数（Round22 已移除该分支，固定 1 项）；sample 可选中且不显示旧“加载失败”提示。
 
 ### 3.2 限制
 
 - 未在真实 Windows 安装包、Android/iOS 设备上验证 `AssetManifest` 打包结果；当前证据为 Flutter 测试资源包与代码路径。
-- `暮春.ogg` 仍不随 Git 仓库分发；测试在有该文件的本地环境与干净克隆环境下走不同分支，CI 干净克隆应覆盖后者。
+- 当轮旧曲目文件不随 Git 仓库分发，测试曾按本地是否存在走不同分支；Round22 已删除该文件、目录条目与分支，测试固定校验仅示例提示音。
 
 ## 4. HarmonyOS 键盘适配
 

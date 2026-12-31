@@ -235,7 +235,7 @@ void main() {
       isPinned: true,
       coverImagePath: r'C:\Users\me\Pictures\birthday.jpg',
       soundPath: r'C:\Users\me\AppData\sounds\birthday.ogg',
-      soundName: '暮春（自定义音频）',
+      soundName: '自定义铃声',
       createdAt: DateTime.utc(2026, 8, 21, 5, 30),
     );
 
@@ -270,11 +270,11 @@ void main() {
     final event = _event(
       targetAt: DateTime(2026, 12, 31),
       soundPath: 'memory://countdown_days/sounds/event.ogg',
-      soundName: '暮春（自定义音频）',
+      soundName: '自定义铃声',
     );
 
     expect(CountdownEvent.fromJson(event.toJson()), event);
-    expect(event.toJson()['soundName'], '暮春（自定义音频）');
+    expect(event.toJson()['soundName'], '自定义铃声');
   });
 
   test('copyWith changes selected fields and preserves the rest', () {

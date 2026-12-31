@@ -3,7 +3,7 @@
 
 The screenshots in tool/showcase/assets are embedded in the earlier showcase
 PDF and depict the real Windows x64 build. This script only re-lays out those
-real screenshots and refreshes product/engineering metrics to Round14.
+real screenshots and refreshes product/engineering metrics to the Round22 audio cleanup baseline.
 No UI screenshot is generated or reconstructed.
 """
 
@@ -41,14 +41,14 @@ AMBER = colors.HexColor("#9A6B16")
 
 VERSION = "0.1.2+3"
 DATE_TAG = "2026.12"
-COMMIT = "fbcd9d0"
-CI_RUN = "52727119801"
-TOTAL_TESTS = "591"
-TOTAL_PASSED = "590"
-COVERAGE_ALL = "86.55%"
-COVERAGE_CORE = "91.37%"
-COVERAGE_STORAGE = "85.33%"
-COVERAGE_IO = "85.75%"
+COMMIT = "2c2bedd"
+CI_RUN = "52915082474"
+TOTAL_TESTS = "620"
+TOTAL_PASSED = "619"
+COVERAGE_ALL = "86.64%"
+COVERAGE_CORE = "91.28%"
+COVERAGE_STORAGE = "85.17%"
+COVERAGE_IO = "85.92%"
 PAGE_TOTAL = 12
 
 
@@ -318,7 +318,7 @@ def cover(c: canvas.Canvas) -> None:
     metric(c, 342, 420, COVERAGE_ALL, "lib/ 代码覆盖率", value_size=22, color=WHITE)
     text(c, 56, 494, "Flutter 3.47.1   ·   Liquid Glass   ·   Local-first   ·   MIT License",
          size=8.8, color=colors.HexColor("#E6DFF3"))
-    text(c, 56, 514, "Round14 发布冻结基线  ·  CI run 52727119801 · 8 / 8 jobs success",
+    text(c, 56, 514, "Round22 内置音频清理基线  ·  CI run 52915082474 · 8 / 8 jobs success",
          size=8.6, color=colors.HexColor("#D4C8E8"))
     text(c, 56, 548, f"Version {VERSION} · {DATE_TAG}", size=8, color=colors.HexColor("#BFB4D6"))
     text(c, W - 56, 548, "github.com/hailingudhhd-arch/countdown_days", size=8.5,
@@ -362,11 +362,11 @@ def about_page(c: canvas.Canvas) -> None:
          size=9.2, color=PRIMARY_DARK)
     text(c, 56, 450, "14 张开源背景 + 自定义上传 · MIT / CC0 壁纸，一键切换",
          size=9.2, color=MUTED)
-    text(c, 56, 476, "发布冻结生效 · Round14（2026-12-30）", size=9.2, color=PRIMARY_DARK)
+    text(c, 56, 476, "内置音频彻底清理 · Round22（2026-12-31）", size=9.2, color=PRIMARY_DARK)
     paragraph(
         c, 56, 502,
         "截图说明：产品界面图均来自 Countdown Days Windows x64 真实运行版本，未使用 AI 生成或重绘；"
-        "数据与发布状态取自仓库测试报告与 Round14 CI 记录。",
+        "数据与发布状态取自仓库测试报告与基线 CI 记录；旧内置曲库已彻底移除。",
         width=470, size=8.0, leading=12.5, color=MUTED,
     )
 
@@ -506,7 +506,7 @@ def companion_page(c: canvas.Canvas) -> None:
     text(c, right_x, cursor, "声音与本地导入", size=14, color=INK)
     cursor = paragraph(
         c, right_x, cursor + 24,
-        "默认内置自著 CC0 提示音 sample_chime.wav；《暮春.ogg》为可选打包项，缺失时自动隐藏并保留静音/本地导入。"
+        "内置音频仅含自著 CC0 提示音 sample_chime.wav；早期内置曲库已彻底移除，仍保留静音与本地导入。"
         "支持本地 MP3 / WAV / M4A / AAC / OGG，单个 ≤ 50MB，按内嵌标题自动重命名；播放时出现均衡器柱、节拍脉冲与进度，可由“音乐律动条”开关关闭。",
         width=right_w, size=8.7, leading=13.2, color=MUTED,
     )
@@ -574,7 +574,7 @@ def platforms_page(c: canvas.Canvas) -> None:
 
     # CI strip.
     text(c, 56, 324, "持续集成流水线", size=13.5, color=INK)
-    text(c, W - 56, 326, f"GitHub Actions · run {CI_RUN} · HEAD fbcd9d0 · 8 / 8 jobs success",
+    text(c, W - 56, 326, f"GitHub Actions · run {CI_RUN} · 基线提交 2c2bedd · 8 / 8 jobs success",
          size=8.5, color=MUTED, align="right")
     jobs = ["依赖审计", "质量/覆盖率", "Android APK", "iOS 模拟器",
             "Windows", "Linux", "macOS", "CI summary"]
@@ -694,7 +694,7 @@ def engineering_page(c: canvas.Canvas) -> None:
     page_heading(
         c, "06   /   ARCHITECTURE & ENGINEERING",
         "清晰的架构，才撑得起持续的迭代",
-        "Flutter 单代码库分层组织，配合 591 项自动化测试、覆盖率门槛与固定工具链 CI。",
+        "Flutter 单代码库分层组织，配合 620 项自动化测试、覆盖率门槛与固定工具链 CI。",
     )
     # Architecture layers.
     text(c, 56, 138, "架构分层与数据流", size=12.5, color=INK)
@@ -720,7 +720,7 @@ def engineering_page(c: canvas.Canvas) -> None:
     gates = [
         ("01", "dart format", "176 个文件，0 改动"),
         ("02", "flutter analyze --no-pub", "0 错误、0 警告、0 info"),
-        ("03", "flutter test --no-pub --coverage", "591 项：590 通过 + 1 项 Windows-only 跳过"),
+        ("03", "flutter test --no-pub --coverage", "620 项：619 通过 + 1 项 Windows-only 跳过"),
         ("04", "coverage_report.dart --enforce", "四道覆盖率门槛全部达标"),
     ]
     gy = 312
@@ -785,7 +785,7 @@ def back_cover(c: canvas.Canvas) -> None:
     )
     text(c, 56, 468, "仓库文档：docs/COUNTDOWN_DAYS_SHOWCASE.pdf · docs/TEST_REPORT.md · ROADMAP.md · CHANGELOG.md",
          size=8.2, color=colors.HexColor("#BFB4D6"))
-    text(c, 56, 500, "项目视觉与功能说明书 · Version 0.1.2+3 · 2026.12 · Round14 发布冻结基线",
+    text(c, 56, 500, "项目视觉与功能说明书 · Version 0.1.2+3 · 2026.12 · Round22 内置音频清理基线",
          size=8.2, color=colors.HexColor("#BFB4D6"))
     text(c, 56, 526, f"© 2026 hailingudhhd-arch · Made with Flutter · CI run {CI_RUN} · 8 / 8 jobs success",
          size=8.0, color=colors.HexColor("#BFB4D6"))
@@ -803,7 +803,7 @@ def build(output: Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     c = canvas.Canvas(str(output), pagesize=(W, H))
     c.setTitle("倒数日 · Countdown Days — 项目视觉与功能说明书")
-    c.setSubject("Countdown Days 项目视觉与功能说明书 · Round14 发布冻结基线")
+    c.setSubject("Countdown Days 项目视觉与功能说明书 · Round22 内置音频清理基线")
     c.setAuthor("hailingudhhd-arch")
     c.setKeywords("Countdown Days, 倒数日, Flutter, Liquid Glass, 跨平台, 项目说明书")
     cover(c)

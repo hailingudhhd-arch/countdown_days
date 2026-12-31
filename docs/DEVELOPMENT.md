@@ -51,8 +51,8 @@ flutter build windows --release
 
 ## 首次运行与无音频默认路径
 
-- 全新克隆不需要自行准备音乐：仓库包含自著的 CC0 示例提示音 `assets/audio/library/sample_chime.wav`，启动后会出现在编辑页内置音频选择器中。
-- `暮春.ogg` 是可选曲目，因 `.gitignore` 排除 `*.ogg` 而不会出现在 GitHub 克隆中。`resolveAvailableBundledSoundPaths()` 会在运行时按 `AssetManifest` 过滤真实打包文件；不可用的曲目不会显示，缺失可选曲目或资源清单读取失败时都降级为静音默认路径，不影响启动、编辑或构建。
+- 全新克隆不需要自行准备音乐：仓库仅包含自著的 CC0 示例提示音 `assets/audio/library/sample_chime.wav`，启动后会出现在编辑页内置音频选择器中；早期内置曲库已彻底移除。
+- `resolveAvailableBundledSoundPaths()` 会在运行时按 `AssetManifest` 过滤真实打包文件；资源缺失或清单读取失败时降级为静音默认路径，不影响启动、编辑或构建；用户仍可导入本地音频。
 - `main.dart` 在启动阶段调用 `runStartupMediaCheck()` 并把结果写入诊断中心（不阻塞首帧、不抛出异常）。排查内置音频缺失时先看诊断 JSON 的 `startupMedia` 字段。
 - 新增合法音频时同时更新 `bundled_sound_catalog.dart`、`assets/licenses/AUDIO-NOTICES.md` 与相关测试；不要提交未获授权的音频。
 
@@ -312,7 +312,7 @@ COUNTDOWN_INCLUDE_STRESS=1 dart tool/benchmarks/run_isolated_benchmarks.dart
 
 - 背景放进 `assets/images/backgrounds/`，同步更新 `background_catalog.dart`、`assets/licenses/BACKGROUNDS-NOTICES.md` 与对应许可证全文。
 - 只使用拥有明确再分发许可的素材；用户上传素材在运行时复制到应用私有目录，不进入仓库。
-- 音频放进 `assets/audio/library/`，并在 `lib/features/countdowns/presentation/bundled_sound_catalog.dart` 登记文件名与显示标签，同时更新 `assets/licenses/AUDIO-NOTICES.md`。当前登记 2 项：随仓库分发的自著 CC0 示例提示音 `sample_chime.wav`，以及可选的 `暮春.ogg`（`.gitignore` 排除 `*.ogg`，不随 Git 仓库分发）。`resolveAvailableBundledSoundPaths()` 通过 `AssetManifest` 过滤真实打包文件；任何一项缺失都不会阻止启动，选择器只展示可用内置曲目并保留本地导入与静音路径。`bundled_sound_catalog_test.dart` 验证示例提示音存在且可加载、缺失可选曲目时隐藏、清单读取异常时降级为静音，以及 `runStartupMediaCheck` 的 JSON 结果；`test/app_test.dart` 根据 `暮春.ogg` 是否存在动态断言选择器计数。
+- 音频放进 `assets/audio/library/`，并在 `lib/features/countdowns/presentation/bundled_sound_catalog.dart` 登记文件名与显示标签，同时更新 `assets/licenses/AUDIO-NOTICES.md`。当前仅登记 1 项：随仓库分发的自著 CC0 示例提示音 `sample_chime.wav`。`resolveAvailableBundledSoundPaths()` 通过 `AssetManifest` 过滤真实打包文件；缺失时不会阻止启动，选择器保留本地导入与静音路径。`bundled_sound_catalog_test.dart` 验证目录仅 1 项、示例提示音存在且可加载、清单读取异常时降级为静音，以及 `runStartupMediaCheck` 的 JSON 结果；`test/app_test.dart` 断言选择器固定为 1 项。
 
 ### 新增交互动效
 

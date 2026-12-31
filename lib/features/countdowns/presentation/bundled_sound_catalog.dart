@@ -12,23 +12,22 @@ class BundledSoundOption {
     final slash = assetPath.lastIndexOf('/');
     final dot = assetPath.lastIndexOf('.');
     if (dot <= slash || dot == assetPath.length - 1) {
-      return 'ogg';
+      return 'wav';
     }
     return assetPath.substring(dot + 1).toLowerCase();
   }
 }
 
-/// Optional bundled sounds.
+/// Bundled sounds shipped with the application.
 ///
 /// `sample_chime.wav` is a tiny self-authored CC0 chime so a clean checkout has
-/// a working built-in example. `暮春.ogg` is never committed (license/size);
-/// it is offered only when present in the local workspace and AssetManifest.
+/// a working built-in example. The earlier bundled music library has been
+/// removed completely; users can still import their own local audio files.
 const List<BundledSoundOption> bundledSoundOptions = <BundledSoundOption>[
   BundledSoundOption(
     assetPath: 'assets/audio/library/sample_chime.wav',
     label: '示例提示音',
   ),
-  BundledSoundOption(assetPath: 'assets/audio/library/暮春.ogg', label: '暮春'),
 ];
 
 /// Resolves which catalog entries are actually packaged in the current build.

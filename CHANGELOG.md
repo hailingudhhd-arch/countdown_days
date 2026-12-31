@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### 彻底移除早期内置音乐曲库与全部残留（Round22）
+
+- 彻底移除早期内置音乐曲库的最后残留：`bundled_sound_catalog.dart` 不再登记可选旧曲目，只保留自著 CC0 示例提示音 `assets/audio/library/sample_chime.wav`（显示名“示例提示音”）；`extension` 缺省回退改为 `wav`，本地音频导入（MP3/WAV/M4A/AAC/OGG，≤50 MB）保持不变。
+- 跟随清理测试与工具：`bundled_sound_catalog_test.dart` 断言目录/可用路径均只有示例提示音且 `runStartupMediaCheck` 报告 `catalogCount=1`、`availableBundledCount=1`、`silentFallbackActive=false`；`app_test.dart` 选择器计数固定 1；自定义铃声测试不再引用旧曲目名；`tool/audio_playback_probe.dart` 改测 `sample_chime.wav`；`.gitignore` 删除旧 `.ogg` 排除规则。
+- 文档与素材清理：README、ROADMAP、ARCHITECTURE、DEVELOPMENT、PRIVACY、TROUBLESHOOTING、PLATFORM_COMPATIBILITY、RELEASE_CHECKLIST、THIRD_PARTY_NOTICES、PROJECT_HISTORY、CONSISTENCY_AUDIT、历史审计文档、CHANGELOG 历史段落与 `assets/licenses/AUDIO-NOTICES.md` 全部移除旧曲库/旧可选曲目表述；`tool/create_user_manual.py`、`tool/release_check.dart`、`tool/showcase/build_showcase_pdf.py` 同步为仅内置 `sample_chime.wav`，并重建说明书 PDF。
+- 验证：`dart format --output=none --set-exit-if-changed lib test tool` 184 文件 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题；全量 `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info --timeout 5m` **620 项：619 通过 + 1 项 Windows-only 跳过**；覆盖率门槛通过（核心 91.28%、存储 85.17%、导入导出 85.92%、整体 86.64%，与 Round20 相同）；未改事件排序/存储/首页热路径，50k 回归沿用 38/38。
 ### 大量事件列表与键盘弹出编辑页 Golden（Round21）
 
 - 针对外部复核意见逐项对账：ROADMAP 测试/CI 统计、`#46` 失败复盘、恢复源选择、移动端系统保存面板均已在 Round14–20 完成并记录，本轮不重复实现；仅补充复核意见中仍缺的两类视觉回归基线。
@@ -35,7 +41,7 @@
 
 - 远端对账：`ad7f963`、`a7bc459`、`aead2e3` 已通过 `git merge-base --is-ancestor` 确认为 `origin/main` 祖先提交；`.cdbak` 流式解压/中央目录预检、玻璃设置与背景原子持久化、排序/媒体检查缓存均在当前主线并被后续测试覆盖，不再是“仅本地未推送”。历史段落补充提交哈希与确认说明。
 - 测试口径：当前本地基线为 **605 项（604 通过 + 1 Windows-only 跳过）**；远端 Cross-platform CI 为 **8 个 job**（`quality`、`dependency-audit`、Android、Linux、Windows、macOS、iOS、`summary`），其中 `quality` 运行同一套测试（604 通过 + 1 跳过）。两者单位不同，不混写；当前 ROADMAP 已加入明确口径说明，历史 270 项/7 job 只出现在 README 历史快照表中。
-- 音频分发核验：干净克隆与当前 CI 产物只包含 1 首可播放内置音频 `assets/audio/library/sample_chime.wav`（自著 CC0 示例提示音，66,194 字节）；`暮春.ogg` 被 `.gitignore` 排除，不随仓库/CI 分发。目录登记 2 项（示例提示音 + 可选暮春），`resolveAvailableBundledSoundPaths()` 按 `AssetManifest` 过滤：缺失暮春时隐藏并保留静音/本地导入；仅在本地提供 `暮春.ogg` 并构建时才会进入安装包。已修正 `docs/ARCHITECTURE.md`、`docs/PLATFORM_COMPATIBILITY.md` 与 README 中“仅暮春 1 首”的陈旧表述，并把 `docs/DATA_INTEGRITY_REVIEW.md`、`docs/liquid-glass-open-source-audit.md` 标注为历史快照。
+- 音频分发核验：干净克隆与当前 CI 产物只包含 1 首可播放内置音频 `assets/audio/library/sample_chime.wav`（自著 CC0 示例提示音，66,194 字节）；旧内置曲目已不再随仓库分发（Round22 已从目录彻底移除），`resolveAvailableBundledSoundPaths()` 按 `AssetManifest` 过滤并保留静音/本地导入。已修正 `docs/ARCHITECTURE.md`、`docs/PLATFORM_COMPATIBILITY.md` 与 README 的陈旧表述，并把 `docs/DATA_INTEGRITY_REVIEW.md`、`docs/liquid-glass-open-source-audit.md` 标注为历史快照。
 - 恢复入口与 Golden 状态核对：健康检查对话框已实现“查看修复计划 → 用户确认 → 执行并自动回滚/复验”的修复向导（`data_health_repair.dart`、`data_health_repair_ui_test.dart` 等），README 已如实补充；仍暂缓的只是“从任意历史备份交互式选恢复源”。ROADMAP 新增“数据健康检查与计划确认修复”和“关键页面 Golden UI 回归（7 张主机基线）”为已完成（主机），并保留真机验收限制。
 - `.cdbak` 极端输入审计：已覆盖路径穿越、重复条目、CRC、单文件声明/实际超限、截断/随机字节、中央目录越界/过大/条目数不符/ZIP64、5000 条目上限、暂存清理、提交前失败回滚、提交后清理失败与损坏恢复日志；**尚缺** Unix 符号链接条目的显式自动化用例与“累计声明总解压量超 512 MiB”预检测试（代码有单文件上限与逐个解压后的总大小检查），留待下一轮 P1 补强。
 - 发布流程边界复核：`release.yml`、发布清单与 SHA-256、Android 签名说明、Issue/PR 模板和 `SECURITY.md` 已存在；2026-12-31 通过 GitHub API 复核私密漏洞报告仍为 `enabled=false`，正式签名 keystore 与首次 `v*.*.*` 标签尚未执行，仍为正式 Release 阻塞项。
@@ -67,7 +73,7 @@
 - 应用身份与版本统一：HarmonyOS 独立实验工程 `harmony_app/AppScope/app.json5` 的 `bundleName` 从独立命名统一为 `io.github.hailingudhhd.countdown_days`，`versionName/versionCode` 对齐根工程 `0.1.2/3`；`tool/release_check.dart --manifest-only` 与 `test/tooling_config_test.dart` 增加 Harmony 身份/版本一致性校验，`harmony_app/scripts/verify_project_layout.py` 同步断言。Android `applicationId`、Linux `APPLICATION_ID`、Windows 单实例互斥量与 Apple `io.github.hailingudhhd.countdownDays` 维持既定正式标识，不引入新的模板标识。
 - `.cdbak` 可靠性补强：`full_backup.dart` 在 `ZipDirectory.read()` 之前新增 EOCD 中央目录预检 `_preflightZipCentralDirectory`，限制中央目录声明大小（4 MiB）与条目数（5000），拒绝越界/不足的中央目录偏移与大小、分卷/ZIP64 特例、EOCD 条目数与实际解析数不一致；新增“ZIP 中央目录越界、过大、声明条目不符或 ZIP64 在解析前被拒绝”故障注入测试（覆盖 7 种异常输入）。
 - 发布物可追溯性：新增 `tool/release_manifest.dart`，生成 `release-manifest.json`，记录应用版本、tag、commit SHA、ref、固定工具链版本（Flutter/Dart/Xcode/OSV-Scanner）、`pubspec.lock` 与 `docs/TEST_REPORT.md` 的 SHA-256、CI run 链接、每个发布产物的文件名/平台/架构/字节数/SHA-256；`.github/workflows/release.yml` 的 `publish` job 已接入工具链并在生成合并校验前运行 `tool/release_manifest.dart`，把 `release-manifest.json` 的 SHA-256 追加进 `SHA256SUMS.txt` 后随 Release 发布；`publish` 会记录 tag、commit SHA、ref、Flutter/Dart/Xcode/OSV-Scanner 固定版本、`pubspec.lock` 与 `docs/TEST_REPORT.md` 摘要、CI run 链接及每个产物的平台/架构/字节数/SHA-256。同步启用独立工作流 `.github/workflows/data-contract.yml`（原 `tool/ci/data-contract-workflow.yml`）：push/PR 运行共享契约、兼容向量、设计 Token 与 HarmonyOS 静态检查，手动触发 OpenHarmony 原生编译预检，官方 SDK 设备 job 保持 `if: false` 占位；`setup-node`/`upload-artifact` 已固定 commit SHA，官方设备启动包名更新为统一后的 `io.github.hailingudhhd.countdown_days`。新增 2 项脚本单测。
-- 文档一致性：修正 README、`docs/DEVELOPMENT.md`、`docs/ARCHITECTURE.md`、`docs/PRIVACY.md` 中“Android/iOS 仅写应用私有 exports”和“仅保留暮春 1 首内置音频”的过时描述；`assets/licenses/AUDIO-NOTICES.md` 记录默认 CC0 `sample_chime.wav` 的 SHA-256；`IMPROVEMENT_ROADMAP.md`、`PROJECT_AUDIT.md`、`CROSS_PLATFORM_REVIEW.md`、`SECURITY_AND_DEPENDENCY_REVIEW.md`、`TEST_COVERAGE_REVIEW.md` 顶部标注为 2026-12-27 历史快照，避免被当作当前状态。
+- 文档一致性：修正 README、`docs/DEVELOPMENT.md`、`docs/ARCHITECTURE.md`、`docs/PRIVACY.md` 中“Android/iOS 仅写应用私有 exports”和旧内置音频数量的过时描述；`assets/licenses/AUDIO-NOTICES.md` 记录默认 CC0 `sample_chime.wav` 的 SHA-256；`IMPROVEMENT_ROADMAP.md`、`PROJECT_AUDIT.md`、`CROSS_PLATFORM_REVIEW.md`、`SECURITY_AND_DEPENDENCY_REVIEW.md`、`TEST_COVERAGE_REVIEW.md` 顶部标注为 2026-12-27 历史快照，避免被当作当前状态。
 - 范围说明：本轮处于 Round14 功能冻结内，仅做 P0 一致性/可靠性修复与文档纠错，不新增用户功能；移动端系统保存面板、数据迁移回归、跨平台能力快照、50k 性能基线、诊断中心与 L1–L5 CI 分层已在 Round10–14 有既有实现/证据，本轮未重复扩张；真机点按、正式签名、Wear OS 编译/HarmonyOS 官方设备验收仍 blocked。
 - 验证：`dart format --output=none --set-exit-if-changed lib test tool` 178 文件 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题；全量 Flutter 测试 **594 项（593 通过 + 1 Windows-only 跳过）**；覆盖率门槛通过（本地核心 91.37%、存储 85.50%、导入导出 85.75%、整体 86.58%；CI Job Summary 整体 86.59%，相差 1 行未进一步归因，门槛均通过）；`python3 harmony_app/scripts/verify_project_layout.py` PASS；`dart tool/release_check.dart --manifest-only` PASS。代码提交 `8845cf0` 推送后 Cross-platform CI run `52761811858` **8/8 success**（质量/覆盖率、依赖审计、Android APK、Windows ZIP/安装包、iOS 模拟器、Linux、macOS 与 summary），仅代表 L1 构建，不代表真机运行；Round15 收尾提交 `09e3b48` 补齐 `workflow` scope 后，两条此前被 GitHub 拒绝的 workflow（`.github/workflows/data-contract.yml` 与 `.github/workflows/release.yml`）已推送；Cross-platform CI run `52770349901` **8/8 success**，Data Contract and HarmonyOS Native CI run `52770349788` **success**（`contracts` 成功；OpenHarmony 原生预检与官方设备 job 按设计 skipped）。
 ### 稳定维护（第十四轮：发布前定点整改、升级兼容与功能冻结）
@@ -100,7 +106,7 @@
 
 - 设备能力唯一入口：`DeviceCapabilitySnapshot` 新增 padding/viewInsets/keyboardInset/softwareKeyboardVisible/availableSize 与 `keyboardInset` 变更类型；`AdaptiveDisplayEngine.resolveFromSnapshot` 成为唯一布局解析路径，软键盘可见时强制单栏；`DeviceCapabilityHost` 改由实际宿主 `LayoutBuilder` 尺寸驱动快照，修复测试/嵌入窗口下 MediaQuery 尺寸过期导致布局误判。
 - 诊断中心：新增 Debug/Profile 页面 `PerformanceDiagnosticsPage` 与设置入口（`--dart-define=COUNTDOWN_DIAGNOSTICS=true`，Release no-op）；诊断中心接入最近能力快照与布局决策、内存分项（缺失时标 `host-rss-only`）、首次媒体检查、同步请求/冲突计数、`load`/`save`/`importEvents`/`importFullBackup` 耗时；支持复制 JSON 报告。新增页面 2 项、集成 1 项、同步/键盘/宿主回归测试。
-- 首次安装与媒体：新增自著 CC0 `assets/audio/library/sample_chime.wav`；内置音频目录登记示例提示音与可选 `暮春.ogg`，运行时通过 `AssetManifest` 过滤真实可用文件；启动 `runStartupMediaCheck` 不阻塞且缺文件不报错；缺失可选曲目/清单异常时降级静音并保留本地导入；新增 `assets/licenses/AUDIO-NOTICES.md`，更新 README、DEVELOPMENT、THIRD_PARTY_NOTICES。
+- 首次安装与媒体：新增自著 CC0 `assets/audio/library/sample_chime.wav`；内置音频目录登记示例提示音（旧内置曲库已在 Round22 彻底移除），运行时通过 `AssetManifest` 过滤真实可用文件；启动 `runStartupMediaCheck` 不阻塞且缺文件不报错；资源缺失/清单异常时降级静音并保留本地导入；新增 `assets/licenses/AUDIO-NOTICES.md`，更新 README、DEVELOPMENT、THIRD_PARTY_NOTICES。
 - HarmonyOS 键盘适配：`FoldableCapabilityService` 接入 `keyboardHeightChange` / `TYPE_KEYBOARD` 计算 `keyboardInsetVp`（不再固定 0），`FoldableLayoutPlanner` 在键盘可见时降为单栏；OpenHarmony 5.0.3.135 公共 SDK 预检重新编译成功（未签名 HAP，非官方 HarmonyOS 或真机验收）。
 - 路线图：重写 `ROADMAP.md` 为“架构收敛 → 跨端一致性 → 运行验证 → 长期稳定性”四阶段，列出已完成/进行中/阻塞/暂缓项与退出条件，旧版已完成条目归档、功能扩张暂缓。
 - 文档与证据：新增 `docs/MAINTENANCE_REPORT_2026-12-30_ROUND12.md`，更新 `docs/PLATFORM_ACCEPTANCE.md`；本地 `dart format` 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题、全量 Flutter 测试 567 项（566 通过、1 项 Windows-only 跳过）；契约/兼容向量/设计 Token/布局静态检查 PASS，OpenHarmony 预检 BUILD SUCCESSFUL。五平台真实运行、Wear 编译/模拟器、HarmonyOS 官方 SDK/签名/真机仍 blocked，未以测试或预检替代验收。
@@ -223,12 +229,11 @@
 - 验证：`dart format --output=none --set-exit-if-changed lib test tool` 通过（0 改动）；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；`flutter test --no-pub --coverage` 335 项（334 通过、1 项仅 Windows 用例在 Linux 跳过）；覆盖率门槛全部通过（核心 92.10%、存储 84.95%、导入导出 85.00%、全部 `lib/` 85.87%）；主机侧 2000/5000/10000 条事件基准已复跑，不代表真机 UI。未修改 `schemaVersion`、核心数据模型、依赖或既有功能；Windows/Android 原生构建与真机验收仍待 CI/真机确认。
 - 维护报告：新增 `docs/MAINTENANCE_REPORT_2026-12-28_ROUND2.md`。
 
-### 稳定维护（内置音频精简为仅保留“暮春”）
+### 稳定维护（早期内置曲库首次精简，后续已在 Round22 全部移除）
 
-- 内置曲目目录 `bundled_sound_catalog.dart` 从 67 首精简为仅 1 首 `assets/audio/library/暮春.ogg`（显示名“暮春”），其余 66 首曲目条目全部移除；自定义本地音频导入（MP3/WAV/M4A/AAC/OGG，最大 50 MB）保持不变。
-- 编辑器音源说明与搜索提示去除“67 首”硬编码，分别改为“选择内置音频”和“搜索内置音乐”；选择器只显示“暮春”，计数为 `1 / 1`，搜索仍可匹配。
-- 测试同步：`bundled_sound_catalog_test.dart` 断言目录仅 1 项且路径、标签为“暮春”；`app_test.dart` 断言选择器只有 1 项。`assets/audio/library/*.ogg` 仍由 `.gitignore` 排除，当前仓库工作区只有 `.gitkeep`，没有 OGG 实体文件；本地工作区若仍存在其他 `.ogg`，目录清单测试会因数量不等于 1 失败，需只保留 `暮春.ogg`。
-- 文档与工具同步：README、ARCHITECTURE、DEVELOPMENT、PRIVACY、TROUBLESHOOTING、PLATFORM_COMPATIBILITY、RELEASE_CHECKLIST、THIRD_PARTY_NOTICES、IMPROVEMENT_ROADMAP 决策记录、用户手册脚本与 Release 说明模板更新为“仅保留暮春”口径；未修改 `schemaVersion`、核心事件模型或其他数据格式。
+- 历史上曾把早期内置曲目目录从完整曲库缩减为单个可选条目；Round22 已把该可选条目及所有旧曲库残留彻底移除，当前仅保留自著 CC0 示例提示音 `sample_chime.wav`，自定义本地音频导入（MP3/WAV/M4A/AAC/OGG，最大 50 MB）保持不变。
+- 当轮同步移除编辑器音源说明与搜索提示中的旧曲库数量硬编码，分别改为“选择内置音频”和“搜索内置音乐”，并更新选择器计数、目录断言、文档与工具口径；这些描述已在 Round22 再次统一为仅示例提示音。
+- 该阶段未修改 `schemaVersion`、核心事件模型或其他数据格式。
 - 验证：`dart format --output=none --set-exit-if-changed lib test tool` 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 无问题；`flutter test --no-pub` 323 项（322 通过、1 项仅 Windows 用例在 Linux 跳过）；覆盖率门槛通过（核心 92.07%、存储 84.44%、导入导出 84.86%、全部 `lib/` 85.62%）。
 
 ### 稳定维护（数据健康检查、并发与恢复回归、五平台验收表与数据规模基准）
@@ -342,8 +347,8 @@
 
 ### 测试与构建
 
-- 内置音库测试兼容不含 `.ogg` 音频的干净 Git 检出：缺少本地音频时仍校验 67 条曲目元数据、唯一性与 `暮春` 标签，并验证选择内置曲目后的“改用本地导入”提示；本地存在完整音库时继续执行磁盘清单、资源加载与 SHA-256 去重断言。
-- CI 的 `flutter test` 失败时输出失败用例详情注解；README、DEVELOPMENT 与第三方素材说明补充“仓库不跟踪音频、安装包保留 67 首”的差异说明。
+- 内置音库测试兼容不含 `.ogg` 音频的干净 Git 检出：历史阶段曾校验旧曲库元数据、唯一性与标签并验证“改用本地导入”提示；Round22 已将旧曲库彻底移除，测试现只校验示例提示音与降级路径。
+- CI 的 `flutter test` 失败时输出失败用例详情注解；README、DEVELOPMENT 与第三方素材说明补充内置音频分发差异说明（旧曲库及数量描述已在 Round22 移除）。
 - 全部 6 个 CI job 升级到 `actions/checkout@v7`，消除 Node.js 20 弃用警告；所有 job 增加以 `pubspec.lock` 为键的 pub 缓存，Android 额外缓存 Gradle 依赖与 wrapper，缓存动作统一使用 Node.js 24 运行时的 `actions/cache@v5`。
 - Android CI 增加临时 Gradle init 脚本，将 Maven Central 请求重定向到 Google 托管的 Maven Central 镜像，规避 GitHub 共享 runner 遇到的 HTTP 429 限流；本地与其他平台构建配置不受影响。
 - macOS 与 iOS 模拟器 CI 固定到 `macos-15-intel`，避免 `macos-latest` arm64 runner 容量不足导致作业在排队 15 分钟后被取消。
@@ -392,7 +397,7 @@
 - 重建音乐律动条：底部对齐的独立均衡器柱、节拍脉冲、播放进度轨道与「正在播放」标识。
 - 新增无第三方依赖的交互效果库：磁吸跟随、按压粒子、卡片 3D 倾斜与跟随光斑、列表错峰入场、滑动操作、校验抖动。
 - 新增里程碑规划、快速模板、复制摘要、起始日期进度、月历视图、排序菜单、数据概览。
-- 新增 14 张开源背景图库并支持上传自定义背景；新增 67 首按内嵌标题重命名的内置音频。
+- 新增 14 张开源背景图库并支持上传自定义背景；历史阶段曾新增一批按内嵌标题重命名的内置音频（已全部移除）。
 - 新增 4 套主题、卡片色调/密度、按钮回弹与动态交互开关、Windows 高性能 GPU 开关。
 
 ### 改进

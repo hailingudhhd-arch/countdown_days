@@ -59,7 +59,7 @@
 
 | 问题 | 证据 | 影响 |
 |---|---|---|
-| **P0-01 产物缺少内置音频** | `.gitignore:48-49` 排除 `assets/audio/library/*.ogg`；仓库 `assets/audio/library/` 仅有 `.gitkeep`；CI 各构建 job 在干净检出后直接 `flutter build`；`scripts/package_windows.ps1` 打包的是构建产物与本仓库文件；`release.yml` 发布 `artifact-*` | 通过 GitHub CI/Release 生成的 APK、Windows 安装包/ZIP、Linux/macOS 包全部不含 67 首内置 OGG；应用内 67 首内置音乐入口全部失败/提示改用本地导入。README 关于“本地构建与 Windows 安装包已将 67 首打包”的表述仅对具备未跟踪音库的本地构建成立，与 CI 产物事实冲突（P2-15） |
+| **P0-01 产物缺少内置音频** | `.gitignore:48-49` 排除 `assets/audio/library/*.ogg`；仓库 `assets/audio/library/` 仅有 `.gitkeep`；CI 各构建 job 在干净检出后直接 `flutter build`；`scripts/package_windows.ps1` 打包的是构建产物与本仓库文件；`release.yml` 发布 `artifact-*` | 通过 GitHub CI/Release 生成的 APK、Windows 安装包/ZIP、Linux/macOS 包全部不含 早期内置 OGG 曲库；应用内 早期内置音乐曲库入口全部失败/提示改用本地导入。README 关于“本地构建与 Windows 安装包已将 早期内置曲目打包”的表述仅对具备未跟踪音库的本地构建成立，与 CI 产物事实冲突（P2-15） |
 | **P0-02 Android debug 签名** | `android/app/build.gradle.kts:45-50` release 使用 `signingConfigs.getByName("debug")`；`ci.yml:160-176` 构建并上传；`release.yml` 发布 | 正式发布 APK 可被任意 debug keystore 冒充签名者？更关键是 debug 密钥非机密且不同构建机可能不同：无法安全升级、被应用商店拒收、用户信任链不成立。属于发布阻断项 |
 | **无 macOS Apple Silicon 构建** | `ci.yml:249,294` 均为 `macos-15-intel`；`ci.yml:272` 命名 x64 | Apple Silicon 用户只能通过 Rosetta 或自编译；无 arm64 产物 |
 | **iOS 仅模拟器 Debug 且不签名** | `ci.yml:291-325` `flutter build ios --simulator --debug --no-codesign`；`release.yml` 下载 artifact 模式不包含 iOS | 无法验证 iOS Release 构建、真机、签名/归档流程；iOS 实际发布能力未经 CI 验证 |
@@ -127,7 +127,7 @@
 
 1. **P0-01**：明确内置音频分发策略。
    - 若必须随发布包分发：需解决仓库不含文件的问题——将授权音频作为发布流水线的受控 artifact/私有存储注入 CI，或在仓库中包含（仅在版权允许时）；同步更新许可证/来源证明、CI 的 `bundled_sound_catalog_test` 严格模式（干净检出缺音库应失败或由构建前校验拦截），防止发布空音库。
-   - 若不分发：从 UI/README/安装包文案移除“67 首内置音频已打包”的承诺，改为仅“支持用户导入本地音频”，并在无音库时隐藏内置音乐库条目，避免 67 个失败入口。
+   - 若不分发：从 UI/README/安装包文案移除“早期内置音频曲库已打包”的承诺，改为仅“支持用户导入本地音频”，并在无音库时隐藏内置音乐库条目，避免 大量失败入口。
 2. **P0-02**：Android 正式签名：在 CI secrets 注入 keystore + `key.properties`，按 release buildType 配置 signingConfig；本地/无 secrets 时只允许 debug 构建，release 签名缺失应失败而不是回退 debug；发布流程校验 APK 签名证书。
 3. **P1-03**：macOS Release/DebugProfile 添加 `com.apple.security.files.user-selected.read-write`（若用安全作用域书签需同时正确配置 `file_selector_macos`），在 macOS 沙盒构建中实测 JSON 与 `.cdbak` 导出。
 4. **P1-04**：Android 用 Storage Access Framework（`ACTION_CREATE_DOCUMENT`）或分享面板；iOS 用 `UIDocumentPickerViewController` 导出或 `UIActivityViewController` 分享；保留私有目录仅作回退并明确告知路径。需要平台原生 channel 或 `file_selector` 新能力（当前版本无 save dialog on mobile）；不要仅显示不可达路径。

@@ -1,6 +1,6 @@
 # 液态玻璃开源界面调研与适配记录
 
-> **历史记录（2026-12-25 基线）**：文中“67 首内置音频”“当时全量测试结果”等属于当时状态。当前内置音频为随仓库的 CC0 `sample_chime.wav` 示例提示音 + 可选 `暮春.ogg`，当前测试/CI 基线见 [TEST_REPORT.md](TEST_REPORT.md)。
+> **历史记录（2026-12-25 基线）**：文中“早期内置音频曲库”“当时全量测试结果”等属于当时状态。当前内置音频仅为随仓库的 CC0 `sample_chime.wav` 示例提示音（Round22 已彻底移除早期曲库），当前测试/CI 基线见 [TEST_REPORT.md](TEST_REPORT.md)。
 
 日期：2026-12-25  
 范围：在 GitHub 上检索 Apple Liquid Glass 相关仓库，筛选适合 `倒数日`（Flutter 3.47.1 / Windows Skia，兼容 Android、Linux、macOS、iOS）的设计与实现，并记录实际落地的界面改动、许可边界与验证方式。
@@ -121,5 +121,5 @@
 - `flutter analyze`：无问题。
 - 新增 `test/app/appearance_settings_test.dart`：验证设置面板内主题、卡片色调、卡片密度、按钮回弹开关可切换并写入存储。
 - `test/app/glass_settings_test.dart`：补充 JSON 与内存存储的新字段读写、默认值、迁移断言。
-- 全量 `flutter test`：除仓库按设计不打包 67 首 `.ogg` 导致的 2 个既有失败外，其余测试全部通过。
+- 全量 `flutter test`：除仓库按设计不打包 早期内置曲目 `.ogg` 导致的 2 个既有失败外，其余测试全部通过。
 - Windows `flutter build windows --debug`：构建成功；真机启动后截图检查新版首页与设置面板。

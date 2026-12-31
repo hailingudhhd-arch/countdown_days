@@ -4,6 +4,8 @@
 
 ## 产品演进与各轮整改记录
 
+2026-12-31 Round22 彻底清理早期内置音乐曲库：`bundled_sound_catalog.dart` 仅保留自著 CC0 示例提示音 `assets/audio/library/sample_chime.wav`（显示“示例提示音”），旧可选曲目条目、`.gitignore` 旧 `.ogg` 规则、测试动态分支、工具脚本、许可证说明、历史文档与本说明书 PDF 全部同步；`assets/audio/library/` 仅 `.gitkeep` 与 `sample_chime.wav`，用户本地导入与静音降级保持不变。本地全量 620 项通过、格式/静态分析/覆盖率门槛通过；真机与官方平台验收边界不变。
+
 2026-10-17 控件交互已接入同一开源光学核心：按钮按压、开关和滑杆拖动的真实折射、色散、高光与弹簧已运行检查；修复透明手柄黑角，保留极致透明和鼠标透镜。桌面正式程序与安装包/APK 已同步。平台限制与开源调研见 [液态玻璃开源界面调研记录 ](liquid-glass-open-source-audit.md)，早期本机验证记录未随开源仓库发布。
 
 2026-10-03 边缘折射已进一步接入开源 Snell 模型：扩大有限曲面、统一逻辑像素参数，保留平坦中心与极致透明。边缘折射复核属于早期本机验证记录，未随开源仓库发布；开源组件适配见 [液态玻璃开源界面调研记录 ](liquid-glass-open-source-audit.md)。
@@ -43,9 +45,9 @@
 
 2026-12-26 音乐律动条已重建：由原来的居中镜像波形改为底部对齐的独立均衡器柱，每根柱独立跃动并叠加节拍脉冲，底部细轨道显示真实播放进度；首页全局播放条增加「正在播放」标识。律动只在声音实际播放时运行，暂停、离开应用或关闭音乐律动显示后自动停止定时刷新。
 
-事件还可以导入 MP3、WAV、M4A、AAC 或 OGG 自定义声音（最大 50 MB），编辑页支持试听、更换和移除，倒数卡片可直接播放。内置音频目录登记 2 项：随仓库分发的自著 CC0 示例提示音 `assets/audio/library/sample_chime.wav`（显示为“示例提示音”）与可选的 `暮春.ogg`（显示为“暮春”）。启动时会读取资源清单并把真实可用路径交给选择器；未打包的可选曲目不会出现在列表中，缺失任何内置音频时仍保持静音默认路径并允许本地导入，不会阻止启动或构建。本地导入的声音会复制到私有 `countdown_days/sounds/` 目录。声音播放由随 App 分发的 `media_kit` 音频解码库适配 Windows、Linux、macOS、Android 和 iOS，不依赖 Windows 额外安装 OGG 解码扩展。请只导入你有权使用的音频，应用不会从网络下载歌曲。
+事件还可以导入 MP3、WAV、M4A、AAC 或 OGG 自定义声音（最大 50 MB），编辑页支持试听、更换和移除，倒数卡片可直接播放。内置音频目录仅登记 1 项：随仓库分发的自著 CC0 示例提示音 `assets/audio/library/sample_chime.wav`（显示为“示例提示音”）；早期内置曲库已全部移除。启动时会读取资源清单并把真实可用路径交给选择器；资源缺失时仍保持静音默认路径并允许本地导入，不会阻止启动或构建。本地导入的声音会复制到私有 `countdown_days/sounds/` 目录。声音播放由随 App 分发的 `media_kit` 音频解码库适配 Windows、Linux、macOS、Android 和 iOS，不依赖 Windows 额外安装 OGG 解码扩展。请只导入你有权使用的音频，应用不会从网络下载歌曲。
 
-说明：因版权与仓库体积原因，`.gitignore` 排除了 `assets/audio/library/*.ogg`；`暮春.ogg` 是可选增强项，GitHub 克隆默认只有示例提示音，可自行放入有授权的 `暮春.ogg` 后再打包。自动测试在缺少 `暮春.ogg` 时验证示例提示音可选、可选曲目被隐藏以及清单解析失败时降级为静音；存在该 OGG 时同时验证其资源加载与非空。媒体来源与许可见 [内置音频与示例音频说明](../assets/licenses/AUDIO-NOTICES.md)。
+说明：仓库与构建只包含自著 CC0 示例提示音，不再包含或加载任何旧内置曲目。自动测试验证目录仅 1 项、示例提示音可加载以及清单解析失败时降级为静音。媒体来源与许可见 [内置音频与示例音频说明](../assets/licenses/AUDIO-NOTICES.md)。
 
 试听时会先把内置或刚导入的音频写入系统临时目录，再以文件源交给 App 内置解码器；试听失败、停止或退出编辑页都会清理临时文件，避免大段内存音频流导致桌面或移动端播放器异常退出。
 
@@ -63,7 +65,7 @@
 
 后台运行方面，Windows/Linux/macOS 窗口隐藏或最小化后会继续保留倒数刷新定时器；Android/iOS 退到后台时由系统决定是否暂挂，重新回到前台会用当前真实时间重新计算，不会出现倒数跳停。Android 端已接入系统 `AlarmManager` 到期闹钟、本地通知与自定义声音前台播放服务（需要通知权限；缺少精确闹钟权限时会提示），其他平台尚未接入系统级后台通知。
 
-Windows 版提供标准安装程序：安装时会把完整运行目录、构建产物中的内置音频（默认是 `sample_chime.wav` 示例提示音；若本地构建时提供了可选的 `暮春.ogg` 也会一并包含）和音频解码器一起安装，并创建开始菜单入口；桌面快捷方式可按需勾选。应用右上角的“液态玻璃设置”内提供“开机自启动”开关，默认关闭。开启后会只为当前 Windows 用户登记启动项，关闭会立即移除该项，无需重装或管理员权限。
+Windows 版提供标准安装程序：安装时会把完整运行目录、构建产物中的内置音频（仅 `sample_chime.wav` 示例提示音）和音频解码器一起安装，并创建开始菜单入口；桌面快捷方式可按需勾选。应用右上角的“液态玻璃设置”内提供“开机自启动”开关，默认关闭。开启后会只为当前 Windows 用户登记启动项，关闭会立即移除该项，无需重装或管理员权限。
 
 Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整折射由 Flutter 的开源 Shader 核心负责。已实测的 Intel HD 4000 自动使用兼容 renderer，并保留完整光学与用户保存的开关；设置显示实际后端。已移除不产生模糊或折射的第二套 D3D11/Direct2D/DirectComposition 纯色色调设备，避免重复 GPU 驻留。Windows 高性能 GPU 后端默认关闭，用户仍可在设置中开启并重启生效；渲染适配说明见 [液态玻璃开源界面调研记录 ](liquid-glass-open-source-audit.md)。
 
@@ -119,7 +121,7 @@ Windows DWM 负责系统窗口材质、圆角和标题栏；应用内部完整�
 
 - **设备能力唯一快照**：`DeviceCapabilitySnapshot` 增加键盘 inset/可见性、availableSize 与 `keyboardInset` 变更类型；`AdaptiveDisplayEngine.resolveFromSnapshot` 在软键盘可见时强制单栏；`DeviceCapabilityHost` 改用实际宿主 `LayoutBuilder` 尺寸，修复分屏/测试下过期 MediaQuery 误判平板布局。
 - **工程诊断中心**：Debug/Profile 且 `--dart-define=COUNTDOWN_DIAGNOSTICS=true` 时可从设置打开诊断页，展示能力快照/布局决策、帧耗时、内存分项（主机 `host-rss-only`）、Widget 重建、图片/音频缓存、操作与同步耗时，并支持刷新/复制 JSON；Release 完全 no-op。
-- **首次安装无音频路径**：新增自著 CC0 `assets/audio/library/sample_chime.wav`，`暮春.ogg` 为可选；启动媒体检查不阻塞，`AssetManifest` 过滤缺失项，选择器只显示真实打包项，空时显示静音/本地导入提示。
+- **首次安装无音频路径**：新增自著 CC0 `assets/audio/library/sample_chime.wav`；启动媒体检查不阻塞，`AssetManifest` 过滤缺失项，选择器只显示真实打包项，空时显示静音/本地导入提示。
 - **HarmonyOS 键盘适配**：`FoldableCapabilityService` 接入 `keyboardHeightChange` / `TYPE_KEYBOARD` 计算 `keyboardInsetVp`（不再固定 0），`FoldableLayoutPlanner` 键盘可见时降为单栏；仅 OpenHarmony 5.0.3.135 公共 SDK 未签名 HAP 预检，官方 HarmonyOS 验收仍 blocked。详见 [第十二轮维护报告 ](MAINTENANCE_REPORT_2026-12-30_ROUND12.md)。
 
 2026-12-30 第十三轮（工程可靠性清单审计、同步故障修复、备份不变量与 1k/10k/25k/50k 四档基线）：

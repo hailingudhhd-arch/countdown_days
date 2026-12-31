@@ -14,7 +14,7 @@
 ## 2. 检查时间与 Git 基准
 
 - 检查时间：2026-12-28 15:34（Asia/Shanghai）。
-- 检查开始前 `main` / `origin/main`：`8853fe6`（Keep only the bundled 暮春 audio）；前序 `91a2695`（Add read-only data health check and maintenance baseline）。
+- 检查开始前 `main` / `origin/main`：`8853fe6`（早期内置曲库精简提交（该曲目已在 Round22 彻底移除））；前序 `91a2695`（Add read-only data health check and maintenance baseline）。
 - 上一轮已确认 CI：run `52216079906`（head `8853fe6`），8 个 job 全部 success（仅代表自动化测试与五平台构建）。
 - 本轮改动提交后的 Actions run 以实际推送结果为准。
 
@@ -76,7 +76,7 @@
 - 推送后的 GitHub Actions 五平台构建与依赖审计结果待确认。
 - Windows/Android 的 L2/L3 真实运行、后台切换、闹钟、权限、文件读写与音频焦点仍需在真实设备/模拟器按 [PLATFORM_ACCEPTANCE.md](PLATFORM_ACCEPTANCE.md) 验收。
 - iOS/macOS 签名、公证、安装与原生通信问题按负责人决定延后。
-- 既有发布阻断项仍待人工决策：内置 OGG 音频（当前仅目录保留“暮春”，工作区无实体文件）、Android 正式签名、移动端系统保存/分享入口、`.cdbak` 是否纳入宠物/设置/背景。
+- 既有发布阻断项仍待人工决策：内置 OGG 音频（当前仅目录保留旧内置曲目，工作区无实体文件）、Android 正式签名、移动端系统保存/分享入口、`.cdbak` 是否纳入宠物/设置/背景。
 - 本轮 UI 稳定性验证为 widget 测试级别的连续点击与状态竞态，不等同于真机低性能设备动画/视觉回归。
 
 ## 8. 结论与建议

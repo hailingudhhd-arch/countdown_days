@@ -4,7 +4,7 @@
 审计起始基线：`origin/main` 提交 `5eb602e`（含 Dependabot PR #6 合并提交 `0487187`；PR #6 合并后的 Cross-platform CI run `52882171027` 8/8 success、Data Contract CI run `52882171063` success）  
 当前测试基线：**605 项（604 通过 + 1 项 Windows-only 跳过）**；本轮只修订文档，未改业务代码、依赖或测试。
 
-> 用户看到的“CHANGELOG 仍写未推送”“ROADMAP 仍写 270 项/7 job”“README 仍写 67 首内置 OGG”等内容，经逐项核对属于更早快照或历史报告段落：当前 `main` 的 `README.md` 与 `ROADMAP.md` 顶部已使用 605 项测试 / 2 项内置音频目录的描述，CHANGELOG 的 301 项段落也已标注为历史阶段。本轮仍把残留的过时表述与历史快照边界修完整。
+> 用户看到的“CHANGELOG 仍写未推送”“ROADMAP 仍写 270 项/7 job”“README 仍写旧内置曲库”等内容，经逐项核对属于更早快照或历史报告段落：当前 `main` 的 README 与 ROADMAP 使用最新测试基线与“仅示例提示音”描述；Round22 已把早期内置曲库及可选旧曲目从目录、资源、界面、脚本和文档中彻底移除，当前仅保留自著 CC0 `sample_chime.wav`。本文第 3 节按 Round22 状态更新，其余数字保留 Round18 当时审计口径。
 
 ## 1. P0：远端代码与 CHANGELOG 对账
 
@@ -27,23 +27,17 @@
 - 结论：**测试数量与 CI job 数量不是同一计数**。当前 `ROADMAP.md` 顶部已明确“本地 605 项 / 远端 8 个 job”，并在“当前基线”增加“测试与 CI 口径”条目；历史 270 项/7 job 只保留在 README 的逐日历史快照表中，并已加“历史阶段快照”表头说明。
 - 不再把远端的 8 个 job 写成“8 项测试”，也不把本地 605 项写成“远端 CI 测试数”。
 
-## 3. P0：音频分发核验
+## 3. P0：音频分发核验（Round22 已彻底清理）
 
 | 问题 | 实测证据 |
 | --- | --- |
-| 仓库干净克隆有哪些音频 | `assets/audio/library/` 受版本控制文件只有 `.gitkeep` 与 `sample_chime.wav`；`find assets/audio/library -type f` 无 `暮春.ogg` 或其他 `.ogg`。`sample_chime.wav` 为项目自著 CC0 示例提示音，66,194 字节，SHA-256 见 `assets/licenses/AUDIO-NOTICES.md` |
-| 代码登记几项 | `bundled_sound_catalog.dart` 登记 2 项：`sample_chime.wav`（“示例提示音”）与可选 `暮春.ogg`（“暮春”）；运行时 `resolveAvailableBundledSoundPaths()` 通过 `AssetManifest` 过滤真实打包项 |
-| 干净克隆实际可播放什么 | 1 首：`sample_chime.wav`；`暮春.ogg` 不在仓库构建产物中，选择器不显示该曲目；仍有静音默认路径与本地音频导入 |
-| 何时会出现“暮春” | 仅当用户在本地放入有授权的 `assets/audio/library/暮春.ogg` 并重新构建/打包时才会进入该次构建产物；CI 构建从干净检出开始，不含该文件 |
-| Windows 安装包 | `installer/countdown_days.iss` 打包 `build/windows/x64/runner/Release/*` 整个运行目录；因此默认包含 `sample_chime.wav`，若本地构建前提供 `暮春.ogg` 则一并包含 |
-| 自动化验证 | `test/features/countdowns/presentation/bundled_sound_catalog_test.dart` 断言示例提示音存在、`rootBundle` 可读且 RIFF 头正确；`availability hides missing optional audio and uses sample in clean checkout` 在干净检出断言可用列表仅含示例提示音并验证 `runStartupMediaCheck`；`test/app_test.dart` 按文件是否存在动态断言选择器计数 |
+| 仓库干净克隆有哪些音频 | `assets/audio/library/` 受版本控制文件只有 `.gitkeep` 与 `sample_chime.wav`；无任何 `.ogg`。`sample_chime.wav` 为项目自著 CC0 示例提示音，66,194 字节，SHA-256 见 `assets/licenses/AUDIO-NOTICES.md` |
+| 代码登记几项 | `bundled_sound_catalog.dart` 仅登记 1 项：`sample_chime.wav`（“示例提示音”）；早期内置曲库及所有可选旧曲目已移除，运行时 `resolveAvailableBundledSoundPaths()` 通过 `AssetManifest` 过滤真实打包项 |
+| 干净克隆实际可播放什么 | 仅示例提示音；仍有静音默认路径与本地音频导入 |
+| Windows 安装包 | `installer/countdown_days.iss` 打包 `build/windows/x64/runner/Release/*` 整个运行目录；只包含 `sample_chime.wav`，不会包含任何旧曲库文件 |
+| 自动化验证 | `test/features/countdowns/presentation/bundled_sound_catalog_test.dart` 断言目录/可用路径仅含示例提示音、`rootBundle` 可读且 RIFF 头正确、`runStartupMediaCheck` 返回 `catalogCount=1`/`availableBundledCount=1`/`silentFallbackActive=false`，以及资源清单异常时降级；`test/app_test.dart` 断言选择器固定 1 项 |
 
-- 已修正的过时文档：
-  - `docs/ARCHITECTURE.md`：模块目录说明与第 8 节从“仅暮春 1 首”改为“示例提示音 + 可选暮春 2 项，按 AssetManifest 过滤”。
-  - `docs/PLATFORM_COMPATIBILITY.md`：Linux 产物说明从“内置音频仅暮春”改为“默认含 `sample_chime.wav`，本地存在 `暮春.ogg` 且参与构建时一并打包”。
-  - `README.md`：Windows 安装程序说明从“存在的内置音频暮春”改为“默认 `sample_chime.wav`，本地提供的可选 `暮春.ogg` 一并包含”。
-  - `assets/licenses/AUDIO-NOTICES.md`：保持与实测一致（已为“随仓库 1 + 可选 1”口径）。
-  - `docs/DATA_INTEGRITY_REVIEW.md`、`docs/liquid-glass-open-source-audit.md`：顶部增加历史快照说明，旧 67 首/270 项等只作历史记录。
+- 已在 Round22 修正的文档与脚本：`README.md`、`ROADMAP.md`、`docs/ARCHITECTURE.md`、`docs/DEVELOPMENT.md`、`docs/PRIVACY.md`、`docs/TROUBLESHOOTING.md`、`docs/PLATFORM_COMPATIBILITY.md`、`docs/RELEASE_CHECKLIST.md`、`docs/THIRD_PARTY_NOTICES.md`、`docs/PROJECT_HISTORY.md`、`assets/licenses/AUDIO-NOTICES.md`、历史审计文档，以及 `tool/create_user_manual.py`、`tool/release_check.dart`、`tool/showcase/build_showcase_pdf.py` 与说明书 PDF，统一为“仅内置自著 CC0 示例提示音、旧内置曲库已彻底移除”。
 
 ## 4. P1：`.cdbak` 极端输入测试现状
 

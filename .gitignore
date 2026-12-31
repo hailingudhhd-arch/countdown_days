@@ -45,8 +45,6 @@ Thumbs.db
 *.mobileprovision
 key.properties
 
-# Bundled audio (not redistributed in this repository)
-assets/audio/library/*.ogg
 
 # HarmonyOS native build outputs and local tooling
 harmony_app/.hvigor/

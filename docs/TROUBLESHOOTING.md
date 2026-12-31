@@ -21,7 +21,7 @@
 | 跨设备导入后封面/声音不显示 | [11. 跨设备导入后媒体路径失效](#11-跨设备导入后媒体路径失效) |
 | Android 到期不提醒或没有声音 | [12. Android 到期提醒权限](#12-android-到期提醒权限) |
 | 玻璃效果退回、提示不支持 ShaderFilter | [13. Liquid Glass 回退](#13-liquid-glass-回退) |
-| 克隆仓库后内置音乐为空 | [14. 仓库不包含内置 OGG 音频](#14-仓库不包含内置-ogg-音频) |
+| 编辑页只有示例提示音、看不到旧曲库 | [14. 内置音频仅保留示例提示音](#14-内置音频仅保留示例提示音) |
 | 修改版本/文档后 `tooling_config_test` 失败 | [15. 版本与工具链配置测试失败](#15-版本与工具链配置测试失败) |
 | 完整备份 `.cdbak` 被拒绝或校验失败 | [16. 完整备份校验失败](#16-完整备份校验失败) |
 | 完整备份导入中断、启动后只读保护 | [17. 完整备份导入中断与自动恢复](#17-完整备份导入中断与自动恢复) |
@@ -107,7 +107,7 @@ GitHub Actions 的 Android job 在下载 Gradle 依赖时收到 Maven Central �
    .\scripts\package_windows.ps1 -SkipInstaller
    ```
 
-4. 若安装包未包含内置音乐，请确认本地 `assets/audio/library/` 已有有授权的 `暮春.ogg`，且未混入其他 OGG 文件（仓库不提交该文件）。
+4. 仓库与安装包的内置音频只包含 `assets/audio/library/sample_chime.wav`；旧内置曲库已全部移除，不再从本地目录加载旧曲目。
 
 ## 5. Linux 桌面构建缺少依赖
 
@@ -247,22 +247,21 @@ Android 上事件到期没有通知/声音，或应用提示精确闹钟权限�
 - 若同时出现“检测到内存压力”提示，它不代表 GPU 不兼容，是否关闭重型透镜由用户决定；低配设备建议保留默认低内存设置。
 - 不要通过删除 `glass-settings.v1.json` 之外的系统文件来排障；设置文件损坏时应用会回退默认设置。
 
-## 14. 克隆后缺少可选内置音频“暮春”
+## 14. 内置音频仅保留示例提示音
 
 **现象**
 
-从 GitHub 克隆后，选择器里只有“示例提示音”，看不到“暮春”。
+从 GitHub 克隆或安装正式构建后，编辑页内置音频选择器只有“示例提示音”；早期版本曾出现的旧内置曲库不再显示。
 
 **原因**
 
-`.gitignore` 排除了 `assets/audio/library/*.ogg`。仓库自带自著 CC0 示例提示音 `sample_chime.wav`，`暮春.ogg` 是可选增强文件，默认不存在；`resolveAvailableBundledSoundPaths()` 会按 `AssetManifest` 隐藏任何未真实打包的内置曲目，启动不会失败。
+早期内置曲库已从目录、资源、界面和文档中彻底移除；仓库仅保留自著 CC0 示例提示音 `assets/audio/library/sample_chime.wav`。`resolveAvailableBundledSoundPaths()` 按 `AssetManifest` 过滤真实打包项，资源缺失或清单异常时降级静音，启动不会失败。
 
 **处理**
 
 - 直接使用“示例提示音”，或保持静音运行。
-- 如需“暮春”，将有权使用的 `暮春.ogg` 放入 `assets/audio/library/` 后重新构建；`bundled_sound_catalog_test.dart` 在有该文件时会额外验证非空加载。
-- 或直接在事件编辑页导入本地 MP3/WAV/M4A/AAC/OGG（单文件 ≤ 50 MB），应用会复制到私有 `sounds/` 目录。
-- 不要从未知来源下载音频填入仓库。
+- 在事件编辑页导入本地 MP3/WAV/M4A/AAC/OGG（单文件 ≤ 50 MB），应用会复制到私有 `sounds/` 目录。
+- 不要再向 `assets/audio/library/` 放入旧曲库文件；不要从未知来源下载音频填入仓库。
 
 ## 15. 版本与工具链配置测试失败
 

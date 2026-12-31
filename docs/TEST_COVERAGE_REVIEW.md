@@ -95,8 +95,8 @@ if (diskPaths.isEmpty) {
 }
 ```
 
-- 在 CI/全新克隆中 `assets/audio/library/` 只有 `.gitkeep`，该测试直接通过，导致“发布产物缺少 67 首内置音频”无法被测试拦截；同时在有本地音库的开发机上通过，形成环境差异盲区。
-- 建议：将“音频资产是否存在”变为构建/发布前置校验（按产品策略必须存在则失败，不存在则明确只构建不含内置音库的版本），并让测试在启用 `COUNTDOWN_REQUIRE_BUNDLED_AUDIO=1` 时严格断言 67 个文件/非空/可解码头；不允许默认静默 return。
+- 在 CI/全新克隆中 `assets/audio/library/` 只有 `.gitkeep`，该测试直接通过，导致“发布产物缺少 早期内置音频曲库”无法被测试拦截；同时在有本地音库的开发机上通过，形成环境差异盲区。
+- 建议：将“音频资产是否存在”变为构建/发布前置校验（按产品策略必须存在则失败，不存在则明确只构建不含内置音库的版本），并让测试在启用 `COUNTDOWN_REQUIRE_BUNDLED_AUDIO=1` 时严格断言 早期内置曲目文件/非空/可解码头；不允许默认静默 return。
 
 ### 3.5 其他弱断言/过拟合风险
 
@@ -134,7 +134,7 @@ if (diskPaths.isEmpty) {
 ## 6. 建议新增测试清单（按优先级，附验证价值）
 
 ### P0 级（阻断项回归）
-1. **`bundled_sound_catalog_test` 严格模式**：干净检出/CI 发布模式下断言 67 个 OGG 存在且非空；若产品决定不分发内置音频，则测试断言 UI 不展示不可用曲目，并移除“已打包”文案。要求测试在缺失资源时**失败而非 return**（以构建模式区分）。
+1. **`bundled_sound_catalog_test` 严格模式**：干净检出/CI 发布模式下断言 早期内置 OGG 文件 存在且非空；若产品决定不分发内置音频，则测试断言 UI 不展示不可用曲目，并移除“已打包”文案。要求测试在缺失资源时**失败而非 return**（以构建模式区分）。
 2. **Android release 签名配置测试/CI 步骤**：解析 `build.gradle.kts`/APK `apksigner verify --print-certs`，拒绝 debug 证书；本地无 keystore 时允许 debug 构建但 release CI 必须失败。
 3. **Pet `caredFor` 字段保持**：参数化测试 feed/play/rest，断言 `lastCheckInAt`、`lastInviteAt`、`inviteRewardCount`、`createdCountdownRewards`、`completedCountdownIds` 完全不变；紧接着断言 `canCheckIn == false`（修复 3.1 的错误语义测试）。
 
