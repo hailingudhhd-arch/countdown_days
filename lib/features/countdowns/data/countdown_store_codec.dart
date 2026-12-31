@@ -41,7 +41,22 @@ class CountdownStoreCodec {
       'Countdown store integrity check failed.';
   static const String legacyIntegrityNotAllowedMessage =
       'schemaVersion 1 stores must not contain integrity metadata.';
+  static const String unsupportedSchemaVersionPrefix =
+      'Unsupported countdown schema version';
+  static const Set<String> _storeEnvelopeFields = <String>{
+    'schemaVersion',
+    'integrity',
+    'events',
+  };
+  static const Set<String> _integrityFields = <String>{'algorithm', 'digest'};
   static final RegExp _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
+
+  /// Whether [error] means the payload was written by a newer schema version.
+  /// Callers must fail closed instead of falling back to an older backup or
+  /// overwriting the file in place.
+  static bool isUnsupportedSchemaVersionError(FormatException error) {
+    return error.message.toString().startsWith(unsupportedSchemaVersionPrefix);
+  }
 
   static String encode(List<CountdownEvent> events) {
     final rawEvents = events
@@ -78,9 +93,7 @@ class CountdownStoreCodec {
     if (schemaVersion is! int ||
         (schemaVersion != currentSchemaVersion &&
             schemaVersion != legacySchemaVersion)) {
-      throw FormatException(
-        'Unsupported countdown schema version: $schemaVersion',
-      );
+      throw FormatException('$unsupportedSchemaVersionPrefix: $schemaVersion');
     }
 
     final rawEvents = decoded['events'];
@@ -91,6 +104,7 @@ class CountdownStoreCodec {
         decoded.containsKey('integrity')) {
       throw const FormatException(legacyIntegrityNotAllowedMessage);
     }
+    _rejectUnknownFields(decoded, _storeEnvelopeFields, 'Countdown store');
     var integrityVerified = false;
     if (schemaVersion == currentSchemaVersion) {
       _verifyIntegrity(decoded, rawEvents);
@@ -124,6 +138,13 @@ class CountdownStoreCodec {
         'Countdown store integrity metadata is missing.',
       );
     }
+    for (final key in integrity.keys) {
+      if (!_integrityFields.contains(key)) {
+        throw FormatException(
+          'Countdown store integrity contains unknown field: $key',
+        );
+      }
+    }
     final algorithm = integrity['algorithm'];
     if (algorithm != checksumAlgorithm) {
       throw FormatException(
@@ -138,6 +159,18 @@ class CountdownStoreCodec {
     }
     if (digestFor(rawEvents) != digest) {
       throw const FormatException(integrityFailedMessage);
+    }
+  }
+
+  static void _rejectUnknownFields(
+    Map<dynamic, dynamic> json,
+    Set<String> allowedFields,
+    String owner,
+  ) {
+    for (final key in json.keys) {
+      if (key is! String || !allowedFields.contains(key)) {
+        throw FormatException('$owner contains unknown field: $key');
+      }
     }
   }
 

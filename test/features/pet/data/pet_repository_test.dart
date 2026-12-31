@@ -213,6 +213,80 @@ void main() {
   });
 
   test(
+    'future pet schema fails closed and is not overwritten by save',
+    () async {
+      final repository = newRepository();
+      final first = PetCompanion.starter(DateTime(2026, 8, 21))
+          .copyWith(name: '第一版', coins: 10);
+      final second = first.copyWith(name: '第二版', coins: 20);
+      final third = first.copyWith(name: '第三版', coins: 30);
+      await repository.save(first);
+      await repository.save(second);
+      final primary = primaryFile();
+      final backup = backupFile();
+      final futurePayload = jsonEncode(<String, Object?>{
+        ...second.toJson(),
+        'schemaVersion': 99,
+        'futurePetField': true,
+      });
+      await primary.writeAsString(futurePayload, flush: true);
+      final backupBefore = await backup.readAsString();
+
+      await expectLater(
+        repository.load(),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            contains('Unsupported pet companion schema version: 99'),
+          ),
+        ),
+      );
+      expect(await primary.readAsString(), futurePayload);
+      expect(await backup.readAsString(), backupBefore);
+
+      await expectLater(repository.save(third), throwsFormatException);
+      expect(await primary.readAsString(), futurePayload);
+      expect(await backup.readAsString(), backupBefore);
+      expect(await File('${primary.path}.corrupt').exists(), isFalse);
+      expect(await temporaryFile().exists(), isFalse);
+    },
+  );
+
+  test('future pet schema in backup or temporary blocks save intact', () async {
+    final repository = newRepository();
+    final first = PetCompanion.starter(DateTime(2026, 8, 21))
+        .copyWith(name: '第一版', coins: 10);
+    final second = first.copyWith(name: '第二版', coins: 20);
+    final third = first.copyWith(name: '第三版', coins: 30);
+    await repository.save(first);
+    await repository.save(second);
+    final primary = primaryFile();
+    final backup = backupFile();
+    final futurePayload = jsonEncode(<String, Object?>{
+      ...second.toJson(),
+      'schemaVersion': 99,
+    });
+    final primaryBefore = await primary.readAsString();
+
+    await backup.writeAsString(futurePayload, flush: true);
+    expect((await repository.load())!.name, '第二版');
+    await expectLater(repository.save(third), throwsFormatException);
+    expect(await primary.readAsString(), primaryBefore);
+    expect(await backup.readAsString(), futurePayload);
+
+    await backup.delete();
+    await repository.save(second);
+    final backupAfter = await backup.readAsString();
+    await temporaryFile().writeAsString(futurePayload, flush: true);
+    await expectLater(repository.save(third), throwsFormatException);
+    expect(await primary.readAsString(), primaryBefore);
+    expect(await backup.readAsString(), backupAfter);
+    expect(await temporaryFile().readAsString(), futurePayload);
+    expect((await repository.load())!.name, '第二版');
+  });
+
+  test(
     'serializes concurrent loads and saves without corrupting state',
     () async {
       final repository = newRepository();

@@ -204,4 +204,84 @@ void main() {
     await store.saveHighPerformanceGpuEnabled(false);
     expect(await store.loadHighPerformanceGpuEnabled(), isFalse);
   });
+  test('future settings schema fails closed and is not overwritten', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'countdown-glass-future-',
+    );
+    addTearDown(() async {
+      if (await temporaryDirectory.exists()) {
+        await temporaryDirectory.delete(recursive: true);
+      }
+    });
+    final settingsDirectory = Directory(
+      '${temporaryDirectory.path}${Platform.pathSeparator}countdown_days',
+    );
+    await settingsDirectory.create(recursive: true);
+    final settingsFile = File(
+      '${settingsDirectory.path}${Platform.pathSeparator}glass-settings.v1.json',
+    );
+    const futurePayload =
+        '{"schemaVersion":99,"transparency":0.25,"futureField":true}';
+    await settingsFile.writeAsString(futurePayload, flush: true);
+    await File('${settingsFile.path}.bak')
+        .writeAsString('{"schemaVersion":2,"transparency":0.4}', flush: true);
+    final backupBefore = await File('${settingsFile.path}.bak').readAsString();
+
+    final store = JsonFileGlassSettingsStore(
+      directoryProvider: () async => temporaryDirectory,
+    );
+    // The future primary is treated as unreadable (falling back to the older
+    // backup for display) and every write is refused without touching files.
+    expect(await store.loadTransparency(), closeTo(0.4, 0.0001));
+    await expectLater(
+      store.saveTransparency(0.8),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          contains('Unsupported glass settings schema version: 99'),
+        ),
+      ),
+    );
+    expect(await settingsFile.readAsString(), futurePayload);
+    expect(await File('${settingsFile.path}.bak').readAsString(), backupBefore);
+    expect(await File('${settingsFile.path}.tmp').exists(), isFalse);
+    expect(await File('${settingsFile.path}.corrupt').exists(), isFalse);
+  });
+
+  test('repeated corrupt settings archive every damaged copy', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'countdown-glass-archives-',
+    );
+    addTearDown(() async {
+      if (await temporaryDirectory.exists()) {
+        await temporaryDirectory.delete(recursive: true);
+      }
+    });
+    final settingsDirectory = Directory(
+      '${temporaryDirectory.path}${Platform.pathSeparator}countdown_days',
+    );
+    await settingsDirectory.create(recursive: true);
+    final settingsFile = File(
+      '${settingsDirectory.path}${Platform.pathSeparator}glass-settings.v1.json',
+    );
+    final store = JsonFileGlassSettingsStore(
+      directoryProvider: () async => temporaryDirectory,
+    );
+    await store.saveTransparency(0.4);
+    await settingsFile.writeAsString('{first corrupt', flush: true);
+    await store.saveTransparency(0.6);
+    await settingsFile.writeAsString('{second corrupt', flush: true);
+    await store.saveTransparency(0.8);
+
+    expect(
+      await File('${settingsFile.path}.corrupt').readAsString(),
+      '{first corrupt',
+    );
+    expect(
+      await File('${settingsFile.path}.corrupt.1').readAsString(),
+      '{second corrupt',
+    );
+    expect(await store.loadTransparency(), closeTo(0.8, 0.0001));
+  });
 }

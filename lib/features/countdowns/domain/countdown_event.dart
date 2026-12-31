@@ -6,6 +6,40 @@ const Object _soundPathNotProvided = Object();
 const Object _soundNameNotProvided = Object();
 const Object _milestonesNotProvided = Object();
 
+// Mirrors shared_contracts/schemas/countdown-event.schema.json: the contract
+// forbids additional properties, so silently dropping unknown fields on load
+// would make a read/save round-trip lossy.
+const Set<String> _eventJsonFields = <String>{
+  'id',
+  'title',
+  'targetAt',
+  'allDay',
+  'repeatRule',
+  'emoji',
+  'colorValue',
+  'isPinned',
+  'createdAt',
+  'note',
+  'startAt',
+  'coverImagePath',
+  'soundPath',
+  'soundName',
+  'milestones',
+};
+const Set<String> _milestoneJsonFields = <String>{'label', 'targetAt'};
+
+void _rejectUnknownJsonFields(
+  Map<String, dynamic> json,
+  Set<String> allowedFields,
+  String owner,
+) {
+  for (final key in json.keys) {
+    if (!allowedFields.contains(key)) {
+      throw FormatException('$owner contains unknown field: $key');
+    }
+  }
+}
+
 /// A dated checkpoint on the way to a one-off countdown's target.
 ///
 /// Milestones are intentionally small plain values so they serialize cleanly
@@ -18,6 +52,7 @@ class CountdownMilestone {
     bool allDay = false,
     bool normalizeTimeZone = false,
   }) {
+    _rejectUnknownJsonFields(json, _milestoneJsonFields, 'Countdown milestone');
     final rawLabel = json['label'];
     if (rawLabel is! String) {
       throw const FormatException('milestone label must be a string');
@@ -218,6 +253,7 @@ class CountdownEvent {
     Map<String, dynamic> json, {
     required bool normalizeTimeZone,
   }) {
+    _rejectUnknownJsonFields(json, _eventJsonFields, 'Countdown event');
     final repeatRuleName = _readString(json, 'repeatRule');
     final RepeatRule repeatRule;
     try {

@@ -23,9 +23,16 @@ abstract interface class AppBackgroundStore {
 }
 
 class FileAppBackgroundStore implements AppBackgroundStore {
-  FileAppBackgroundStore({Future<Directory> Function()? directoryProvider})
-    : _directoryProvider =
-          directoryProvider ?? getCountdownApplicationSupportDirectory;
+  FileAppBackgroundStore({
+    Future<Directory> Function()? directoryProvider,
+    this.afterTemporaryWritten,
+    this.afterTargetReplaced,
+  }) : _directoryProvider =
+           directoryProvider ?? getCountdownApplicationSupportDirectory;
+
+  /// Test hooks used to inject read-back verification failures.
+  final Future<void> Function(File temporary)? afterTemporaryWritten;
+  final Future<void> Function(File target)? afterTargetReplaced;
 
   static const _safeExtensions = <String>{'jpg', 'jpeg', 'png'};
 
@@ -56,7 +63,10 @@ class FileAppBackgroundStore implements AppBackgroundStore {
     await _deleteQuietly(temporary);
     try {
       await temporary.writeAsBytes(bytes, flush: true);
-      if (await temporary.length() != bytes.length) {
+      await afterTemporaryWritten?.call(temporary);
+      final persistedTemporary = await temporary.readAsBytes();
+      if (persistedTemporary.length != bytes.length ||
+          !_bytesEqual(persistedTemporary, bytes)) {
         throw const FileSystemException('背景图片临时文件回读校验失败。');
       }
       if (await target.exists()) {
@@ -85,6 +95,19 @@ class FileAppBackgroundStore implements AppBackgroundStore {
           rethrow;
         }
       }
+      await afterTargetReplaced?.call(target);
+      final persistedTarget = await target.readAsBytes();
+      if (persistedTarget.length != bytes.length ||
+          !_bytesEqual(persistedTarget, bytes)) {
+        try {
+          if (await backup.exists()) {
+            await backup.copy(target.path);
+          }
+        } on Object {
+          // Keep the verification failure; the backup remains recoverable.
+        }
+        throw const FileSystemException('背景图片写入回读校验失败。');
+      }
     } on Object {
       await _deleteQuietly(temporary);
       rethrow;
@@ -103,6 +126,15 @@ class FileAppBackgroundStore implements AppBackgroundStore {
       await _deleteQuietly(File('${stale.path}.bak'));
     }
     return File(target.path).absolute.path;
+  }
+
+  static bool _bytesEqual(List<int> left, List<int> right) {
+    for (var index = 0; index < left.length; index++) {
+      if (left[index] != right[index]) {
+        return false;
+      }
+    }
+    return true;
   }
 
   static void _validateBytes(List<int> bytes) {

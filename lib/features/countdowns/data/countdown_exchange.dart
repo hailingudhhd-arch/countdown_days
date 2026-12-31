@@ -296,7 +296,9 @@ class CountdownExchange {
         errors.add(
           CountdownImportIssue(
             severity: CountdownImportIssueSeverity.error,
-            message: '第 ${index + 1} 条事件字段或日期格式无效：${error.message}',
+            message:
+                '第 ${index + 1} 条事件字段或日期格式无效：'
+                '${_friendlyEventParseError(error)}',
             eventIndex: index,
           ),
         );
@@ -556,6 +558,19 @@ class CountdownExchange {
     ].join('|');
   }
 
+  static String _friendlyEventParseError(FormatException error) {
+    final message = error.message.toString();
+    if (message.startsWith('Countdown event contains unknown field')) {
+      return '事件包含当前版本不支持的未知字段：'
+          '${message.split(':').last.trim()}。';
+    }
+    if (message.startsWith('Countdown milestone contains unknown field')) {
+      return '里程碑包含当前版本不支持的未知字段：'
+          '${message.split(':').last.trim()}。';
+    }
+    return message;
+  }
+
   static String _friendlyEnvelopeError(FormatException error) {
     final message = error.message;
     if (message == CountdownStoreCodec.legacyIntegrityNotAllowedMessage) {
@@ -572,6 +587,16 @@ class CountdownExchange {
     }
     if (message == 'Countdown store events must be a list.') {
       return 'events 字段必须是数组。';
+    }
+    if (message.startsWith('Countdown store contains unknown field')) {
+      return '文件包含当前版本不支持的未知字段：'
+          '${message.split(':').last.trim()}。';
+    }
+    if (message.startsWith(
+      'Countdown store integrity contains unknown field',
+    )) {
+      return 'integrity 包含当前版本不支持的未知字段：'
+          '${message.split(':').last.trim()}。';
     }
     if (message == 'Countdown store integrity metadata is missing.') {
       return 'schemaVersion 2 文件缺少 integrity 完整性摘要。';

@@ -234,4 +234,84 @@ void main() {
       throwsArgumentError,
     );
   });
+  test('temporary read-back verifies content, not just length, and keeps old image', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'countdown-background-temp-verify-',
+    );
+    addTearDown(() async {
+      if (await temporaryDirectory.exists()) {
+        await temporaryDirectory.delete(recursive: true);
+      }
+    });
+    final setup = FileAppBackgroundStore(
+      directoryProvider: () async => temporaryDirectory,
+    );
+    final path = await setup.save(bytes: <int>[1, 2, 3, 4], extension: 'png');
+    final backupPath = '$path.bak';
+    await File(backupPath).writeAsBytes(<int>[9, 9, 9, 9]);
+    final backupBefore = await File(backupPath).readAsBytes();
+    final hooked = FileAppBackgroundStore(
+      directoryProvider: () async => temporaryDirectory,
+      afterTemporaryWritten: (temporary) async {
+        await temporary.writeAsBytes(<int>[7, 7, 7, 7], flush: true);
+      },
+    );
+
+    await expectLater(
+      () => hooked.save(bytes: <int>[5, 6, 7, 8], extension: 'png'),
+      throwsA(
+        isA<FileSystemException>().having(
+          (error) => error.message,
+          'message',
+          '背景图片临时文件回读校验失败。',
+        ),
+      ),
+    );
+    expect(await File(path).readAsBytes(), <int>[1, 2, 3, 4]);
+    expect(await File(backupPath).readAsBytes(), backupBefore);
+    expect(await File('$path.tmp').exists(), isFalse);
+  });
+
+  test(
+    'target read-back failure restores the previous image from backup',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'countdown-background-target-verify-',
+      );
+      addTearDown(() async {
+        if (await temporaryDirectory.exists()) {
+          await temporaryDirectory.delete(recursive: true);
+        }
+      });
+      final setup = FileAppBackgroundStore(
+        directoryProvider: () async => temporaryDirectory,
+      );
+      final path = await setup.save(bytes: <int>[1, 2, 3], extension: 'png');
+      await setup.save(bytes: <int>[4, 5, 6], extension: 'png');
+      var injected = false;
+      final hooked = FileAppBackgroundStore(
+        directoryProvider: () async => temporaryDirectory,
+        afterTargetReplaced: (target) async {
+          if (!injected) {
+            injected = true;
+            await target.writeAsBytes(<int>[9, 9, 9], flush: true);
+          }
+        },
+      );
+
+      await expectLater(
+        () => hooked.save(bytes: <int>[7, 8, 9], extension: 'png'),
+        throwsA(
+          isA<FileSystemException>().having(
+            (error) => error.message,
+            'message',
+            '背景图片写入回读校验失败。',
+          ),
+        ),
+      );
+      expect(await File(path).readAsBytes(), <int>[4, 5, 6]);
+      expect(await File('$path.bak').readAsBytes(), <int>[4, 5, 6]);
+      expect(await File('$path.tmp').exists(), isFalse);
+    },
+  );
 }

@@ -62,6 +62,9 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
           directoryProvider ?? getCountdownApplicationSupportDirectory;
 
   static const _fileName = 'glass-settings.v1.json';
+  static const _maximumSchemaVersion = 2;
+  static const _unsupportedSchemaVersionPrefix =
+      'Unsupported glass settings schema version';
 
   final Future<Directory> Function() _directoryProvider;
   Future<void> _writeQueue = Future<void>.value();
@@ -230,9 +233,10 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
 
   Future<void> _update(Map<String, Object?> updates) {
     final operation = _writeQueue.then((_) async {
+      final file = await _file(createDirectory: true);
+      await _ensureNoFutureSchemaVersion(file);
       final existing = await _readSettingsFile();
       existing.addAll(updates);
-      final file = await _file(createDirectory: true);
       await _writeSettingsFile(
         file,
         jsonEncode(<String, Object?>{...existing, 'schemaVersion': 2}),
@@ -258,9 +262,17 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
         return null;
       }
       final decoded = jsonDecode(await file.readAsString());
-      return decoded is Map<String, dynamic>
-          ? Map<String, dynamic>.from(decoded)
-          : null;
+      if (decoded is! Map<String, dynamic>) {
+        return null;
+      }
+      final schemaVersion = decoded['schemaVersion'];
+      if (schemaVersion != null &&
+          (schemaVersion is! int ||
+              schemaVersion < 1 ||
+              schemaVersion > _maximumSchemaVersion)) {
+        return null;
+      }
+      return Map<String, dynamic>.from(decoded);
     } on FormatException {
       return null;
     } on FileSystemException {
@@ -271,7 +283,6 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
   Future<void> _writeSettingsFile(File file, String payload) async {
     final temporary = File('${file.path}.tmp');
     final backup = File('${file.path}.bak');
-    final corrupt = File('${file.path}.corrupt');
     try {
       await deleteTemporaryArtifactQuietly(temporary);
       await temporary.writeAsString(payload, flush: true);
@@ -285,12 +296,11 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
           }
           await file.copy(backup.path);
         } else {
-          // Preserve a damaged primary instead of silently overwriting it or
-          // replacing a potentially valid backup with corrupt bytes.
-          if (await corrupt.exists()) {
-            await corrupt.delete();
+          // Preserve a damaged primary with the same unique suffix policy as
+          // event/pet storage instead of overwriting an earlier archive.
+          if (!await preserveDamagedRegularFile(file)) {
+            throw const FileSystemException('损坏的玻璃设置文件无法归档。');
           }
-          await file.copy(corrupt.path);
         }
       }
       try {
@@ -315,9 +325,46 @@ class JsonFileGlassSettingsStore implements GlassSettingsStore {
           rethrow;
         }
       }
+      final persisted = await file.readAsString();
+      if (persisted != payload) {
+        throw const FileSystemException('玻璃设置写入回读校验失败。');
+      }
     } on Object {
       await deleteTemporaryArtifactQuietly(temporary);
       rethrow;
+    }
+  }
+
+  Future<int?> _futureSchemaVersionIn(File file) async {
+    try {
+      final type = await FileSystemEntity.type(file.path, followLinks: false);
+      if (type != FileSystemEntityType.file) {
+        return null;
+      }
+      final raw = await file.readAsString();
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final version = decoded['schemaVersion'];
+        if (version is int && version > _maximumSchemaVersion) {
+          return version;
+        }
+      }
+    } on Object {
+      // Malformed files follow the existing corruption-preservation paths.
+    }
+    return null;
+  }
+
+  Future<void> _ensureNoFutureSchemaVersion(File file) async {
+    for (final candidate in <File>[
+      file,
+      File('${file.path}.bak'),
+      File('${file.path}.tmp'),
+    ]) {
+      final version = await _futureSchemaVersionIn(candidate);
+      if (version != null) {
+        throw FormatException('$_unsupportedSchemaVersionPrefix: $version');
+      }
     }
   }
 

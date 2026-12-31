@@ -30,9 +30,16 @@ class JsonFileCountdownRepository implements CountdownRepository {
   JsonFileCountdownRepository({
     CountdownDirectoryProvider? directoryProvider,
     DateTime Function()? clock,
+    this.afterTemporaryWritten,
+    this.afterPrimaryReplaced,
   }) : _directoryProvider =
            directoryProvider ?? getCountdownApplicationSupportDirectory,
        _clock = clock ?? DateTime.now;
+
+  /// Test hooks used to inject read-back verification failures after the
+  /// temporary file is flushed or after it is renamed over the primary file.
+  final Future<void> Function(File temporary)? afterTemporaryWritten;
+  final Future<void> Function(File primary)? afterPrimaryReplaced;
 
   /// Schema written by this build. Version 1 stores remain readable and are
   /// upgraded atomically on the next successful save.
@@ -67,7 +74,12 @@ class JsonFileCountdownRepository implements CountdownRepository {
         final validated = await _readValidated(files.primary);
         _markPrimaryValidated(validated.validation);
         return validated.events;
-      } on FormatException {
+      } on FormatException catch (error) {
+        // A store written by a newer schema is not corruption: fail closed
+        // instead of showing stale backup data or overwriting it on save.
+        if (CountdownStoreCodec.isUnsupportedSchemaVersionError(error)) {
+          rethrow;
+        }
         _clearPrimaryValidation();
         if (await files.backup.exists()) {
           final validated = await _readValidated(files.backup);
@@ -116,19 +128,51 @@ class JsonFileCountdownRepository implements CountdownRepository {
     final files = await _files(createDirectory: true);
     final payload = CountdownStoreCodec.encode(events);
 
+    // A leftover temporary file would be deleted below, and a missing primary
+    // would let the replace path bypass rotation, so guard those two cheaply.
+    // Existing primary/backup files are checked only when validation rejects
+    // them, keeping the normal save path free of extra full-file reads.
+    await _checkNoFutureSchemaVersion(files.temporary);
+    final hasPendingTemporary =
+        await FileSystemEntity.type(files.temporary.path, followLinks: false) ==
+        FileSystemEntityType.file;
+    if (!await files.primary.exists()) {
+      await _checkNoFutureSchemaVersion(files.backup);
+    } else if (hasPendingTemporary) {
+      // The pending temporary may be the only current-schema recovery copy;
+      // do not overwrite it when the primary belongs to a newer schema.
+      await _checkNoFutureSchemaVersion(files.primary);
+    }
+
     try {
       // A leftover temp entry may be a symlink or a directory. Remove a
       // regular file/link first so writes never follow an existing link, while
       // a directory still fails and is reported instead of being wiped.
       await deleteTemporaryArtifactQuietly(files.temporary);
       await files.temporary.writeAsString(payload, flush: true);
+      await afterTemporaryWritten?.call(files.temporary);
+      final temporaryPayload = await files.temporary.readAsString();
+      if (temporaryPayload != payload) {
+        throw const FileSystemException(
+          'Countdown store temporary write verification failed.',
+        );
+      }
+      CountdownStoreCodec.decode(temporaryPayload);
       if (await files.primary.exists()) {
         await _rotatePrimaryToBackup(files);
       }
 
       await files.temporary.rename(files.primary.path);
+      await afterPrimaryReplaced?.call(files.primary);
+      final persistedPayload = await files.primary.readAsString();
+      if (persistedPayload != payload) {
+        throw const FileSystemException(
+          'Countdown store persisted write verification failed.',
+        );
+      }
+      CountdownStoreCodec.decode(persistedPayload);
       _markPrimaryValidated(
-        await _validationForPayload(files.primary, payload),
+        await _validationForPayload(files.primary, persistedPayload),
       );
       if (!await files.backup.exists()) {
         _clearBackupValidation();
@@ -150,6 +194,7 @@ class JsonFileCountdownRepository implements CountdownRepository {
       _primaryValidation,
     );
     if (primaryValidation == null) {
+      await _checkNoFutureSchemaVersion(files.primary);
       _clearPrimaryValidation();
       if (!await preserveDamagedRegularFile(files.primary)) {
         throw const FileSystemException(
@@ -167,6 +212,7 @@ class JsonFileCountdownRepository implements CountdownRepository {
         _backupValidation,
       );
       if (backupValidation == null) {
+        await _checkNoFutureSchemaVersion(files.backup);
         _clearBackupValidation();
         if (!await preserveDamagedRegularFile(files.backup)) {
           throw const FileSystemException(
@@ -198,6 +244,11 @@ class JsonFileCountdownRepository implements CountdownRepository {
     // a symlink here could promote an external file into the active store.
     if (await FileSystemEntity.type(files.temporary.path, followLinks: false) !=
         FileSystemEntityType.file) {
+      return null;
+    }
+    // Never rotate a future-schema primary into `.bak` or archive it as
+    // corrupt while a pending temporary file exists.
+    if (await _futureSchemaVersionIn(files.primary) != null) {
       return null;
     }
 
@@ -251,6 +302,37 @@ class JsonFileCountdownRepository implements CountdownRepository {
 
   void _clearBackupValidation() {
     _backupValidation = null;
+  }
+
+  Future<int?> _futureSchemaVersionIn(File file) async {
+    try {
+      final type = await FileSystemEntity.type(file.path, followLinks: false);
+      if (type != FileSystemEntityType.file) {
+        return null;
+      }
+      final raw = await file.readAsString();
+      final normalized = raw.startsWith('\uFEFF') ? raw.substring(1) : raw;
+      final decoded = jsonDecode(normalized);
+      if (decoded is Map) {
+        final version = decoded['schemaVersion'];
+        if (version is int && version > currentSchemaVersion) {
+          return version;
+        }
+      }
+    } on Object {
+      // Malformed or unreadable files are handled by the normal recovery and
+      // corruption-preservation paths; only a valid future version blocks IO.
+    }
+    return null;
+  }
+
+  Future<void> _checkNoFutureSchemaVersion(File file) async {
+    final version = await _futureSchemaVersionIn(file);
+    if (version != null) {
+      throw FormatException(
+        '${CountdownStoreCodec.unsupportedSchemaVersionPrefix}: $version',
+      );
+    }
   }
 
   Future<_FileSignature?> _signature(File file) async {
@@ -337,7 +419,30 @@ class JsonFileCountdownRepository implements CountdownRepository {
     _RepositoryFiles files,
   ) async {
     try {
-      if (await files.primary.exists() || !await files.backup.exists()) {
+      if (await _futureSchemaVersionIn(files.primary) != null) {
+        return;
+      }
+      final primaryType = await FileSystemEntity.type(
+        files.primary.path,
+        followLinks: false,
+      );
+      if (primaryType == FileSystemEntityType.file) {
+        try {
+          await _read(files.primary);
+          // A valid primary written by this save (or still untouched) must
+          // never be replaced by an older backup after a late failure.
+          return;
+        } on Object {
+          if (!await preserveDamagedRegularFile(files.primary)) {
+            return;
+          }
+          await files.primary.delete();
+        }
+      } else if (primaryType != FileSystemEntityType.notFound) {
+        // A directory or symlink at the primary path is not ours to replace.
+        return;
+      }
+      if (!await files.backup.exists()) {
         return;
       }
       final backupPayload = await files.backup.readAsString();

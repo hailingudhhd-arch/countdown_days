@@ -2280,13 +2280,21 @@ class FullBackupService {
           )
           .toList(growable: false),
     };
+    final expected = jsonEncode(payload);
     final temporary = File('${file.path}.tmp');
     try {
-      await temporary.writeAsString(jsonEncode(payload), flush: true);
+      await deleteTemporaryArtifactQuietly(temporary);
+      await temporary.writeAsString(expected, flush: true);
+      if (await temporary.readAsString() != expected) {
+        throw const FileSystemException('完整备份事务日志临时文件回读校验失败。');
+      }
       if (await file.exists()) {
         await file.delete();
       }
       await temporary.rename(file.path);
+      if (await file.readAsString() != expected) {
+        throw const FileSystemException('完整备份事务日志写入回读校验失败。');
+      }
     } on Object {
       await deleteTemporaryArtifactQuietly(temporary);
       rethrow;
@@ -3834,13 +3842,21 @@ class FullBackupService {
           )
           .toList(growable: false),
     };
+    final expected = jsonEncode(payload);
     final temporary = File('${file.path}.tmp');
     try {
-      await temporary.writeAsString(jsonEncode(payload), flush: true);
+      await deleteTemporaryArtifactQuietly(temporary);
+      await temporary.writeAsString(expected, flush: true);
+      if (await temporary.readAsString() != expected) {
+        throw const FileSystemException('完整备份事务日志临时文件回读校验失败。');
+      }
       if (await file.exists()) {
         await file.delete();
       }
       await temporary.rename(file.path);
+      if (await file.readAsString() != expected) {
+        throw const FileSystemException('完整备份事务日志写入回读校验失败。');
+      }
     } on Object {
       await deleteTemporaryArtifactQuietly(temporary);
       rethrow;
@@ -4059,6 +4075,16 @@ class FullBackupService {
     }
     if (message == 'Countdown store events must be a list.') {
       return 'events 字段必须是数组。';
+    }
+    if (message.startsWith('Countdown store contains unknown field')) {
+      return '事件数据包含当前版本不支持的未知字段：'
+          '${message.split(':').last.trim()}。';
+    }
+    if (message.startsWith(
+      'Countdown store integrity contains unknown field',
+    )) {
+      return '事件数据的 integrity 包含当前版本不支持的未知字段：'
+          '${message.split(':').last.trim()}。';
     }
     if (message == CountdownStoreCodec.legacyIntegrityNotAllowedMessage) {
       return 'schemaVersion 1 文件不应包含 integrity 字段。';
