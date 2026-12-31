@@ -6,7 +6,7 @@
 
 2026-12-31 Round23 README 功能导航图：仅改 README 与 CHANGELOG，增加按目标定位实际入口的 Mermaid 导航图并补充“选择恢复源”说明；提交 `be7a804` 的 Cross-platform CI run `52959063543` 8/8 success、Data Contract CI run `52959063597` success。
 
-2026-12-31 Round24 全项目工程质量审计（P0 收口）：完成本地/远端 `be7a804` 对账、第二批整改祖先核验、CI #46（run `52442898962`）macOS/iOS runner 未分配证据复盘；统一 README/ROADMAP/CHANGELOG/TEST_REPORT/TEST_HISTORY 当前 622 项（621 通过 + 1 跳过）基线；新增 CI 配置防回归与文档基线一致性 2 项测试；审计报告 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md` 记录 P1-1 恢复前安全快照/原子替换窗口、P1-2 移动端导出分享与回读校验缺口，P1-3 `.cdbak` 审计通过；本地覆盖率核心 91.28%/存储 85.17%/导入导出 85.92%/整体 86.63%，契约与架构审计通过；真机/签名/Wear/官方 HarmonyOS 仍 blocked。
+2026-12-31 Round24 全项目工程质量审计（P0 收口）：完成本地/远端 `be7a804` 对账、第二批整改祖先核验、CI #46（run `52442898962`）macOS/iOS runner 未分配证据复盘；统一 README/ROADMAP/CHANGELOG/TEST_REPORT/TEST_HISTORY 当前 622 项（621 通过 + 1 跳过）基线；新增 CI 配置防回归与文档基线一致性 2 项测试；审计报告 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md` 记录 P1-1 恢复前安全快照/原子替换窗口、P1-2 移动端导出分享与回读校验缺口，P1-3 `.cdbak` 审计通过；本地覆盖率核心 91.28%/存储 85.17%/导入导出 85.92%/整体 86.63%，契约与架构审计通过；提交 `8b83bd6` 的 Cross-platform CI run `52963378084` 8/8 success、Data Contract CI run `52963378042` success；真机/签名/Wear/官方 HarmonyOS 仍 blocked。
 
 2026-12-31 Round22 彻底清理早期内置音乐曲库：`bundled_sound_catalog.dart` 仅保留自著 CC0 示例提示音 `assets/audio/library/sample_chime.wav`（显示“示例提示音”），旧可选曲目条目、`.gitignore` 旧 `.ogg` 规则、测试动态分支、工具脚本、许可证说明、历史文档与本说明书 PDF 全部同步；`assets/audio/library/` 仅 `.gitkeep` 与 `sample_chime.wav`，用户本地导入与静音降级保持不变。本地全量 620 项通过、格式/静态分析/覆盖率门槛通过；提交 `b6e7114` 的 Cross-platform CI run `52947521418` 8/8 success、Data Contract CI run `52947521358` success；真机与官方平台验收边界不变。
 

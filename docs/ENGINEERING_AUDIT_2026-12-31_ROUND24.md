@@ -150,9 +150,11 @@
 - `python3 shared_contracts/scripts/verify_compat_vectors.py`：15 项通过。
 - `dart tool/audit/architecture_audit.dart`：75 文件 / 215 imports / 0 违规 / 2 已知循环 / 0 新增循环。
 
-### 远端 CI（Round24 提交推送后补记）
+### 远端 CI（提交 `8b83bd6`）
 
-- 待推送后记录 Cross-platform CI 与 Data Contract and HarmonyOS Native CI 的 run ID、结论与 job 结果；不以本地结果替代远端记录。
+- Cross-platform CI run `52963378084`：**success**，8/8 job 全部成功（quality 621 通过 + 1 跳过、dependency audit、Android APK、Linux、Windows ZIP/安装包、macOS、iOS 模拟器、summary）。
+- Data Contract and HarmonyOS Native CI run `52963378042`：**success**（共享契约、设计 Token 与 HarmonyOS 静态检查通过；OpenHarmony 预检与官方设备 job 按设计 skipped）。
+- 链接：`https://github.com/hailingudhhd-arch/countdown_days/actions/runs/52963378084` 与 `https://github.com/hailingudhhd-arch/countdown_days/actions/runs/52963378042`。
 
 ## 9. 未完成事项与验证限制
 
