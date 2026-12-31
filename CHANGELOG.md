@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### 全项目 48 项工程质量审计与统一整改清单（Round25，仅审计/文档）
+
+- 按用户给出的 12 个审计领域、48 项最终整改清单完成全仓审计，逐项输出“通过 / 部分通过 / 阻塞”状态、代码/测试证据与未完成项；报告见 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md`（原始清单第 12 领域仅列编号 48、无编号 47，本报告拆为 47 文档/代码/CI 对账与 48 实际安装包/发布候选对账，未新增功能需求）。
+- 审计结论：36 项通过、11 项部分通过、1 项阻塞。唯一未收口 P0 为 **P0-1 数据恢复中心**：缺少恢复前独立安全快照（当前仅内存 `originals` + `.corrupt` 归档），`_atomicReplaceBytes` / `_writeJsonAtomically` 仍为先删后改名（`data_health_repair.dart:1055-1088`）；按用户“先审计、后按依赖分批”的要求，本轮不改业务代码与测试，列为下一轮第 1 批。
+- 已确认 Round24 P0 仍成立且无新增 P0：`main` / `origin/main` 基线 `7fc74e1` 同步、90 commits、工作区干净；第二批整改祖先链与 CI #46 runner 环境结论沿用；**补齐全部 29 条历史 CI 失败结案**（21 条主线历史提交：19 条早期迭代已修复 + #46 环境 + `b403da3` README 模板占位标识字面量触发守卫并由 `3b1e6d3` 修复；8 条依赖 PR 提交均关闭/合并/被主线替代；另有 4 条 cancelled 为 PR/重复触发取消），当前主线无未结失败。
+- P1 清单：P1-1 移动端导出缺系统分享入口、原生写入后完整性回读与大文件/中断专项测试；P1-2 Android 闹钟/通知缺少 JVM/仪器化测试与模拟器/真机证据；P1-3 Kotlin/ArkTS 运行时契约对拍、Wear OS 编译/模拟器、官方 HarmonyOS SDK/签名/真机与五平台 L2/L3 验收阻塞；P1-4 缺 2,000 条归档基准、真实墙钟 30/60 分钟 soak 与真机 PSS/Dart Heap/Native Heap/帧耗时。P2 清单：AppLifecycleState Widget 生命周期回归测试、修复历史 UI 查看/导出、ENOSPC 磁盘写满故障注入、发布卫生（GitHub 私密漏洞报告与 Dependabot 安全更新未启用、展示 PDF 仍为 591 项/86.55% 历史基线）。
+- 本地复验：`dart format` 184 文件 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题；全量 `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info --timeout 5m` **622 项：621 通过 + 1 项 Windows-only 跳过**；覆盖率与 Round24 持平（核心 91.28%、存储 85.17%、导入导出 85.92%、整体 86.63%）；`verify_contracts.py`（9 valid/8 invalid）、`verify_compat_vectors.py`（15 checks）与架构审计（75 文件/215 imports/0 违规/2 已知循环/0 新增循环）通过。
+- 发布候选结论：**No-Go**。P0-1 未修复；Android 正式 keystore/签名、Apple 签名公证、Windows 代码签名、真机安装验收、Wear/HarmonyOS 原生验收、GitHub 私密漏洞报告启用仍阻塞；当前只能表述为“主机 L0 + 五平台 L1 内部基线”，不得写成可发布或跨平台已验证。
+- 同步文档：README、ROADMAP、TEST_REPORT、TEST_HISTORY、PROJECT_HISTORY 更新 Round25 审计入口与结论；测试基线保持 622 项不变；未改 `lib/`、`test/`、平台工程与 workflow。
+
 ### P0 工程质量审计：文档口径、远端对账与 CI #46 防回归（Round24）
 
 - 按十项审计清单完成全仓库工程质量审计，报告见 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md`（包含基线、P0/P1/P2 问题清单、证据、影响范围、修改文件、本地验证、未完成事项与下一轮建议）。

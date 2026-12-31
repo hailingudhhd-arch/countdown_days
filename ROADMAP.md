@@ -4,7 +4,7 @@
 
 状态说明：`已完成` 已有代码与本机可复现验证；`进行中` 部分实现或仍缺设备/环境验证；`阻塞` 当前执行环境无法完成，需指定硬件/系统环境；`暂缓` 明确移出当前路线图，不再作为下一阶段待办。
 
-最后更新：2026-12-31（Round24：完成 P0 工程质量收口——README/ROADMAP/CHANGELOG/TEST_REPORT 测试口径统一、远端与第二批整改对账、CI #46 环境失败复盘并新增配置防回归测试、文档基线一致性测试；本地测试 622 项（621 通过 + 1 Windows-only 跳过），提交 `8b83bd6` 的 Cross-platform CI run `52963378084` 8/8 success、Data Contract CI run `52963378042` success；审计报告见 [Round24 工程质量审计](docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md)。仍保持发布准备冻结，不新增功能。）
+最后更新：2026-12-31（Round25：完成 12 个领域 48 项全仓工程质量审计——36 项通过、11 项部分通过、1 项阻塞；建立 P0/P1/P2 统一问题清单与分批顺序，确认唯一未收口 P0 为数据恢复前独立安全快照与修复写入原子替换窗口；同时完成全部 29 条历史 CI 失败结案、Round25 本地 622 项回归与契约/架构复验；本地测试 622 项（621 通过 + 1 Windows-only 跳过），审计报告见 [Round25 48 项审计与验收表](docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md)。Round24 验证提交 `8b83bd6` 的 Cross-platform CI run `52963378084` 8/8 success、Data Contract CI run `52963378042` success。当前正式 RC 判定 No-Go，仍保持发布准备冻结、不新增功能；下一轮先做 P0-1，再做 P1。）
 
 ## 当前基线
 
@@ -74,7 +74,7 @@
 | 统一错误反馈与重试入口 | 部分完成 | Round16 新增 `AppErrorFeedback`/`AppErrorCode` 映射与首页变更失败“重试”SnackBar；各页面既有业务错误（音频重导入、数据健康等）保留各自文案；无全局错误码展示面板 |
 | 数据健康检查与计划确认修复与恢复源选择 | 已完成（主机） | 设置“检查数据健康”提供只读报告；“查看修复计划”先校验指纹并预览步骤（从有效 `.bak` 恢复主文件、提升有效 `.tmp`、以有效主文件重建损坏备份）；Round20 起可点击“选择恢复源”，在通过完整性校验的 `.tmp`、`.bak`、`backups/*.json` 历史快照中指定来源，执行前校验路径边界与 SHA-256，文件变化拒绝旧计划，快照只读、原主文件保留为 `.corrupt`，失败回滚并自动复验；`data_health_repair_test.dart`（14 项）与 `data_health_repair_ui_test.dart`（4 项）覆盖 |
 | 关键页面 Golden UI 回归 | 已完成（主机） | `test/visual/device_golden_test.dart` + `test/visual/goldens/` 共 16 张基线：原有 7 张设备形态/大字体基线，Round20 新增月历、编辑页、数据概览、宠物面板、海洋/落日主题与减少动画首页，Round21 新增手机大量事件列表滚动态与键盘弹出编辑页；覆盖玻璃、卡片、列表密度、键盘约束与折叠布局回归；真机视觉与帧时间仍待验收 |
-| 测试质量与文档一致性 | 已完成（Round24） | [测试报告](docs/TEST_REPORT.md) 统一当前 622 项（621 通过 + 1 Windows-only 跳过）、覆盖率与跳过登记；Round24 增加 README/ROADMAP/TEST_REPORT 基线一致性测试与 CI #46 配置守卫；[Round24 工程质量审计](docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md) 汇总 P0/P1/P2 证据；Round19 将 README 重构为产品优先入口（产品介绍/核心功能/平台支持/截图/下载/架构/开发文档），阶段长历史归档到 `docs/PROJECT_HISTORY.md` 与 `docs/TEST_HISTORY.md`；旧审计报告保留历史快照；重复/脆弱测试自动扫描未实现 |
+| 测试质量与文档一致性 | 已完成（Round25 审计） | [测试报告](docs/TEST_REPORT.md) 统一当前 622 项（621 通过 + 1 Windows-only 跳过）、覆盖率与跳过登记；Round24 增加 README/ROADMAP/TEST_REPORT 基线一致性测试与 CI #46 配置守卫；[Round24 工程质量审计](docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md) 汇总 P0/P1/P2 证据；[Round25 48 项审计与验收表](docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md) 逐项核对 12 领域 48 项并给出分批整改顺序（36 通过 / 11 部分通过 / 1 阻塞，P0-1 恢复安全快照与原子替换窗口待下一轮修复）；Round19 将 README 重构为产品优先入口（产品介绍/核心功能/平台支持/截图/下载/架构/开发文档），阶段长历史归档到 `docs/PROJECT_HISTORY.md` 与 `docs/TEST_HISTORY.md`；旧审计报告保留历史快照；重复/脆弱测试自动扫描未实现 |
 | 应用身份与版本统一 | 已完成（静态/发布校验） | Android applicationId、Linux APPLICATION_ID、Windows 单实例互斥量为 `io.github.hailingudhhd.countdown_days`，Apple 为 `io.github.hailingudhhd.countdownDays`；HarmonyOS AppScope 包名/版本统一为 `io.github.hailingudhhd.countdown_days` `0.1.2+3` 并纳入 `release_check.dart`、`tooling_config_test.dart` 与 Harmony 布局静态检查；单一版本源为 `pubspec.yaml`，自动改写同步脚本尚未实现（靠校验阻断） |
 | 发布物可追溯性 | 已完成（工作流已推送） | `tool/release_manifest.dart` 生成 `release-manifest.json`（tag、commit SHA、ref、固定工具链、`pubspec.lock`/测试报告 SHA-256、CI run 链接、各产物平台/架构/字节数/SHA-256），单测 2 项通过；`.github/workflows/release.yml` `publish` 已接入并在 `SHA256SUMS.txt` 中包含清单摘要；实际语义化标签发布尚未触发 |
 | 独立契约与 HarmonyOS 检查工作流 | 已完成（静态/自动 job） | `.github/workflows/data-contract.yml` 已启用：push/PR 运行 `contracts`（共享 Schema、兼容向量、设计 Token、HarmonyOS 静态检查）；`harmony-openharmony-preflight` 手动触发；`harmony-official-device` 保持 `if: false`，官方 SDK/真机仍 blocked |

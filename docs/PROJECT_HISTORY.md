@@ -8,6 +8,8 @@
 
 2026-12-31 Round24 全项目工程质量审计（P0 收口）：完成本地/远端 `be7a804` 对账、第二批整改祖先核验、CI #46（run `52442898962`）macOS/iOS runner 未分配证据复盘；统一 README/ROADMAP/CHANGELOG/TEST_REPORT/TEST_HISTORY 当前 622 项（621 通过 + 1 跳过）基线；新增 CI 配置防回归与文档基线一致性 2 项测试；审计报告 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md` 记录 P1-1 恢复前安全快照/原子替换窗口、P1-2 移动端导出分享与回读校验缺口，P1-3 `.cdbak` 审计通过；本地覆盖率核心 91.28%/存储 85.17%/导入导出 85.92%/整体 86.63%，契约与架构审计通过；提交 `8b83bd6` 的 Cross-platform CI run `52963378084` 8/8 success、Data Contract CI run `52963378042` success；真机/签名/Wear/官方 HarmonyOS 仍 blocked。
 
+2026-12-31 Round25 全项目 48 项工程质量审计（仅文档，基线 `7fc74e1`）：按 12 个领域 48 项给出逐项验收表与 P0/P1/P2 统一问题清单（36 通过 / 11 部分通过 / 1 阻塞），将原清单第 12 领域拆为文档/代码/CI 对账与实际安装包/发布候选对账；唯一未收口 P0 为恢复前独立安全快照与修复写入先删后改名窗口；补齐 29 条历史 CI 失败结案；本地复验 622 项（621 通过 + 1 跳过）、覆盖率与 Round24 持平、契约与架构审计通过；报告 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md`；正式 RC 判定 No-Go，下一轮先做 P0-1 再按依赖做 P1。
+
 2026-12-31 Round22 彻底清理早期内置音乐曲库：`bundled_sound_catalog.dart` 仅保留自著 CC0 示例提示音 `assets/audio/library/sample_chime.wav`（显示“示例提示音”），旧可选曲目条目、`.gitignore` 旧 `.ogg` 规则、测试动态分支、工具脚本、许可证说明、历史文档与本说明书 PDF 全部同步；`assets/audio/library/` 仅 `.gitkeep` 与 `sample_chime.wav`，用户本地导入与静音降级保持不变。本地全量 620 项通过、格式/静态分析/覆盖率门槛通过；提交 `b6e7114` 的 Cross-platform CI run `52947521418` 8/8 success、Data Contract CI run `52947521358` success；真机与官方平台验收边界不变。
 
 2026-10-17 控件交互已接入同一开源光学核心：按钮按压、开关和滑杆拖动的真实折射、色散、高光与弹簧已运行检查；修复透明手柄黑角，保留极致透明和鼠标透镜。桌面正式程序与安装包/APK 已同步。平台限制与开源调研见 [液态玻璃开源界面调研记录 ](liquid-glass-open-source-audit.md)，早期本机验证记录未随开源仓库发布。

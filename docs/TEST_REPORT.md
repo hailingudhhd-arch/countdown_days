@@ -1,11 +1,11 @@
 # 测试报告与质量基线
 
-最后更新：2026-12-31（Round24 工程质量审计：新增 2 项通过测试——CI #46 配置防回归测试与 README/ROADMAP/TEST_REPORT 测试基线一致性测试；当前基线 **622 项：621 通过 + 1 项 Windows-only 跳过**，覆盖率门槛通过（核心 91.28%、存储 85.17%、导入导出 85.92%、整体 86.63%；较 Round20 记录 86.64% 少 1 行，均为同代码口径实测）；Round23 仅改 README 导航图与 CHANGELOG，Round22 清理早期内置曲库，Round21 新增大量事件列表与键盘弹出编辑页 Golden 2 项）。
+最后更新：2026-12-31（Round25 12 领域 48 项全项目工程质量审计：仅改文档，业务代码与测试未变，按用户要求逐项核对并建立 P0/P1/P2 统一问题清单；当前基线 **622 项：621 通过 + 1 项 Windows-only 跳过**，本地 format/analyze/全量测试/覆盖率/契约/架构审计复验持平；唯一未收口 P0 为数据恢复前独立安全快照与写入原子替换窗口，正式 RC 判定 No-Go；见 [Round25 48 项审计与验收表](ENGINEERING_AUDIT_2026-12-31_ROUND25.md)。Round24 完成 P0 工程质量审计新增 2 项通过测试——CI #46 配置防回归测试与 README/ROADMAP/TEST_REPORT 测试基线一致性测试；覆盖率核心 91.28%、存储 85.17%、导入导出 85.92%、整体 86.63%；Round23 仅改 README 导航图与 CHANGELOG，Round22 清理早期内置曲库，Round21 新增大量事件列表与键盘弹出编辑页 Golden 2 项）。
 本文件是当前测试数量、跳过项、覆盖率与兼容检查的唯一汇总入口；README、CONTRIBUTING、DEVELOPMENT、RELEASE_CHECKLIST 中的当前状态以本文件为准，历史轮次报告中的数字保留为历史记录，不再当作当前基线。
 
 ## 1. 本轮实际运行结果（Linux 主机 `vm`）
 
-环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行。Round21 提交 `4ed1889` 的 Cross-platform CI（run `52913205605`）**8/8 success**、提交 `2c2bedd` 的 run `52915082474` 同样 **8/8 success**、Data Contract CI run `52915082482` **success**；Round22 提交 `b6e7114` 的 Cross-platform CI run `52947521418` **8/8 success**、Data Contract CI run `52947521358` **success**；Round23 文档提交 `be7a804` 的 Cross-platform CI run `52959063543` **8/8 success**、Data Contract CI run `52959063597` **success**。Round24 提交 `8b83bd6` 的 Cross-platform CI run `52963378084` **8/8 success**、Data Contract CI run `52963378042` **success**（详见 [Round24 工程质量审计](ENGINEERING_AUDIT_2026-12-31_ROUND24.md)）。这些仅代表对应提交的 L1 构建与静态契约检查，不等于设备运行验收。本表以 Round24 本地实测为准。
+环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行。Round21 提交 `4ed1889` 的 Cross-platform CI（run `52913205605`）**8/8 success**、提交 `2c2bedd` 的 run `52915082474` 同样 **8/8 success**、Data Contract CI run `52915082482` **success**；Round22 提交 `b6e7114` 的 Cross-platform CI run `52947521418` **8/8 success**、Data Contract CI run `52947521358` **success**；Round23 文档提交 `be7a804` 的 Cross-platform CI run `52959063543` **8/8 success**、Data Contract CI run `52959063597` **success**。Round24 提交 `8b83bd6` 的 Cross-platform CI run `52963378084` **8/8 success**、Data Contract CI run `52963378042` **success**（详见 [Round24 工程质量审计](ENGINEERING_AUDIT_2026-12-31_ROUND24.md)）。这些仅代表对应提交的 L1 构建与静态契约检查，不等于设备运行验收。本表以 Round25 本地实测复验为准（仅改文档，代码/测试与 Round24 相同，结果持平）。
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
@@ -24,6 +24,8 @@
 | 50k 回归门槛 | `dart tool/benchmarks/check_regression.dart --current build/benchmarks_round14/core --baseline tool/benchmarks/baselines/round10_baseline.json --output build/benchmarks_round14/core/regression_gate.md` | 沿用 Round14 同主机基线 38/38；Round20 未改事件排序/存储/首页热路径，未重跑 50k 采样 |
 
 > 覆盖率与平台运行限制：覆盖率是 Flutter 主机行覆盖率；平台专用文件在 Linux 主机无法被真实执行，因而文件覆盖率低不等于对应平台逻辑已验收。五平台构建与真机运行不因本表主机测试通过而自动通过。
+
+Round25 审计复验（2026-12-31）：未新增/删除测试，全量仍为 622 项（621 通过 + 1 跳过）、覆盖率四项与 Round24 完全持平；`verify_contracts.py` 9 valid/8 invalid、`verify_compat_vectors.py` 15 checks、架构审计 0 违规继续通过。48 项逐项证据与 P0/P1/P2 清单见 [Round25 48 项审计与验收表](ENGINEERING_AUDIT_2026-12-31_ROUND25.md)。
 
 ## 2. 覆盖率明细
 
