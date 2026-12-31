@@ -37,7 +37,7 @@
 | 远端统计（审计时） | Public；3 stars、0 forks、0 open issues/PR；`default_branch=main` |
 | Round24 验证提交 CI | `8b83bd6`：Cross-platform run `52963378084` **8/8 success**；Data Contract run `52963378042` **success** |
 | Round24 文档提交 CI | `7fc74e1`：Cross-platform run `52965391517` **8/8 success**；Data Contract run `52965391522` **success** |
-| 本轮审计提交 CI | 见本节 2.3（推送后回填） |
+| 本轮审计提交 CI | 提交 `b55d464`：Cross-platform run `52977821506` 第 1 次尝试 macOS job 因 `cdn.cocoapods.org` DNS 解析失败（环境网络）失败，其余 7 job 成功；**重跑 attempt 2 后 8/8 success**；Data Contract run `52977821451` **success**；最终文档提交 CI 见交付回复补记 |
 
 ### 2.2 历史 CI 失败结案（第 44 项）
 
@@ -51,6 +51,7 @@
 | 依赖升级 PR / 历史分支提交（非 `main` 祖先） | 8 | 包括 `crypto`、`actions/cache`、`launch_at_startup 0.6.0`、`archive 4.8.3` 等依赖 PR：`launch_at_startup 0.6.0` 要求 Dart `^3.14.0` 导致依赖求解失败（PR 关闭并忽略 minor/major）；`archive 4.8.3` 的 `ArchiveLimitException` 已由主线 `4ff42fb` 适配并关闭 PR；其余依赖 PR 已合并/关闭 |
 | 依赖 PR 重新分组/关闭产生的取消（`cancelled`，不计入 failure） | 4 | `52863420341`、`52747988692`、`51945580016`、`51931790519`，对应 PR 变更/关闭时的重复触发取消 |
 
+- **审计快照之后新增的 1 次失败（已结案）**：Round25 审计提交 `b55d464` 的 Cross-platform run `52977821506` 第 1 次尝试中，仅 `macOS release build` 在 `pod install` 阶段失败：`fatal: unable to access 'https://cdn.cocoapods.org/': Could not resolve host: cdn.cocoapods.org`；其余 7 个 job 成功。该失败发生在 macOS 托管 runner 访问 CocoaPods CDN 的网络/DNS 解析，不是代码、依赖锁定或测试失败；通过 GitHub API `rerun-failed-jobs` 重跑后 attempt 2 **8/8 success**，无需修改代码或 workflow。
 - 依赖安全审计与 `actions` SHA 固定继续由 CI `dependency-audit` job 和 `tooling_config_test.dart` 守护；OSV-Scanner 版本、校验和与锁文件扫描见 `.github/actions/dependency-audit/action.yml`。
 - 仍存在的仓库设置项：GitHub `private-vulnerability-reporting` API 仍返回 `{"enabled":false}`；仓库 API 显示 `dependabot_security_updates.status=disabled`（版本更新 PR 与 OSV 扫描正常）。这两项列入 P2-4 发布前处理，不属于 CI 失败。
 
@@ -58,7 +59,8 @@
 
 | 提交 | 内容 | Cross-platform CI | Data Contract CI |
 |---|---|---|---|
-| 待回填 | 本报告与文档对账 | 待推送后回填 | 待推送后回填 |
+| `b55d464` | Round25 审计报告与文档对账（attempt 1：macOS CocoaPods CDN DNS 失败，其余 7 job 成功；attempt 2：8/8 success） | run `52977821506`（attempt 2 **8/8 success**） | run `52977821451` **success** |
+| 最终文档提交 | 记录 `b55d464` CI 结果 | 推送后由交付回复给出最终 run | 推送后由交付回复给出最终 run |
 
 ## 3. 48 项逐项验收表
 
@@ -242,9 +244,10 @@
 
 | 提交 | 说明 | Cross-platform CI | Data Contract CI |
 |---|---|---|---|
-| 待回填 | Round25 审计报告与文档对账 | 待推送后回填 | 待推送后回填 |
+| `b55d464` | Round25 审计报告与文档对账（首次 macOS job 因 CocoaPods CDN DNS 失败，其余 7 job 成功；重跑 attempt 2 全部成功） | run `52977821506`（attempt 2 **8/8 success**） | run `52977821451` **success** |
+| 最终文档提交 | 记录 `b55d464` CI 结果 | 推送后由交付回复给出最终 run | 推送后由交付回复给出最终 run |
 
-> 本轮审计结论不绑定未提交的本地修改；推送后以远端 CI 链接与最终 HEAD 为准。之前的 Round24 本地/远端证据仍见 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md`。
+> 本轮审计结论不绑定未提交的本地修改；推送后以远端 CI 链接与最终 HEAD 为准。`b55d464` 的 attempt 1 macOS 失败属于 CocoaPods CDN DNS 解析环境问题，已由重跑 attempt 2 8/8 success 证实非代码缺陷，不修改 workflow 或代码。之前的 Round24 本地/远端证据仍见 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md`。
 
 ## 9. 未完成事项、验证限制与最终发布候选结论
 

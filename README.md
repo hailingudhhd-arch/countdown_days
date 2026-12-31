@@ -7,7 +7,7 @@
 
 - 当前版本：`0.1.2+3`（**预发布 / 源码构建阶段**，尚未发布正式签名 Release）
 - 工程：Flutter 单代码库（Windows / Linux / macOS / Android / iOS）+ 共享数据契约 + 独立 HarmonyOS / Wear OS 实验工程
-- 当前验证：本地 **622 项测试（621 通过 + 1 项 Windows-only 跳过）**；Round22 已彻底移除早期内置曲库并保留自著 CC0 示例提示音 `sample_chime.wav`，Round24 验证提交 `8b83bd6` 的 Cross-platform CI **8/8 成功**（run `52963378084`，含质量与覆盖率、Android、Linux、Windows、macOS、iOS 模拟器与 summary）、Data Contract CI **success**（run `52963378042`）；Round25 完成 12 个领域 48 项全仓工程质量审计（见 [Round25 审计报告](docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md)），确认 36 项通过、11 项部分通过、1 项阻塞，唯一 P0 缺口为数据恢复前安全快照与原子替换窗口，未改业务代码/测试；仅代表 L1 构建，不等于真机验收
+- 当前验证：本地 **622 项测试（621 通过 + 1 项 Windows-only 跳过）**；Round22 已彻底移除早期内置曲库并保留自著 CC0 示例提示音 `sample_chime.wav`，Round24 验证提交 `8b83bd6` 的 Cross-platform CI **8/8 成功**（run `52963378084`，含质量与覆盖率、Android、Linux、Windows、macOS、iOS 模拟器与 summary）、Data Contract CI **success**（run `52963378042`）；Round25 完成 12 个领域 48 项全仓工程质量审计（见 [Round25 审计报告](docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md)），确认 36 项通过、11 项部分通过、1 项阻塞，唯一 P0 缺口为数据恢复前安全快照与原子替换窗口，未改业务代码/测试；审计提交 `b55d464` 的 Cross-platform CI run `52977821506` 首次 macOS job 因 CocoaPods CDN DNS 解析失败（环境网络），重跑 attempt 2 后 **8/8 成功**、Data Contract CI run `52977821451` **success**；仅代表 L1 构建，不等于真机验收
 - 快速跳转：[功能导航图](#功能导航图) · [核心功能](#核心功能) · [平台支持](#平台支持) · [界面预览](#界面预览) · [下载与安装](#下载与安装) · [技术架构](#技术架构) · [开发文档](#开发文档)
 
 > 本项目自 Round14 起处于发布准备冻结：只接受发布阻断修复、验收证据补充与文档纠错，不再扩张功能。当前状态、测试数字与发布前缺口分别见 [TEST_REPORT.md](docs/TEST_REPORT.md)、[ROADMAP.md](ROADMAP.md) 与 [RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)。

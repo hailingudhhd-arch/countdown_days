@@ -4,7 +4,7 @@
 
 状态说明：`已完成` 已有代码与本机可复现验证；`进行中` 部分实现或仍缺设备/环境验证；`阻塞` 当前执行环境无法完成，需指定硬件/系统环境；`暂缓` 明确移出当前路线图，不再作为下一阶段待办。
 
-最后更新：2026-12-31（Round25：完成 12 个领域 48 项全仓工程质量审计——36 项通过、11 项部分通过、1 项阻塞；建立 P0/P1/P2 统一问题清单与分批顺序，确认唯一未收口 P0 为数据恢复前独立安全快照与修复写入原子替换窗口；同时完成全部 29 条历史 CI 失败结案、Round25 本地 622 项回归与契约/架构复验；本地测试 622 项（621 通过 + 1 Windows-only 跳过），审计报告见 [Round25 48 项审计与验收表](docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md)。Round24 验证提交 `8b83bd6` 的 Cross-platform CI run `52963378084` 8/8 success、Data Contract CI run `52963378042` success。当前正式 RC 判定 No-Go，仍保持发布准备冻结、不新增功能；下一轮先做 P0-1，再做 P1。）
+最后更新：2026-12-31（Round25：完成 12 个领域 48 项全仓工程质量审计——36 项通过、11 项部分通过、1 项阻塞；建立 P0/P1/P2 统一问题清单与分批顺序，确认唯一未收口 P0 为数据恢复前独立安全快照与修复写入原子替换窗口；同时完成全部 29 条历史 CI 失败结案、Round25 本地 622 项回归与契约/架构复验；本地测试 622 项（621 通过 + 1 Windows-only 跳过），审计报告见 [Round25 48 项审计与验收表](docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md)。Round24 验证提交 `8b83bd6` 的 Cross-platform CI run `52963378084` 8/8 success、Data Contract CI run `52963378042` success。审计提交 `b55d464` 的 Cross-platform CI run `52977821506` 首次 macOS job 因 CocoaPods CDN DNS 环境失败，重跑 attempt 2 后 8/8 success、Data Contract CI run `52977821451` success。当前正式 RC 判定 No-Go，仍保持发布准备冻结、不新增功能；下一轮先做 P0-1，再做 P1。）
 
 ## 当前基线
 

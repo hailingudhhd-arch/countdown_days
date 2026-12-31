@@ -25,7 +25,7 @@
 
 > 覆盖率与平台运行限制：覆盖率是 Flutter 主机行覆盖率；平台专用文件在 Linux 主机无法被真实执行，因而文件覆盖率低不等于对应平台逻辑已验收。五平台构建与真机运行不因本表主机测试通过而自动通过。
 
-Round25 审计复验（2026-12-31）：未新增/删除测试，全量仍为 622 项（621 通过 + 1 跳过）、覆盖率四项与 Round24 完全持平；`verify_contracts.py` 9 valid/8 invalid、`verify_compat_vectors.py` 15 checks、架构审计 0 违规继续通过。48 项逐项证据与 P0/P1/P2 清单见 [Round25 48 项审计与验收表](ENGINEERING_AUDIT_2026-12-31_ROUND25.md)。
+Round25 审计复验（2026-12-31）：未新增/删除测试，全量仍为 622 项（621 通过 + 1 跳过）、覆盖率四项与 Round24 完全持平；`verify_contracts.py` 9 valid/8 invalid、`verify_compat_vectors.py` 15 checks、架构审计 0 违规继续通过。审计提交 `b55d464` 的 Cross-platform CI run `52977821506` 首次 macOS job 因 CocoaPods CDN DNS 环境失败（其余 7 job 成功），重跑 attempt 2 后 **8/8 success**；Data Contract CI run `52977821451` **success**。48 项逐项证据与 P0/P1/P2 清单见 [Round25 48 项审计与验收表](ENGINEERING_AUDIT_2026-12-31_ROUND25.md)。
 
 ## 2. 覆盖率明细
 
