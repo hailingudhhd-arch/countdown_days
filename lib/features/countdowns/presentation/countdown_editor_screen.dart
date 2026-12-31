@@ -741,11 +741,17 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
     }
     _isPickerOpen = true;
     try {
+      // Imported events may legitimately use any year in 0001-9999. Keep the
+      // default range for normal edits, but widen it when the existing target
+      // falls outside so showDatePicker's initialDate bounds assertion (and a
+      // broken picker) cannot trigger on an imported event.
+      final defaultFirst = DateTime(1900);
+      final defaultLast = DateTime(2200, 12, 31);
       final selected = await showDatePicker(
         context: context,
-        firstDate: DateTime(1900),
+        firstDate: _date.isBefore(defaultFirst) ? _date : defaultFirst,
         initialDate: _date,
-        lastDate: DateTime(2200, 12, 31),
+        lastDate: _date.isAfter(defaultLast) ? _date : defaultLast,
         builder: _glassPickerBuilder,
       );
       if (selected != null && mounted) {
@@ -762,10 +768,22 @@ class _CountdownEditorScreenState extends State<CountdownEditorScreen> {
     }
     _isPickerOpen = true;
     try {
-      final firstDate = DateTime(1900);
-      final dayBeforeTarget = _date.subtract(const Duration(days: 1));
+      final defaultFirst = DateTime(1900);
+      final targetDay = DateUtils.dateOnly(_date);
+      // Widen down to year 1 for imported far-past targets; otherwise the
+      // default 1900 lower bound can exceed lastDate and invert the picker
+      // range. Use calendar arithmetic instead of subtract(Duration) so DST
+      // transitions cannot skip a day.
+      final firstDate = targetDay.isBefore(defaultFirst)
+          ? DateTime(1)
+          : defaultFirst;
+      final dayBeforeTarget = DateTime(
+        targetDay.year,
+        targetDay.month,
+        targetDay.day - 1,
+      );
       final lastDate = dayBeforeTarget.isBefore(firstDate)
-          ? _date
+          ? firstDate
           : dayBeforeTarget;
       final existing = _startAt;
       final initialDate =

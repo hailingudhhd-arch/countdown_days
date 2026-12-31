@@ -446,9 +446,30 @@ class CountdownExchange {
       messages.add('id 不能为空。');
     } else if (event.id != event.id.trim()) {
       messages.add('id 不能包含首尾空白。');
+    } else if (event.id.runes.length > 128) {
+      messages.add('id 不能超过 128 个字符。');
     }
     if (event.title.trim().isEmpty) {
       messages.add('标题不能为空。');
+    } else if (event.title.runes.length > 240) {
+      messages.add('标题不能超过 240 个字符。');
+    }
+    if (event.emoji.trim().isEmpty) {
+      messages.add('图标不能为空。');
+    } else if (event.emoji.runes.length > 32) {
+      messages.add('图标不能超过 32 个字符。');
+    }
+    if (event.coverImagePath != null && event.coverImagePath!.isEmpty) {
+      messages.add('封面路径不能为空字符串。');
+    }
+    if (event.soundPath != null && event.soundPath!.isEmpty) {
+      messages.add('音频路径不能为空字符串。');
+    }
+    if (event.soundName != null && event.soundName!.isEmpty) {
+      messages.add('音频名称不能为空字符串。');
+    }
+    if (event.milestones.any((milestone) => milestone.label.isEmpty)) {
+      messages.add('里程碑名称不能为空。');
     }
     if (event.colorValue < 0 || event.colorValue > 0xFFFFFFFF) {
       messages.add('颜色值超出有效范围。');

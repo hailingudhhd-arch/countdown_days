@@ -72,6 +72,12 @@ class WearSyncBinding {
 
   void _syncFromController() {
     if (_controller.isLoading) return;
+    // A failed load/reload clears the controller's in-memory events while
+    // keeping storage untouched in read-only recovery mode. Diffing that
+    // transient empty list against _lastEvents would publish delete ops for
+    // every countdown and wipe them from the wrist. Wait for a successful
+    // load before publishing any snapshot.
+    if (_controller.hasReadError) return;
     final next = <String, Map<String, dynamic>>{};
     for (final event in _controller.events) {
       final map = Map<String, dynamic>.from(event.toJson());

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
+import 'package:countdown_days/features/countdowns/data/managed_blob_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -108,6 +109,59 @@ void main() {
       expect(await temporaryDirectory.exists(), isTrue);
     },
   );
+
+  test('verifies managed bytes after rename and restores the previous cover on corruption', () async {
+    var corruptNextTarget = false;
+    final verifiedStore = ManagedFileStore(
+      directoryProvider: () async => temporaryRoot,
+      subdirectory: 'covers',
+      allowedExtensions: const <String>{'png'},
+      label: '封面',
+      afterTargetReplaced: (target) async {
+        if (corruptNextTarget) {
+          await target.writeAsBytes(<int>[9, 9], flush: true);
+        }
+      },
+    );
+    final path = await verifiedStore.save(
+      eventId: 'verified',
+      bytes: <int>[1, 2, 3],
+      extension: 'png',
+    );
+
+    corruptNextTarget = true;
+    await expectLater(
+      verifiedStore.save(
+        eventId: 'verified',
+        bytes: <int>[4, 5, 6],
+        extension: 'png',
+      ),
+      throwsA(
+        isA<FileSystemException>().having(
+          (error) => error.message,
+          'message',
+          contains('写入回读校验失败'),
+        ),
+      ),
+    );
+
+    expect(await File(path).readAsBytes(), <int>[1, 2, 3]);
+    expect(await File('$path.bak').exists(), isFalse);
+    expect(await File('$path.tmp').exists(), isFalse);
+
+    await expectLater(
+      verifiedStore.save(
+        eventId: 'fresh',
+        bytes: <int>[7, 8],
+        extension: 'png',
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+    final freshPath =
+        '${temporaryRoot.absolute.path}${Platform.pathSeparator}countdown_days'
+        '${Platform.pathSeparator}covers${Platform.pathSeparator}fresh.png';
+    expect(await File(freshPath).exists(), isFalse);
+  });
 
   test(
     'atomically overwrites a cover and removes the previous extension',

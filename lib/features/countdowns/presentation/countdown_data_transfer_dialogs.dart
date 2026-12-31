@@ -205,11 +205,16 @@ Future<void> writeCountdownExportFile(File target, String content) {
   return writeCountdownExportBytes(target, utf8.encode(content));
 }
 
-Future<void> writeCountdownExportBytes(File target, List<int> bytes) async {
+Future<void> writeCountdownExportBytes(
+  File target,
+  List<int> bytes, {
+  Future<void> Function(File target)? afterTargetReplaced,
+}) async {
   final parent = target.parent;
   await parent.create(recursive: true);
   final temporary = File('${target.path}.tmp');
   final backup = File('${target.path}.bak');
+  var targetReplaced = false;
   try {
     await temporary.writeAsBytes(bytes, flush: true);
     if (await target.exists()) {
@@ -220,13 +225,32 @@ Future<void> writeCountdownExportBytes(File target, List<int> bytes) async {
     }
     try {
       await temporary.rename(target.path);
+      targetReplaced = true;
+      await afterTargetReplaced?.call(target);
+      final written = await target.readAsBytes();
+      if (!_sameBytes(written, bytes)) {
+        throw FileSystemException('导出文件写入回读校验失败。', target.path);
+      }
     } on Object {
-      try {
-        if (!await target.exists() && await backup.exists()) {
-          await backup.copy(target.path);
+      if (targetReplaced) {
+        try {
+          if (await target.exists()) {
+            await target.delete();
+          }
+          if (await backup.exists()) {
+            await backup.rename(target.path);
+          }
+        } on FileSystemException {
+          // Keep the original failure; the backup remains beside the target.
         }
-      } on FileSystemException {
-        // Keep the original failure; the backup remains beside the target.
+      } else {
+        try {
+          if (!await target.exists() && await backup.exists()) {
+            await backup.copy(target.path);
+          }
+        } on FileSystemException {
+          // Keep the original failure; the backup remains beside the target.
+        }
       }
       rethrow;
     }
@@ -241,6 +265,18 @@ Future<void> writeCountdownExportBytes(File target, List<int> bytes) async {
     await deleteTemporaryArtifactQuietly(temporary);
     rethrow;
   }
+}
+
+bool _sameBytes(List<int> left, List<int> right) {
+  if (left.length != right.length) {
+    return false;
+  }
+  for (var index = 0; index < left.length; index += 1) {
+    if (left[index] != right[index]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 Future<String?> _saveMobileCountdownExport({

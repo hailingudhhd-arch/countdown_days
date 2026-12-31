@@ -1374,9 +1374,10 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
     if (!event.allDay) {
       return occurrence;
     }
-    return occurrence.isUtc
-        ? DateTime.utc(occurrence.year, occurrence.month, occurrence.day)
-        : DateTime(occurrence.year, occurrence.month, occurrence.day);
+    // Match CountdownEvent's calendar-date semantics for all-day events.
+    // A legacy/imported UTC flag must not shift the boundary by the local
+    // UTC offset (which would play the sound hours early or late).
+    return DateTime(occurrence.year, occurrence.month, occurrence.day);
   }
 
   Future<void> _playCompletionSound(CountdownEvent event, String path) async {

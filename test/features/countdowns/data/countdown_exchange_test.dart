@@ -402,6 +402,110 @@ void main() {
       );
     });
 
+    test('enforces shared schema string limits and normalizes legacy empty media fields', () {
+      Map<String, Object> rawEvent({
+        required String id,
+        required String title,
+        String emoji = '📅',
+        String? coverImagePath,
+        String? soundPath,
+        String? soundName,
+      }) {
+        return <String, Object>{
+          'id': id,
+          'title': title,
+          'targetAt': '2027-01-01T00:00:00.000',
+          'createdAt': '2026-01-01T00:00:00.000',
+          'allDay': true,
+          'repeatRule': 'none',
+          'emoji': emoji,
+          'colorValue': 0xFF6750A4,
+          'isPinned': false,
+          'coverImagePath': ?coverImagePath,
+          'soundPath': ?soundPath,
+          'soundName': ?soundName,
+        };
+      }
+
+      final preview = CountdownExchange.inspect(
+        jsonEncode(<String, Object>{
+          'schemaVersion': 1,
+          'events': <Object>[
+            rawEvent(id: 'i' * 129, title: '正常标题'),
+            rawEvent(id: 'long-title', title: '长' * 241),
+            rawEvent(id: 'long-emoji', title: '正常标题', emoji: '😀' * 33),
+          ],
+        }),
+        existing: const <CountdownEvent>[],
+      );
+
+      expect(preview.canImport, isFalse);
+      expect(preview.events, isEmpty);
+      expect(
+        preview.errors.any(
+          (issue) => issue.message.contains('id 不能超过 128 个字符'),
+        ),
+        isTrue,
+      );
+      expect(
+        preview.errors.any((issue) => issue.message.contains('标题不能超过 240 个字符')),
+        isTrue,
+      );
+      expect(
+        preview.errors.any((issue) => issue.message.contains('图标不能超过 32 个字符')),
+        isTrue,
+      );
+
+      final emptyOptionalPreview = CountdownExchange.inspect(
+        jsonEncode(<String, Object>{
+          'schemaVersion': 1,
+          'events': <Object>[
+            rawEvent(
+              id: 'empty-optional',
+              title: '旧数据空字符串',
+              coverImagePath: '',
+              soundPath: '',
+              soundName: '',
+            ),
+          ],
+        }),
+        existing: const <CountdownEvent>[],
+      );
+      expect(emptyOptionalPreview.canImport, isTrue);
+      final normalized = emptyOptionalPreview.events.single;
+      expect(normalized.coverImagePath, isNull);
+      expect(normalized.soundPath, isNull);
+      expect(normalized.soundName, isNull);
+      final normalizedJson = normalized.toJson();
+      expect(normalizedJson.containsKey('coverImagePath'), isFalse);
+      expect(normalizedJson.containsKey('soundPath'), isFalse);
+      expect(normalizedJson.containsKey('soundName'), isFalse);
+    });
+
+    test('validateEventFields reports empty fields on constructed events', () {
+      final event = CountdownEvent(
+        id: 'i' * 129,
+        title: '标' * 241,
+        targetAt: DateTime(2027, 1, 1),
+        createdAt: DateTime(2026, 1, 1),
+        emoji: '',
+        coverImagePath: '',
+        soundPath: '',
+        soundName: '',
+        milestones: <CountdownMilestone>[
+          CountdownMilestone(label: '', targetAt: DateTime(2026, 12, 1)),
+        ],
+      );
+      final messages = CountdownExchange.validateEventFields(event).join('\n');
+      expect(messages, contains('id 不能超过 128 个字符'));
+      expect(messages, contains('标题不能超过 240 个字符'));
+      expect(messages, contains('图标不能为空'));
+      expect(messages, contains('封面路径不能为空字符串'));
+      expect(messages, contains('音频路径不能为空字符串'));
+      expect(messages, contains('音频名称不能为空字符串'));
+      expect(messages, contains('里程碑名称不能为空'));
+    });
+
     test('rejects duplicate event IDs inside the import file', () {
       final events = <CountdownEvent>[
         _event(id: 'dup', title: '第一条', targetAt: DateTime(2027, 1, 1)),

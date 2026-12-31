@@ -76,6 +76,51 @@ void main() {
     ]);
   });
 
+  test('expires the sorted cache at midnight for a past timed event still marked today', () async {
+    var currentTime = DateTime(2026, 12, 28, 10, 1);
+    final endedToday = CountdownEvent(
+      id: 'ended-today',
+      title: '今天已结束',
+      targetAt: DateTime(2026, 12, 28, 10),
+      createdAt: DateTime(2026, 12, 1),
+      allDay: false,
+    );
+    final future = CountdownEvent(
+      id: 'future',
+      title: '很久以后',
+      targetAt: DateTime(2027, 1, 10, 9),
+      createdAt: DateTime(2026, 12, 1),
+      allDay: false,
+    );
+    final controller = CountdownController(
+      repository: MemoryCountdownRepository(
+        initialEvents: <CountdownEvent>[endedToday, future],
+      ),
+      clock: () => currentTime,
+    );
+    await controller.initialize();
+
+    final beforeMidnight = controller.events;
+    expect(
+      beforeMidnight
+          .firstWhere((event) => event.id == 'ended-today')
+          .statusAt(currentTime)
+          .isToday,
+      isTrue,
+    );
+
+    currentTime = DateTime(2026, 12, 29, 0, 1);
+    final afterMidnight = controller.events;
+    expect(identical(beforeMidnight, afterMidnight), isFalse);
+    expect(
+      afterMidnight
+          .firstWhere((event) => event.id == 'ended-today')
+          .statusAt(currentTime)
+          .isToday,
+      isFalse,
+    );
+  });
+
   test(
     'expires the cache after observing a timed event at its exact target',
     () async {

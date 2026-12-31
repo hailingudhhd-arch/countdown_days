@@ -289,9 +289,9 @@ class CountdownEvent {
         allDay: allDay,
         normalizeTimeZone: normalizeTimeZone,
       ),
-      coverImagePath: _readNullableString(json, 'coverImagePath'),
-      soundPath: _readNullableString(json, 'soundPath'),
-      soundName: _readNullableString(json, 'soundName'),
+      coverImagePath: _readOptionalMediaString(json, 'coverImagePath'),
+      soundPath: _readOptionalMediaString(json, 'soundPath'),
+      soundName: _readOptionalMediaString(json, 'soundName'),
       milestones: _readMilestones(
         json,
         allDay: allDay,
@@ -753,6 +753,17 @@ class CountdownEvent {
       return value;
     }
     throw FormatException('$key must be a string or null');
+  }
+
+  /// Optional media metadata uses JSON Schema `minLength: 1`. Treat an empty
+  /// legacy string like an absent value so a load/save round-trip stays within
+  /// the shared contract instead of persisting `"coverImagePath": ""`.
+  static String? _readOptionalMediaString(
+    Map<String, dynamic> json,
+    String key,
+  ) {
+    final value = _readNullableString(json, key);
+    return value == null || value.isEmpty ? null : value;
   }
 
   static int _readInt(Map<String, dynamic> json, String key) {

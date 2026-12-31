@@ -180,17 +180,29 @@ class CountdownController extends ChangeNotifier {
     DateTime? nextBoundary;
     for (final item in decorated) {
       final status = item.status;
+      DateTime? boundary;
       if (status.isPast) {
-        continue;
-      }
-      var boundary = item.event.allDay
-          ? _startOfNextDay(status.target, currentTime)
-          : status.target;
-      if (!boundary.isAfter(currentTime)) {
-        // A timed event observed at its exact target instant is "now"; expire
-        // the cache on the next microsecond so it can still become past
-        // without waiting for another mutation or a clock rollback.
-        boundary = currentTime.add(const Duration(microseconds: 1));
+        if (item.event.allDay || !status.isToday) {
+          continue;
+        }
+        // A past timed event stays `isToday` until local midnight. Derived
+        // consumers (for example the home filter counts cached by event-list
+        // identity) depend on that flag, so expire at midnight instead of
+        // letting the cache live until the next unrelated event boundary.
+        boundary = _startOfNextDay(status.target, currentTime);
+        if (!boundary.isAfter(currentTime)) {
+          boundary = currentTime.add(const Duration(microseconds: 1));
+        }
+      } else {
+        boundary = item.event.allDay
+            ? _startOfNextDay(status.target, currentTime)
+            : status.target;
+        if (!boundary.isAfter(currentTime)) {
+          // A timed event observed at its exact target instant is "now"; expire
+          // the cache on the next microsecond so it can still become past
+          // without waiting for another mutation or a clock rollback.
+          boundary = currentTime.add(const Duration(microseconds: 1));
+        }
       }
       if (nextBoundary == null || boundary.isBefore(nextBoundary)) {
         nextBoundary = boundary;

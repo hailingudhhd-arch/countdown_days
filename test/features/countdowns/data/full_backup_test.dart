@@ -1957,6 +1957,157 @@ void main() {
     expect(await _stagingEntries(target), isEmpty);
   });
 
+  test('v2 已提交恢复即使事件未变化也不会被恢复日志误回滚', () async {
+    final target = createEnvironment('v2-committed-identical-target');
+    final sameEvent = _event('same-event', title: '相同事件').copyWith(
+      targetAt: DateTime(2027, 5, 1, 8),
+      createdAt: DateTime(2026, 12, 1, 9),
+    );
+    await target.repository.save(<CountdownEvent>[sameEvent]);
+    final targetWorkspace = Directory(target.workspacePath)
+      ..createSync(recursive: true);
+    final petFile =
+        File(
+          '${targetWorkspace.path}${Platform.pathSeparator}$fullBackupPetFileName',
+        )..writeAsStringSync(
+          jsonEncode(<String, Object>{
+            ...PetCompanion.starter(DateTime.utc(2026, 12, 1)).toJson(),
+            'coins': 10,
+          }),
+        );
+    final settingsFile =
+        File(
+          '${targetWorkspace.path}${Platform.pathSeparator}'
+          '$fullBackupSettingsFileName',
+        )..writeAsStringSync(
+          jsonEncode(<String, Object>{
+            'schemaVersion': 2,
+            'themeMode': 'light',
+          }),
+        );
+
+    final source = createEnvironment('v2-committed-identical-source');
+    final sourceWorkspace = Directory(source.workspacePath)
+      ..createSync(recursive: true);
+    File(
+      '${sourceWorkspace.path}${Platform.pathSeparator}$fullBackupPetFileName',
+    ).writeAsStringSync(
+      jsonEncode(<String, Object>{
+        ...PetCompanion.starter(DateTime.utc(2026, 12, 27)).toJson(),
+        'coins': 999,
+      }),
+    );
+    File(
+      '${sourceWorkspace.path}${Platform.pathSeparator}'
+      '$fullBackupSettingsFileName',
+    ).writeAsStringSync(
+      jsonEncode(<String, Object>{'schemaVersion': 2, 'themeMode': 'dark'}),
+    );
+    final exported = await source.service.exportBackup(<CountdownEvent>[
+      sameEvent,
+    ]);
+
+    final blockingRepository = _BlockingSaveRepository(target.repository);
+    final importFuture = target.service.importArchive(
+      repository: blockingRepository,
+      bytes: exported.bytes,
+      existing: <CountdownEvent>[sameEvent],
+      mode: CountdownImportMode.replace,
+    );
+    await blockingRepository.saveStarted.future.timeout(
+      const Duration(seconds: 5),
+    );
+    final committedJournal = target.journalFile.readAsStringSync();
+    blockingRepository.releaseBlockedSave();
+    await importFuture;
+    expect(
+      (jsonDecode(petFile.readAsStringSync()) as Map<String, dynamic>)['coins'],
+      999,
+    );
+
+    // Simulate a crash or cleanup failure that leaves the journal behind
+    // after every module was already committed.
+    target.journalFile.writeAsStringSync(committedJournal);
+    final recovery = await target.service.recoverInterruptedImport(
+      repository: target.repository,
+    );
+    expect(recovery.handled, isTrue);
+    expect(recovery.rolledBack, isFalse);
+    expect(recovery.restoredEventCount, 1);
+    expect(target.journalFile.existsSync(), isFalse);
+    expect(
+      (jsonDecode(petFile.readAsStringSync()) as Map<String, dynamic>)['coins'],
+      999,
+    );
+    expect(
+      (jsonDecode(settingsFile.readAsStringSync())
+          as Map<String, dynamic>)['themeMode'],
+      'dark',
+    );
+    expect((await target.repository.load())!.single.id, 'same-event');
+  });
+
+  test('v2 已提交的资源恢复在日志残留时保持新事件与资源', () async {
+    final target = createEnvironment('v2-committed-media-target');
+    final oldEvent = _event('old-event', title: '旧事件');
+    await target.repository.save(<CountdownEvent>[oldEvent]);
+    final targetWorkspace = Directory(target.workspacePath)
+      ..createSync(recursive: true);
+    File(
+      '${targetWorkspace.path}${Platform.pathSeparator}$fullBackupPetFileName',
+    ).writeAsStringSync(
+      jsonEncode(<String, Object>{
+        ...PetCompanion.starter(DateTime.utc(2026, 12, 1)).toJson(),
+        'coins': 10,
+      }),
+    );
+    File(
+      '${targetWorkspace.path}${Platform.pathSeparator}'
+      '$fullBackupSettingsFileName',
+    ).writeAsStringSync(
+      jsonEncode(<String, Object>{'schemaVersion': 2, 'themeMode': 'light'}),
+    );
+
+    final source = createEnvironment('v2-committed-media-source');
+    final newCover = await source.coverStore.save(
+      eventId: 'new-event',
+      bytes: _pngBytes,
+      extension: 'png',
+    );
+    final exported = await source.service.exportBackup(<CountdownEvent>[
+      _event('new-event', title: '新事件', coverImagePath: newCover),
+    ]);
+
+    final blockingRepository = _BlockingSaveRepository(target.repository);
+    final importFuture = target.service.importArchive(
+      repository: blockingRepository,
+      bytes: exported.bytes,
+      existing: <CountdownEvent>[oldEvent],
+      mode: CountdownImportMode.replace,
+    );
+    await blockingRepository.saveStarted.future.timeout(
+      const Duration(seconds: 5),
+    );
+    final committedJournal = target.journalFile.readAsStringSync();
+    blockingRepository.releaseBlockedSave();
+    final outcome = await importFuture;
+    final imported = (await target.repository.load())!.single;
+    expect(imported.id, 'new-event');
+    expect(await File(imported.coverImagePath!).exists(), isTrue);
+
+    target.journalFile.writeAsStringSync(committedJournal);
+    final recovery = await target.service.recoverInterruptedImport(
+      repository: target.repository,
+    );
+    expect(recovery.handled, isTrue);
+    expect(recovery.rolledBack, isFalse);
+    expect(target.journalFile.existsSync(), isFalse);
+    final recovered = (await target.repository.load())!.single;
+    expect(recovered.id, 'new-event');
+    expect(await File(recovered.coverImagePath!).exists(), isTrue);
+    expect(outcome.importedCount, 1);
+  });
+
   test('导出、清理、导入、再次导出的清单与资源引用保持不变量', () async {
     final source = createEnvironment('roundtrip-source');
     final cover = await source.coverStore.save(
@@ -2246,6 +2397,12 @@ class _BlockingSaveRepository implements CountdownRepository {
   void failBlockedSave() {
     if (!_gate.isCompleted) {
       _gate.completeError(StateError('simulated process interruption'));
+    }
+  }
+
+  void releaseBlockedSave() {
+    if (!_gate.isCompleted) {
+      _gate.complete();
     }
   }
 }

@@ -401,6 +401,52 @@ void main() {
     );
 
     test(
+      'export write verifies read-back and restores the previous file',
+      () async {
+        final target = File(
+          '${temporaryRoot.path}${Platform.pathSeparator}export-verify.json',
+        );
+        await target.writeAsString('old content');
+
+        await expectLater(
+          writeCountdownExportBytes(
+            target,
+            utf8.encode('new content'),
+            afterTargetReplaced: (file) async {
+              await file.writeAsString('corrupted');
+            },
+          ),
+          throwsA(
+            isA<FileSystemException>().having(
+              (error) => error.message,
+              'message',
+              contains('写入回读校验失败'),
+            ),
+          ),
+        );
+
+        expect(await target.readAsString(), 'old content');
+        expect(await File('${target.path}.bak').exists(), isFalse);
+        expect(await File('${target.path}.tmp').exists(), isFalse);
+
+        final fresh = File(
+          '${temporaryRoot.path}${Platform.pathSeparator}export-fresh.json',
+        );
+        await expectLater(
+          writeCountdownExportBytes(
+            fresh,
+            utf8.encode('fresh content'),
+            afterTargetReplaced: (file) async {
+              await file.writeAsString('corrupted');
+            },
+          ),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(await fresh.exists(), isFalse);
+      },
+    );
+
+    test(
       'failed overwrite cleans its temporary file and keeps old data',
       () async {
         final target = File(

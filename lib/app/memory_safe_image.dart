@@ -1,3 +1,4 @@
+import 'package:countdown_days/app/platform_file_image.dart';
 import 'package:countdown_days/platform/platform_io.dart';
 import 'package:flutter/painting.dart';
 
@@ -36,4 +37,25 @@ void releaseCachedImagesUnderMemoryPressure() {
   cache
     ..clear()
     ..clearLiveImages();
+}
+
+/// Evicts the background image providers that share one managed file path.
+///
+/// `FileImage` cache keys contain only the path and scale, not the file
+/// modification time. Replacing `custom-background.png` with another PNG
+/// keeps the same path, so without eviction both the full-screen backdrop and
+/// its 128px settings thumbnail would keep showing the previous decoded photo.
+Future<void> evictBackgroundImageCache(String path) async {
+  const sizes = <(int, int)>[
+    (memorySafeBackgroundWidth, memorySafeBackgroundHeight),
+    (128, 128),
+  ];
+  for (final (width, height) in sizes) {
+    final provider = memorySafeImageProvider(
+      platformFileImage(path),
+      maxWidth: width,
+      maxHeight: height,
+    );
+    await provider.evict();
+  }
 }

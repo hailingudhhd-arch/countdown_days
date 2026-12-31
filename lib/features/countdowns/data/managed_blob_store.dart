@@ -19,6 +19,7 @@ class ManagedFileStore {
     required this.allowedExtensions,
     required this.label,
     this.maximumBytes,
+    this.afterTargetReplaced,
   });
 
   final BlobDirectoryProvider directoryProvider;
@@ -26,6 +27,10 @@ class ManagedFileStore {
   final Set<String> allowedExtensions;
   final String label;
   final int? maximumBytes;
+
+  /// Test-only seam to simulate storage corruption between rename and the
+  /// mandatory read-back verification.
+  final Future<void> Function(File target)? afterTargetReplaced;
 
   Future<void> _operationQueue = Future<void>.value();
 
@@ -65,6 +70,7 @@ class ManagedFileStore {
     );
     final temporary = File('${target.path}.tmp');
     final backup = File('${target.path}.bak');
+    var targetReplaced = false;
 
     try {
       await deleteTemporaryArtifactQuietly(temporary);
@@ -74,8 +80,23 @@ class ManagedFileStore {
         await target.rename(backup.path);
       }
       await temporary.rename(target.path);
+      targetReplaced = true;
+      await afterTargetReplaced?.call(target);
+      // A successful rename does not prove the bytes are intact (truncated
+      // temporary writes, filesystem corruption, or an interfering process).
+      // Verify the managed target exactly before deleting the previous copy,
+      // otherwise a bad cover/audio file could be committed silently.
+      final written = await target.readAsBytes();
+      if (!_bytesEqual(written, bytes)) {
+        throw FileSystemException('$label 写入回读校验失败。', target.path);
+      }
     } on Object catch (error, stackTrace) {
       try {
+        if (targetReplaced && await target.exists()) {
+          // Only delete when this transaction replaced the target; failures
+          // before the swap must leave any existing original untouched.
+          await target.delete();
+        }
         if (!await target.exists() && await backup.exists()) {
           await backup.rename(target.path);
         }
@@ -342,6 +363,18 @@ Uint8List _byteSnapshot(List<int> bytes, int? maximumBytes, String label) {
     }
   }
   return Uint8List.fromList(bytes);
+}
+
+bool _bytesEqual(List<int> left, List<int> right) {
+  if (left.length != right.length) {
+    return false;
+  }
+  for (var index = 0; index < left.length; index += 1) {
+    if (left[index] != right[index]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 void _validateManagedFileName(

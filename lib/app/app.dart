@@ -239,6 +239,12 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     }
     if (outcome.restoredSettings || outcome.restoredBackground) {
       await _loadGlassPreferences();
+      final restoredBackground = _backgroundPath;
+      if (restoredBackground != null) {
+        // A restored background can overwrite an existing managed path with
+        // different bytes; evict any decoded copy left from before restore.
+        await evictBackgroundImageCache(restoredBackground);
+      }
     }
   }
 
@@ -486,7 +492,13 @@ class _AppState extends State<App> with WidgetsBindingObserver {
           ),
           if (_showOnboarding)
             Positioned.fill(
-              child: FirstRunOnboarding(onCompleted: _completeOnboarding),
+              // The guide covers the home controls visually, but its Column
+              // only paints/hit-tests its own area. Block semantics of the
+              // sibling screen underneath so screen readers cannot focus
+              // hidden home controls while the modal guide is open.
+              child: BlockSemantics(
+                child: FirstRunOnboarding(onCompleted: _completeOnboarding),
+              ),
             ),
         ],
       ),
@@ -792,6 +804,9 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         bytes: selection.bytes,
         extension: selection.extension,
       );
+      // Same-extension replacements reuse the managed path; drop decoded
+      // FileImage entries before notifying the backdrop to rebuild.
+      await evictBackgroundImageCache(path);
       await _glassSettingsStore.saveBackgroundPath(path);
       try {
         await _glassSettingsStore.saveBackgroundPresetId(null);
@@ -833,6 +848,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         // Settings already point at the default appearance; a stale private
         // background file is harmless and can be cleaned up later.
       }
+      await evictBackgroundImageCache(previousPath);
     }
     if (mounted) {
       setState(() {
@@ -864,6 +880,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       } on Object {
         // Preferences already committed; stale private files are non-fatal.
       }
+      await evictBackgroundImageCache(previousPath);
     }
     if (mounted) {
       setState(() {

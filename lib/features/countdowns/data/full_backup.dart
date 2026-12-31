@@ -2038,6 +2038,29 @@ class FullBackupService {
         throw const FullBackupException('完整备份导入前自动备份失败，未修改本地数据。');
       }
 
+      // The transaction stores events with managed paths, not the archive's
+      // relative asset paths. Compute the digest from that resolved shape so
+      // crash recovery can recognize a committed restore even when the
+      // restored event JSON is byte-for-byte identical to the previous data.
+      final expectedCoverPaths = <String, String>{
+        for (final resource in prepared.resources)
+          if (resource.kind == _ArchiveEntryKind.cover)
+            resource.archivePath: resource.expectedManagedPath,
+      };
+      final expectedAudioPaths = <String, String>{
+        for (final resource in prepared.resources)
+          if (resource.kind == _ArchiveEntryKind.audio)
+            resource.archivePath: resource.expectedManagedPath,
+      };
+      final expectedResolvedEvents = archive.events
+          .map(
+            (event) => _resolveImportedEvent(
+              event,
+              expectedCoverPaths,
+              expectedAudioPaths,
+            ),
+          )
+          .toList(growable: false);
       try {
         await _writeJournalV2(
           journalFile,
@@ -2049,7 +2072,7 @@ class FullBackupService {
             plannedResources: journalResources,
             moduleFiles: modulePlans,
             newEventsDigest: _sha256Hex(
-              utf8.encode(CountdownStoreCodec.encode(archive.events)),
+              utf8.encode(CountdownStoreCodec.encode(expectedResolvedEvents)),
             ),
             previousEventsDigest: _sha256Hex(
               utf8.encode(CountdownStoreCodec.encode(previous)),
@@ -2496,6 +2519,11 @@ class FullBackupService {
       rethrow;
     }
     final previousEncoded = CountdownStoreCodec.encode(journal.previousEvents);
+    // v1 transactions only touch event JSON and referenced resources. A
+    // resource-bearing restore resolves to new managed paths, so its event
+    // JSON differs from previous; a no-resource identical restore falling
+    // into rollback writes back the same bytes and is a safe no-op. Keep the
+    // journal schema unchanged for compatibility with older v1 journals.
     final committed =
         current != null &&
         CountdownStoreCodec.encode(current) != previousEncoded;
@@ -2767,9 +2795,21 @@ class FullBackupService {
       rethrow;
     }
     final previousEncoded = CountdownStoreCodec.encode(journal.previousEvents);
+    final currentEncoded = current == null
+        ? null
+        : CountdownStoreCodec.encode(current);
     final currentIsPrevious =
-        current == null ||
-        CountdownStoreCodec.encode(current) == previousEncoded;
+        currentEncoded == null || currentEncoded == previousEncoded;
+    final currentDigest = currentEncoded == null
+        ? null
+        : _sha256Hex(utf8.encode(currentEncoded));
+    // Compare the actual persisted digest with the transaction's resolved
+    // target instead of assuming committed data must differ from `previous`.
+    // A restore that changes only pet/settings/background (or restores an
+    // identical event list) is fully committed even though events did not
+    // change; treating it as uncommitted would roll those modules back.
+    final currentIsNew =
+        currentDigest != null && currentDigest == journal.newEventsDigest;
 
     var allModulesNew = true;
     var allModulesPrevious = true;
@@ -2782,7 +2822,7 @@ class FullBackupService {
       }
     }
 
-    if (!currentIsPrevious && allModulesNew) {
+    if (currentIsNew && allModulesNew) {
       await _deleteFileQuietly(journalFile);
       await _cleanupStagingDirectory(
         Directory(journal.stagingDirectory),
@@ -2792,7 +2832,7 @@ class FullBackupService {
       return FullBackupRecoveryResult(
         handled: true,
         rolledBack: false,
-        restoredEventCount: current.length,
+        restoredEventCount: current?.length ?? 0,
       );
     }
 

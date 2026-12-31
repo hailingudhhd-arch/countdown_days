@@ -166,6 +166,88 @@ void main() {
   });
 
   testWidgets(
+    'editing an imported far-future event opens the target date picker',
+    (tester) async {
+      final event = CountdownEvent(
+        id: 'far-future',
+        title: '远未来事件',
+        targetAt: DateTime(2300, 1, 15),
+        createdAt: DateTime(2026, 12, 1),
+        allDay: true,
+        emoji: '🚀',
+        colorValue: 0xFF0061A4,
+      );
+      await tester.pumpWidget(
+        App(
+          now: DateTime(2026, 12, 26, 10),
+          repository: MemoryCountdownRepository(
+            initialEvents: <CountdownEvent>[event],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('countdown-more-actions-far-future')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('编辑'));
+      await tester.pumpAndSettle();
+      final dateButton = find.byKey(const ValueKey('pick-date'));
+      await tester.ensureVisible(dateButton);
+      await tester.pumpAndSettle();
+      tester.widget<ListTile>(dateButton).onTap!();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byType(DatePickerDialog, skipOffstage: false),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'editing an imported far-past event opens the start date picker',
+    (tester) async {
+      final event = CountdownEvent(
+        id: 'far-past',
+        title: '久远事件',
+        targetAt: DateTime(1800, 5, 1),
+        createdAt: DateTime(2026, 12, 1),
+        allDay: true,
+        emoji: '📜',
+        colorValue: 0xFF0061A4,
+      );
+      await tester.pumpWidget(
+        App(
+          now: DateTime(2026, 12, 26, 10),
+          repository: MemoryCountdownRepository(
+            initialEvents: <CountdownEvent>[event],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('countdown-more-actions-far-past')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('编辑'));
+      await tester.pumpAndSettle();
+      final startButton = find.byKey(const ValueKey('pick-start-date'));
+      await tester.ensureVisible(startButton);
+      await tester.pumpAndSettle();
+      tester.widget<ListTile>(startButton).onTap!();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byType(DatePickerDialog, skipOffstage: false),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'double-tapping milestone save adds one milestone and keeps editor',
     (tester) async {
       final event = CountdownEvent(

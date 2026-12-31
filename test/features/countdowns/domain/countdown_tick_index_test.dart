@@ -29,6 +29,7 @@ void main() {
         _event('all-day-today', DateTime(2026, 5, 1)),
         _event('all-day-yesterday', DateTime(2026, 4, 30)),
         _event('all-day-tomorrow', DateTime(2026, 5, 2)),
+        _event('all-day-utc-flag', DateTime.utc(2026, 5, 1)),
         _event(
           'recurring',
           DateTime(2025, 1, 1),
@@ -50,6 +51,26 @@ void main() {
             .length;
         expect(index.completedCountAt(now), expected, reason: '$now');
       }
+    });
+
+    test('treats UTC-flagged all-day events as local calendar dates', () {
+      final event = _event('utc-all-day', DateTime.utc(2026, 5, 1));
+      final index = CountdownTickIndex(<CountdownEvent>[event]);
+
+      for (final now in <DateTime>[
+        DateTime(2026, 5, 1, 0),
+        DateTime(2026, 5, 1, 23, 59, 59),
+        DateTime(2026, 5, 2, 0),
+        DateTime(2026, 5, 2, 0, 30),
+      ]) {
+        expect(
+          index.completedCountAt(now),
+          event.isCompletedAt(now) ? 1 : 0,
+          reason: '$now',
+        );
+      }
+      expect(index.completedCountAt(DateTime(2026, 5, 1, 23, 59)), 0);
+      expect(index.completedCountAt(DateTime(2026, 5, 2, 0, 0, 1)), 1);
     });
 
     test('collects only sound events and timed flags in one snapshot', () {

@@ -12,9 +12,15 @@ class _MemoryRepository implements CountdownRepository {
   _MemoryRepository(this.events);
 
   List<CountdownEvent> events;
+  bool failLoad = false;
 
   @override
-  Future<List<CountdownEvent>?> load() async => List<CountdownEvent>.of(events);
+  Future<List<CountdownEvent>?> load() async {
+    if (failLoad) {
+      throw StateError('simulated storage read failure');
+    }
+    return List<CountdownEvent>.of(events);
+  }
 
   @override
   Future<void> save(List<CountdownEvent> next) async {
@@ -156,6 +162,92 @@ void main() {
       expect(diagnostics['conflictCount'], greaterThanOrEqualTo(1));
       expect(diagnostics['lastRequestedBaseRevision'], 99);
       expect(diagnostics['opLogCount'], greaterThan(0));
+    },
+  );
+  test(
+    'read-error reload does not publish deletion ops to the wrist',
+    () async {
+      final repository = _MemoryRepository(<CountdownEvent>[
+        _event('one', '手机事件'),
+      ]);
+      final controller = CountdownController(repository: repository);
+      await controller.initialize();
+      final channel = const MethodChannel('test_wear_sync_read_error');
+      final binding = WearSyncBinding.attach(controller, channel: channel);
+      addTearDown(() async {
+        await binding.dispose();
+        controller.dispose();
+      });
+
+      final initial = SyncEnvelope.fromJson(
+        Map<String, dynamic>.from(
+          decodeJson(
+            binding.buildEnvelopeJson(
+              requestId: 'req-ok',
+              requestedBaseRevision: 0,
+            ),
+          ),
+        ),
+      );
+      expect(initial.revision, 1);
+      expect(initial.events.single['id'], 'one');
+
+      repository.failLoad = true;
+      await controller.reloadAfterRepair();
+      expect(controller.hasReadError, isTrue);
+      expect(controller.events, isEmpty);
+
+      // A read error must keep the wrist at the last good snapshot: no
+      // revision bump, no delete op, and no deletedEventIds.
+      final duringErrorForSyncedWrist = SyncEnvelope.fromJson(
+        Map<String, dynamic>.from(
+          decodeJson(
+            binding.buildEnvelopeJson(
+              requestId: 'req-error-synced',
+              requestedBaseRevision: 1,
+            ),
+          ),
+        ),
+      );
+      expect(duringErrorForSyncedWrist.revision, 1);
+      expect(duringErrorForSyncedWrist.pendingOps, isEmpty);
+      expect(duringErrorForSyncedWrist.deletedEventIds, isEmpty);
+
+      final duringErrorForFreshWrist = SyncEnvelope.fromJson(
+        Map<String, dynamic>.from(
+          decodeJson(
+            binding.buildEnvelopeJson(
+              requestId: 'req-error-fresh',
+              requestedBaseRevision: 0,
+            ),
+          ),
+        ),
+      );
+      expect(duringErrorForFreshWrist.revision, 1);
+      expect(duringErrorForFreshWrist.pendingOps.single.type, 'upsert');
+      expect(duringErrorForFreshWrist.deletedEventIds, isEmpty);
+
+      repository.failLoad = false;
+      repository.events = <CountdownEvent>[
+        _event('one', '手机事件'),
+        _event('two', '恢复后事件'),
+      ];
+      await controller.reloadAfterRepair();
+      expect(controller.hasReadError, isFalse);
+      final afterRecovery = SyncEnvelope.fromJson(
+        Map<String, dynamic>.from(
+          decodeJson(
+            binding.buildEnvelopeJson(
+              requestId: 'req-recovered',
+              requestedBaseRevision: 1,
+            ),
+          ),
+        ),
+      );
+      expect(afterRecovery.revision, 2);
+      expect(afterRecovery.pendingOps.single.type, 'upsert');
+      expect(afterRecovery.pendingOps.single.event?['id'], 'two');
+      expect(afterRecovery.deletedEventIds, isEmpty);
     },
   );
 }

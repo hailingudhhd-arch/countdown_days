@@ -122,9 +122,10 @@ class CountdownTickIndex {
       // comparison; adding one microsecond keeps boundary search inclusive.
       return target.add(const Duration(microseconds: 1));
     }
-    if (target.isUtc) {
-      return DateTime.utc(target.year, target.month, target.day + 1);
-    }
+    // All-day completion is calendar-date based (see isCompletedAt): the
+    // date fields are interpreted in the local calendar regardless of whether
+    // a legacy/imported target carries the UTC flag. Using DateTime.utc here
+    // would shift the boundary by the device's UTC offset.
     return DateTime(target.year, target.month, target.day + 1);
   }
 }
