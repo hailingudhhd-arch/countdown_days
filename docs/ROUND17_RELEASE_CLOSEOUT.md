@@ -70,6 +70,14 @@
 - 暂缓列表补充通用自动迁移框架/跨版本一键回退/交互式迁移向导；数据恢复向导仍为暂缓，Liquid Glass 实验室仍为暂缓，不标为进行中。
 - 折叠、外接屏、内存分项、无障碍、移动端保存面板等待设备验证的项目保持“进行中/阻塞”，不因 CI 绿色改成已完成。
 
-## 7. 发布验证边界（P2，未变化）
+## 7. 最终提交与 CI 记录
+
+- 文档/依赖/测试收尾提交：`7ea01b2`（crypto 3.0.8、Dependabot ignore、历史快照标注、标识测试扩展与 Round17 文档）。
+- 本轮最终提交：`4ff42fb`（archive 4.8.3 安全升级、`ArchiveLimitException` 映射、最终文档与 CI 记录）。
+- Cross-platform CI run `52865381394`（提交 `4ff42fb`）：**8/8 success**（质量与覆盖率、依赖审计、Android APK、Windows ZIP/安装包、Linux、iOS 模拟器、macOS、summary；仅代表 L1 构建，不代表真机运行）。
+- Data Contract and HarmonyOS Native CI run `52865381411`（提交 `4ff42fb`）：**success**（共享契约/设计 Token/静态 HarmonyOS 检查通过；OpenHarmony 预检与官方设备 job 按设计 skipped）。
+- PR 状态：PR #4、#5、#7 已关闭（#4/#5 由 Dependabot 重分组自动关闭并已记录原因；#7 由本提交替代）；PR #6（actions/cache v6.1.0 + actions/setup-node v7.2.0）开放且 mergeable，因当前自动化凭据缺少 `workflow` scope 未能合并，待维护者在 GitHub 页面合并后验证主线 CI。
+
+## 8. 发布验证边界（P2，未变化）
 
 正式 keystore、APK/AAB 正式签名、App Store/macOS 公证、Windows 安装升级、Android/iOS 真机保存面板点按、五平台真实运行、Wear OS 编译/模拟器、官方 HarmonyOS SDK/签名/真机、真机无障碍与 24 小时长稳测试仍为 blocked；CI 构建和主机测试不替代这些验收。
