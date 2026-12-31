@@ -7,7 +7,7 @@
 
 - 当前版本：`0.1.2+3`（**预发布 / 源码构建阶段**，尚未发布正式签名 Release）
 - 工程：Flutter 单代码库（Windows / Linux / macOS / Android / iOS）+ 共享数据契约 + 独立 HarmonyOS / Wear OS 实验工程
-- 当前验证：本地 **620 项测试（619 通过 + 1 项 Windows-only 跳过）**；Round20 提交 `4fa264d` 的远端 Cross-platform CI **8/8 成功**（run `52901284953`，含质量与覆盖率、Android、Linux、Windows、macOS、iOS 模拟器与 summary）、Data Contract CI **success**（run `52901284954`），Round21 推送后结果见 CHANGELOG；仅代表 L1 构建，不等于真机验收
+- 当前验证：本地 **620 项测试（619 通过 + 1 项 Windows-only 跳过）**；Round21 提交 `4ed1889` 的远端 Cross-platform CI **8/8 成功**（run `52913205605`，含质量与覆盖率、Android、Linux、Windows、macOS、iOS 模拟器与 summary）、Data Contract CI **success**（run `52913205598`）；仅代表 L1 构建，不等于真机验收
 - 快速跳转：[核心功能](#核心功能) · [平台支持](#平台支持) · [界面预览](#界面预览) · [下载与安装](#下载与安装) · [技术架构](#技术架构) · [开发文档](#开发文档)
 
 > 本项目自 Round14 起处于发布准备冻结：只接受发布阻断修复、验收证据补充与文档纠错，不再扩张功能。当前状态、测试数字与发布前缺口分别见 [TEST_REPORT.md](docs/TEST_REPORT.md)、[ROADMAP.md](ROADMAP.md) 与 [RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)。

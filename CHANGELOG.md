@@ -9,6 +9,7 @@
 - 针对外部复核意见逐项对账：ROADMAP 测试/CI 统计、`#46` 失败复盘、恢复源选择、移动端系统保存面板均已在 Round14–20 完成并记录，本轮不重复实现；仅补充复核意见中仍缺的两类视觉回归基线。
 - `test/visual/device_golden_test.dart` 新增 2 项：手机大量事件列表（36 条事件、固定排序、滚动 520 px 后中段）与键盘弹出编辑页（`viewInsets.bottom=320`）；Golden 由 14 张增至 **16 张**，新增 `phone_dense_list_scrolled_390x844.png`、`phone_editor_keyboard_390x844.png`。
 - 验证：`dart format --output=none --set-exit-if-changed lib test tool` 184 文件 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题；全量 `flutter test --no-pub` **620 项：619 通过 + 1 项 Windows-only 跳过**；未改 `lib/`，覆盖率沿用 Round20（核心 91.28%、存储 85.17%、导入导出 85.92%、整体 86.64%）；50k 回归沿用 Round14 记录 38/38。
+- 远端 CI：提交 `4ed1889` 推送后 Cross-platform CI run `52913205605` **8/8 success**（quality 619 通过 + 1 跳过、依赖审计、Android APK、Linux、Windows ZIP/安装包、macOS `.app` ZIP、iOS 模拟器、summary；仅代表 L1 构建）；Data Contract and HarmonyOS Native CI run `52913205598` **success**（共享契约、兼容向量、Harmony 静态检查；官方设备 job 按设计 skipped）。
 - 范围：不新增功能，不改业务逻辑；真机/模拟器、正式签名、Wear OS 编译与官方 HarmonyOS SDK/真机仍 blocked。
 
 ### `.cdbak` 预检补强、恢复源选择与 Golden 扩展（Round20）
