@@ -734,7 +734,7 @@ class DataHealthCheckService implements DataHealthChecker {
           category: DataHealthCategory.transactionRecovery,
           title: '检测到未完成的数据修复任务',
           detail: '检测到 $dataHealthRepairJournalFileName，说明上次健康修复在完成前中断。',
-          recommendation: '请重新启动应用以识别并结束未完成的修复任务；不会自动更改数据文件，请保留现场并检查健康报告。',
+          recommendation: '请重新启动应用：应用会自动依据修复事务日志完成收尾；未到达提交点的修复会从恢复前安全快照回滚，已提交的修复不会回滚。若仍持续存在，请保留现场并检查健康报告。',
         ),
       );
     }

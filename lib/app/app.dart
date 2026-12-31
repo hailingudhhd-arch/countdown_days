@@ -182,6 +182,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       coverImageStore: coverStore,
       audioFileStore: audioStore,
       fullBackupService: fullBackupService,
+      dataHealthRepairService: _dataHealthRepairService,
       onFullBackupRestored: _handleFullBackupModulesRestored,
       clock: clock,
     );

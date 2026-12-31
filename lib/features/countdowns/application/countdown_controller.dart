@@ -6,6 +6,7 @@ import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_exchange.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
 import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
+import 'package:countdown_days/features/countdowns/data/data_health_repair.dart';
 import 'package:countdown_days/features/countdowns/data/full_backup.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
 import 'package:countdown_days/features/countdowns/domain/event_lifecycle_tracker.dart';
@@ -65,6 +66,7 @@ class CountdownController extends ChangeNotifier {
     CoverImageStore? coverImageStore,
     AudioFileStore? audioFileStore,
     this.fullBackupService,
+    this.dataHealthRepairService,
     this.onFullBackupRestored,
     CountdownClock? clock,
   }) : coverImageStore = coverImageStore ?? FileCoverImageStore(),
@@ -75,6 +77,7 @@ class CountdownController extends ChangeNotifier {
   final CoverImageStore coverImageStore;
   final AudioFileStore audioFileStore;
   final FullBackupService? fullBackupService;
+  final DataHealthRepairService? dataHealthRepairService;
   final Future<void> Function(FullBackupImportOutcome outcome)?
   onFullBackupRestored;
   final CountdownClock _clock;
@@ -259,6 +262,10 @@ class CountdownController extends ChangeNotifier {
       if (fullBackup != null) {
         await fullBackup.recoverInterruptedImport(repository: repository);
       }
+      final repair = dataHealthRepairService;
+      if (repair != null) {
+        await repair.recoverInterruptedRepair();
+      }
       final storedEvents = await repository.load();
       _events
         ..clear()
@@ -276,6 +283,11 @@ class CountdownController extends ChangeNotifier {
       _invalidateSortedEventsCache();
       _hasReadError = true;
       _errorMessage = '完整备份自动恢复失败，为保护数据已暂停编辑：${error.message}';
+    } on DataHealthRepairException catch (error) {
+      _events.clear();
+      _invalidateSortedEventsCache();
+      _hasReadError = true;
+      _errorMessage = '数据修复自动恢复失败，为保护数据已暂停编辑：${error.message}';
     } on Object {
       _events.clear();
       _invalidateSortedEventsCache();

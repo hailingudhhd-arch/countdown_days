@@ -1,7 +1,7 @@
 # Countdown Days 模块依赖审计（自动生成）
 
 - 扫描 Dart 文件：75
-- 内部 import：215
+- 内部 import：216
 - 分层违规：0
 - 文件级循环依赖：2（已知/白名单 2，新增 0）
 - 布局决策入口：3 处
@@ -18,7 +18,7 @@
 | `app` | `platform` | 8 |
 | `app` | `sync` | 1 |
 | `features/application` | `app` | 1 |
-| `features/application` | `features/data` | 6 |
+| `features/application` | `features/data` | 7 |
 | `features/application` | `features/domain` | 3 |
 | `features/data` | `features/data` | 21 |
 | `features/data` | `features/domain` | 8 |
