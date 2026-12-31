@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+### 第一阶段 P0-1 数据恢复与事务安全整改（Round26）
+
+- 按用户最终 26 项收尾清单“先做 P0、按依赖分批、不要一次改全部底层模块”的要求，本轮只完成第一阶段 **P0-1 数据恢复与事务安全**，报告见 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND26.md`；基线 `160c3bf` 与远端 `origin/main` 对账一致、工作区干净。
+- `lib/features/countdowns/data/data_health_repair.dart`：修复前先在 `backups/repair-snapshots/` 写入并回读校验独立安全快照（`snapshotVersion: 1`，含原目标字节与 `promoteTemporaryToPrimary` 的 `.tmp` 来源字节、大小、SHA-256、Base64；上限 10 份轮转）；快照失败不改任何数据、不写日志。
+- journal v2：新增 `status/phase/commitPoint/committedAt/snapshotPath/snapshotSha256`；步骤写入后回读 SHA-256 与 `CountdownStoreCodec.decode` 校验；健康检查复验通过后**先原子持久化 committed 提交点**，再写历史/清日志/轮转快照；提交后历史或清理失败返回已提交成功并保留 committed journal 供下次启动收尾，绝不再回滚已验证数据；提交前失败回滚原文件并恢复 `.tmp` 来源，历史失败时保留 journal/快照待重启恢复。
+- 原子替换：`_writeJsonAtomically` / `_atomicReplaceBytes` 统一走 `_replaceFileAtomically`，POSIX 使用同目录临时文件校验后直接 rename 覆盖目标，消除先删后改名窗口；Windows 仅当目标为普通文件且覆盖 rename 抛 `FileSystemException` 时使用 `.replace.bak` 回滚副本，恢复后清理残留。
+- 启动恢复接线：`DataHealthRepairService.recoverInterruptedRepair()` 支持 v1（保留旧归档行为）与 v2；v2 committed 只归档提交并清理、不回滚；v2 inProgress 校验快照摘要/任务/计划/路径与受管目标（`countdowns.v1.json`、`.bak`、`.tmp`），预检当前内容只允许快照原摘要或本次写入后摘要，遇到未知/外部新内容或快照篡改即抛错保留现场，不覆盖任何文件；恢复后复验每个文件摘要、清理本次任务临时文件与残留 `.replace.bak`，历史写 `interrupted_rolled_back`，历史失败保留日志供幂等重试。
+- 应用接线：`CountdownController` 新增可选 `dataHealthRepairService`，`_load()` 在完整备份导入恢复后、`repository.load()` 前调用 `recoverInterruptedRepair()`；恢复失败进入只读保护并提示“数据修复自动恢复失败”；`lib/app/app.dart` 传入现有服务；`data_health_check.dart` 更新 `repair_journal_pending` 建议文案。
+- 新增 `test/features/countdowns/data/data_recovery_safety_test.dart` 12 项（快照失败零修改、快照内容与 SHA 校验、步骤后崩溃自动回滚、提升 `.tmp` 后崩溃恢复来源/删除新主文件、提交点后不回滚、提交后历史写入失败收尾、快照篡改拒绝、外部新内容拒绝覆盖、固定时钟 11 次修复保留 10 份快照、控制器启动未提交恢复、已提交恢复、恢复失败只读保护）。
+- 本地验证：`dart format lib test tool` 185 文件 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题；全量 `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info --timeout 5m` **634 项：633 通过 + 1 项 Windows-only 跳过**（原 622 项新增 12）；覆盖率核心 91.33%、存储 85.36%、导入导出 85.97%、整体 86.65%；`verify_contracts.py`（9 valid/8 invalid）、`verify_compat_vectors.py`（15 checks）通过；架构审计 75 文件/216 imports/0 违规/2 已知循环/0 新增循环。
+- 远端 CI（提交 `da51b6d`）：Cross-platform CI Cross-platform CI run [`52995323372`](https://github.com/hailingudhhd-arch/countdown_days/actions/runs/52995323372) **success（8/8 job）**：`Format, analyze, test and coverage`（CI 日志确认 `633 passed + 1 skipped`，与本地一致）、`Dependency security audit`、`macOS release build`、`Android release APK`、`Windows release build and installer`、`iOS simulator build`、`Linux release build` 与 `CI summary` 全部 success；Data Contract and HarmonyOS Native CI run `52995323615` **success**。
+- 范围与边界：P0-2 存储一致性、P0-3 媒体资源关联及 P1/P2 尚未逐项审计整改；未改事件排序/存储 50k 热路径（基准沿用 Round14）；Windows 真机、五平台 L2/L3/L4、Wear OS、官方 HarmonyOS SDK/签名/真机仍 blocked，正式 RC 仍 **No-Go**。
+
 ### 全项目 48 项工程质量审计与统一整改清单（Round25，仅审计/文档）
 
 - 按用户给出的 12 个审计领域、48 项最终整改清单完成全仓审计，逐项输出“通过 / 部分通过 / 阻塞”状态、代码/测试证据与未完成项；报告见 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md`（原始清单第 12 领域仅列编号 48、无编号 47，本报告拆为 47 文档/代码/CI 对账与 48 实际安装包/发布候选对账，未新增功能需求）。

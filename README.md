@@ -7,7 +7,7 @@
 
 - 当前版本：`0.1.2+3`（**预发布 / 源码构建阶段**，尚未发布正式签名 Release）
 - 工程：Flutter 单代码库（Windows / Linux / macOS / Android / iOS）+ 共享数据契约 + 独立 HarmonyOS / Wear OS 实验工程
-- 当前验证：本地 **622 项测试（621 通过 + 1 项 Windows-only 跳过）**；Round22 已彻底移除早期内置曲库并保留自著 CC0 示例提示音 `sample_chime.wav`，Round24 验证提交 `8b83bd6` 的 Cross-platform CI **8/8 成功**（run `52963378084`，含质量与覆盖率、Android、Linux、Windows、macOS、iOS 模拟器与 summary）、Data Contract CI **success**（run `52963378042`）；Round25 完成 12 个领域 48 项全仓工程质量审计（见 [Round25 审计报告](docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md)），确认 36 项通过、11 项部分通过、1 项阻塞，唯一 P0 缺口为数据恢复前安全快照与原子替换窗口，未改业务代码/测试；审计提交 `b55d464` 的 Cross-platform CI run `52977821506` 首次 macOS job 因 CocoaPods CDN DNS 解析失败（环境网络），重跑 attempt 2 后 **8/8 成功**、Data Contract CI run `52977821451` **success**；仅代表 L1 构建，不等于真机验收
+- 当前验证：本地 **634 项测试（633 通过 + 1 项 Windows-only 跳过）**；Round26 完成用户最终收尾清单第一阶段 **P0-1 数据恢复与事务安全**（提交 `da51b6d`）：新增恢复前独立安全快照、journal v2 事务提交点、崩溃后自动回滚/提交收尾、原子替换不再先删后改名，并将未完成修复恢复接入应用启动流程；新增 12 项数据恢复专项测试（`test/features/countdowns/data/data_recovery_safety_test.dart`），本地覆盖率核心 91.33%、存储 85.36%、导入导出 85.97%、整体 86.65%；Round25 48 项全仓审计（[Round25 报告](docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md)）与 [Round26 P0-1 整改报告](docs/ENGINEERING_AUDIT_2026-12-31_ROUND26.md) 均保留；提交 `da51b6d` 的远端 CI 记录见 Round26 报告；仅代表主机 L0 / 远端 L1 构建，不等于真机验收，P0-2/P0-3 与 P1/P2 尚未逐项整改，正式 RC 仍 No-Go
 - 快速跳转：[功能导航图](#功能导航图) · [核心功能](#核心功能) · [平台支持](#平台支持) · [界面预览](#界面预览) · [下载与安装](#下载与安装) · [技术架构](#技术架构) · [开发文档](#开发文档)
 
 > 本项目自 Round14 起处于发布准备冻结：只接受发布阻断修复、验收证据补充与文档纠错，不再扩张功能。当前状态、测试数字与发布前缺口分别见 [TEST_REPORT.md](docs/TEST_REPORT.md)、[ROADMAP.md](ROADMAP.md) 与 [RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)。
@@ -178,7 +178,7 @@ flowchart LR
 - **日常备份**：设置 →「数据迁移与备份」→ 导出 JSON 或完整备份（`.cdbak`）；推荐跨设备迁移使用 `.cdbak`，它会一并打包封面和声音。
 - **导入**：先预览校验与重复统计，再选择合并或替换；确认前不改数据，确认后先写 `backups/pre-import-*.json` 快照，失败自动回滚。
 - **异常恢复**：启动时读取失败会进入保护性只读状态并回退 `.bak`；完整备份导入使用事务日志，中途退出会在下次启动回滚未完成的导入；应用不会用空列表覆盖原文件。
-- **健康检查**：设置 →「检查数据健康」只读展示问题与建议；可修复项需点击“查看修复计划”并确认后执行，单步失败自动回滚并保留 `.corrupt` 归档，完成后自动复验。
+- **健康检查**：设置 →「检查数据健康」只读展示问题与建议；可修复项需点击“查看修复计划”并确认后执行，单步失败自动回滚并保留 `.corrupt` 归档，完成后自动复验。Round26 起执行前先在 `backups/repair-snapshots/` 写入并校验独立安全快照，事务日志 v2 记录提交点；修复中途退出时，下次启动会自动从未提交快照回滚，或归档已提交事务，若发现外部新内容则拒绝覆盖并暂停编辑以保护现场。
 - **指定恢复源**：健康检查报告可点击“选择恢复源”，从通过完整性校验的 `.tmp`、`.bak` 或 `backups/` 历史快照中选择来源；执行前重新校验路径边界与 SHA-256，指纹变化会拒绝旧计划，所选快照只读且原主文件保留为 `.corrupt` 归档。也可使用默认修复计划或 `.cdbak` 完整备份导入。升级与回退规则见 [UPGRADE_MIGRATION.md](docs/UPGRADE_MIGRATION.md) 与 [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
 
 ## 技术架构
@@ -187,7 +187,7 @@ flowchart LR
 - **代码分层**：`lib/app/`（主题、液态玻璃、设备能力、诊断、首次启动引导）；`lib/features/countdowns/` 与 `lib/features/pet/` 按 application / data / domain / presentation 分层；`lib/platform/` 封装平台通道与文件适配。
 - **跨端契约**：`shared_contracts/` 提供语言无关的 JSON Schema、兼容向量、存储/同步/`.cdbak` 规范，Flutter 测试与独立工程对拍；`harmony_app/`、`wear_app/` 为独立实验工程，不进入 Flutter 依赖图。
 - **本地数据**：事件 JSON v2（SHA-256 完整性摘要 + `.bak` + `.tmp` 恢复）、`.cdbak` 事务式导入、受管媒体目录与移动平台保存通道。
-- **质量体系**：622 项自动化测试、16 张 Golden 基线（设备形态、大字体、月历、编辑页、键盘弹出编辑页、大量事件列表、数据概览、宠物、主题与减少动画）、架构依赖审计、覆盖率门槛、50k 事件主机侧性能基线、跨平台 CI 与独立数据契约 CI。
+- **质量体系**：634 项自动化测试、16 张 Golden 基线（设备形态、大字体、月历、编辑页、键盘弹出编辑页、大量事件列表、数据概览、宠物、主题与减少动画）、架构依赖审计、覆盖率门槛、50k 事件主机侧性能基线、跨平台 CI 与独立数据契约 CI。
 - 完整源码映射、状态流、存储与导入时序见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)；响应式与自适应布局见 [RESPONSIVE_UI_ARCHITECTURE.md](docs/RESPONSIVE_UI_ARCHITECTURE.md) 与 [ADAPTIVE_DISPLAY_ARCHITECTURE.md](docs/ADAPTIVE_DISPLAY_ARCHITECTURE.md)；模块边界见 [ARCHITECTURE_GOVERNANCE.md](docs/ARCHITECTURE_GOVERNANCE.md)。
 
 ## 开发文档
@@ -252,7 +252,7 @@ dart tool/benchmarks/check_regression.dart --current build/benchmarks --baseline
 ## 项目状态与文档索引
 
 - [更新日志](CHANGELOG.md) · [项目路线图](ROADMAP.md) · [测试报告与质量基线](docs/TEST_REPORT.md)
-- [项目发展记录（历史阶段与验证证据）](docs/PROJECT_HISTORY.md) · [逐日历史测试记录](docs/TEST_HISTORY.md) · [Round18 一致性审计](docs/CONSISTENCY_AUDIT_2026-12-31.md) · [Round24 工程质量审计](docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md) · [Round25 48 项审计与验收表](docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md)
+- [项目发展记录（历史阶段与验证证据）](docs/PROJECT_HISTORY.md) · [逐日历史测试记录](docs/TEST_HISTORY.md) · [Round18 一致性审计](docs/CONSISTENCY_AUDIT_2026-12-31.md) · [Round24 工程质量审计](docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md) · [Round25 48 项审计与验收表](docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md) · [Round26 P0-1 数据恢复整改报告](docs/ENGINEERING_AUDIT_2026-12-31_ROUND26.md)
 - [产品成熟度审计](docs/PRODUCT_MATURITY_AUDIT.md) · [升级与数据迁移说明](docs/UPGRADE_MIGRATION.md) · [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)
 - [发布检查清单](docs/RELEASE_CHECKLIST.md) · [Android 正式签名说明](docs/ANDROID_RELEASE_SIGNING.md) · [五平台验收表](docs/PLATFORM_ACCEPTANCE.md)
 - [隐私政策](docs/PRIVACY.md) · [安全策略与漏洞报告](SECURITY.md) · [贡献指南](CONTRIBUTING.md) · [第三方开源组件与素材](docs/THIRD_PARTY_NOTICES.md)

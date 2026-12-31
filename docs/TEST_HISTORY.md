@@ -2,7 +2,7 @@
 
 当前验证环境使用 `.fvmrc` 固定的 Flutter 3.47.1 / Dart 3.13.1、Visual Studio 2022 与便携 JBR SDK 25.0.2；`flutter doctor` 仍有 SDK branch/PATH 提示，默认 `JAVA_HOME` 为 JRE，运行 Android 命令需指定 JBR。下列测试数量均对应实际运行或历史提交记录，测试日期为提交日期（Asia/Shanghai）。
 
-> 下表是逐日追加的**历史阶段快照**：早期条目中的测试数量、CI 和“未推送”状态只代表当时节点，不代表当前仓库状态。当前基线为 **622 项测试（621 通过 + 1 Windows-only 跳过）**，最新 CI 与依赖审计见 [README](../README.md) 当前状态与 [测试报告](TEST_REPORT.md)。
+> 下表是逐日追加的**历史阶段快照**：早期条目中的测试数量、CI 和“未推送”状态只代表当时节点，不代表当前仓库状态。当前基线为 **634 项测试（633 通过 + 1 Windows-only 跳过）**，最新 CI 与依赖审计见 [README](../README.md) 当前状态与 [测试报告](TEST_REPORT.md)。
 
 | 日期 | 提交 | 测试数 | 覆盖变化 | 验证范围与备注 |
 |---|---|---:|---|---|
@@ -39,3 +39,4 @@
 | 2026-12-31 | Round24（P0 工程质量审计：文档口径统一、第二批整改对账、CI #46 复盘与回归守卫） | 622（621 通过 + 1 跳过） | 新增 2 项通过测试：CI 配置防回归、README/ROADMAP/TEST_REPORT 基线一致性 | 新增 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md`；测试仅新增 2 项、不降低既有断言质量；真实设备/签名/Wear/官方 HarmonyOS 仍 blocked；提交 `8b83bd6`，Cross-platform CI run `52963378084` 8/8 success、Data Contract CI run `52963378042` success；审计报告已归档 |
 | 2026-12-31 | Round22（彻底移除早期内置音乐曲库，保留自著 CC0 `sample_chime.wav`；提交 `b6e7114`，Cross-platform CI run `52947521418` 8/8 success，Data Contract CI run `52947521358` success） | 620（619 通过 + 1 跳过） | 无新增测试；删除旧可选曲目目录/选择器分支，固定断言 1 项示例提示音 | `bundled_sound_catalog.dart` 仅登记示例提示音；清理 README/ROADMAP/CHANGELOG/docs/脚本/许可证说明并重建 `COUNTDOWN_DAYS_SHOWCASE.pdf`；`dart format` 184 文件 0 改动、`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题、全量 `flutter test --no-pub --coverage --timeout 5m` 620 项（619 通过 + 1 跳过）、覆盖率核心 91.28%/存储 85.17%/导入导出 85.92%/整体 86.64%；真机/正式签名/Wear/官方 HarmonyOS 仍 blocked |
 | 2026-12-31 | Round25（12 领域 48 项全项目工程质量审计；仅文档，基线 `7fc74e1`，审计提交 `b55d464`） | 622（621 通过 + 1 跳过） | 无新增/删除测试；复验 format 184 文件 0 改动、analyze 0 问题、覆盖率与 Round24 持平、契约与架构审计通过 | 输出 48 项逐项验收表（36 通过 / 11 部分通过 / 1 阻塞）与 P0/P1/P2 统一问题清单；唯一未收口 P0 为数据恢复前安全快照与原子替换窗口；补齐 29 条历史 CI 失败结案；审计提交 `b55d464` 的 Cross-platform CI run `52977821506` 首次 macOS job 因 CocoaPods CDN DNS 环境失败（其余 7 job 成功），重跑 attempt 2 后 8/8 success、Data Contract CI run `52977821451` success；正式 RC 判定 No-Go；报告 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md` |
+| 2026-12-31 | Round26（第一阶段 P0-1 数据恢复与事务安全；代码提交 `da51b6d`） | 634（633 通过 + 1 跳过） | 新增 12 项数据恢复专项测试 `data_recovery_safety_test.dart` | 恢复前独立安全快照（含提升 `.tmp` 来源字节，写入回读校验）、journal v2 提交点、未提交崩溃启动自动回滚、已提交崩溃只归档不回滚、快照/日志损坏保留现场并暂停编辑、POSIX rename 原子覆盖、Windows `.replace.bak` fallback、控制器启动接入修复恢复；`dart format` 185 文件 0 改动、`flutter analyze` 0 问题、全量 634 项（633+1）、覆盖率核心 91.33%/存储 85.36%/导入导出 85.97%/整体 86.65%、契约 15 checks、架构 75 文件/216 imports/0 违规/2 已知循环/0 新增循环；远端 CI 记录见 Round26 报告；P0-2/P0-3 与 P1/P2 未整改，五平台真机/签名/Wear/官方 HarmonyOS 仍 blocked |
