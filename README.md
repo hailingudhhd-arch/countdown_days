@@ -7,7 +7,7 @@
 
 - 当前版本：`0.1.2+3`（**预发布 / 源码构建阶段**，尚未发布正式签名 Release）
 - 工程：Flutter 单代码库（Windows / Linux / macOS / Android / iOS）+ 共享数据契约 + 独立 HarmonyOS / Wear OS 实验工程
-- 当前验证：本地 **634 项测试（633 通过 + 1 项 Windows-only 跳过）**；Round26 完成用户最终收尾清单第一阶段 **P0-1 数据恢复与事务安全**（提交 `da51b6d`）：新增恢复前独立安全快照、journal v2 事务提交点、崩溃后自动回滚/提交收尾、原子替换不再先删后改名，并将未完成修复恢复接入应用启动流程；新增 12 项数据恢复专项测试（`test/features/countdowns/data/data_recovery_safety_test.dart`），本地覆盖率核心 91.33%、存储 85.36%、导入导出 85.97%、整体 86.65%；Round25 48 项全仓审计（[Round25 报告](docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md)）与 [Round26 P0-1 整改报告](docs/ENGINEERING_AUDIT_2026-12-31_ROUND26.md) 均保留；提交 `da51b6d` 的远端 CI 记录见 Round26 报告；仅代表主机 L0 / 远端 L1 构建，不等于真机验收，P0-2/P0-3 与 P1/P2 尚未逐项整改，正式 RC 仍 No-Go
+- 当前验证：本地 **647 项测试（646 通过 + 1 项 Windows-only 跳过）**；Round27 完成用户最终收尾清单第一阶段 **P0-2 存储一致性**（提交 `1552db5`）：事件库/事件/里程碑拒绝未知字段，未来 `schemaVersion` 在事件、宠物与玻璃设置存储中统一 fail-closed（读取不回退旧备份、保存不覆盖/不归档），事件与宠物写入补临时/改名后精确回读及损坏主文件备份恢复，背景图临时/目标逐字节校验，完整备份导入 journal v1/v2 写入回读，玻璃设置连续损坏使用唯一 `.corrupt.N`；新增 13 项存储一致性专项/回归测试（含 `test/features/countdowns/data/storage_consistency_test.dart` 7 项），本地覆盖率核心 91.37%、存储 85.64%、导入导出 86.58%、整体 86.74%；P0-1 整改与 [Round26 报告](docs/ENGINEERING_AUDIT_2026-12-31_ROUND26.md)、存储协议见 [存储一致性](docs/STORAGE_CONSISTENCY.md)；远端 CI 记录见 [Round27 P0-2 整改报告](docs/ENGINEERING_AUDIT_2027-01-01_ROUND27.md)；仅代表主机 L0 / 远端 L1 构建，不等于真机验收，P0-3 与 P1/P2 尚未逐项整改，正式 RC 仍 No-Go
 - 快速跳转：[功能导航图](#功能导航图) · [核心功能](#核心功能) · [平台支持](#平台支持) · [界面预览](#界面预览) · [下载与安装](#下载与安装) · [技术架构](#技术架构) · [开发文档](#开发文档)
 
 > 本项目自 Round14 起处于发布准备冻结：只接受发布阻断修复、验收证据补充与文档纠错，不再扩张功能。当前状态、测试数字与发布前缺口分别见 [TEST_REPORT.md](docs/TEST_REPORT.md)、[ROADMAP.md](ROADMAP.md) 与 [RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)。
@@ -82,7 +82,7 @@ flowchart LR
 
 ### 数据、备份与恢复
 
-- **本地存储**：事件存于各平台标准应用数据目录，`schemaVersion: 2` 主文件附带规范 JSON 的 SHA-256 完整性摘要（仅发现意外损坏，**不是防篡改签名**），保留 `.bak` 并自动恢复有效 `.tmp`；读取失败进入保护性只读状态，不用空列表覆盖原文件。
+- **本地存储**：事件存于各平台标准应用数据目录，`schemaVersion: 2` 主文件附带规范 JSON 的 SHA-256 完整性摘要（仅发现意外损坏，**不是防篡改签名**），保留 `.bak` 并自动恢复有效 `.tmp`；读取失败进入保护性只读状态，不用空列表覆盖原文件；Round27 起拒绝未声明的 JSON 字段、未来 `schemaVersion` 统一 fail-closed，事件/宠物/背景/设置/导入日志写入后回读校验（详见 [存储一致性](docs/STORAGE_CONSISTENCY.md)）。
 - **JSON 导入导出**：可导出全部/置顶/重复/单次或指定日期范围事件；导入前显示校验与重复统计预览，确认后先写 `backups/pre-import-*.json` 快照，失败自动回滚；纯 JSON 不包含媒体文件，跨设备迁移建议用 `.cdbak`。
 - **完整备份 `.cdbak`**：ZIP 内含 `manifest.json`、`countdowns.json`、`checksums.json`、封面与音频，逐文件 SHA-256；解析时拒绝路径穿越、重复条目、符号链接/加密条目、CRC 不符、声明大小不符与超限条目，采用“暂存 → 校验 → 快照 → 事务日志 → 提交 → 回读验证 → 清理”两阶段提交，启动时可回滚中断导入。
 - **数据健康检查与修复**：只读核对主文件、`.bak`/`.tmp`、快照、导入事务日志、暂存目录、媒体引用与孤儿资源；可修复问题时可从通过完整性校验的 `.tmp`、`.bak` 或 `backups/` 历史快照中**选择恢复源**，再按“查看修复计划 → 用户确认 → 执行 → 自动复验”处理，失败自动回滚并保留 `.corrupt` 归档；不会静默自动修复。
@@ -187,7 +187,7 @@ flowchart LR
 - **代码分层**：`lib/app/`（主题、液态玻璃、设备能力、诊断、首次启动引导）；`lib/features/countdowns/` 与 `lib/features/pet/` 按 application / data / domain / presentation 分层；`lib/platform/` 封装平台通道与文件适配。
 - **跨端契约**：`shared_contracts/` 提供语言无关的 JSON Schema、兼容向量、存储/同步/`.cdbak` 规范，Flutter 测试与独立工程对拍；`harmony_app/`、`wear_app/` 为独立实验工程，不进入 Flutter 依赖图。
 - **本地数据**：事件 JSON v2（SHA-256 完整性摘要 + `.bak` + `.tmp` 恢复）、`.cdbak` 事务式导入、受管媒体目录与移动平台保存通道。
-- **质量体系**：634 项自动化测试、16 张 Golden 基线（设备形态、大字体、月历、编辑页、键盘弹出编辑页、大量事件列表、数据概览、宠物、主题与减少动画）、架构依赖审计、覆盖率门槛、50k 事件主机侧性能基线、跨平台 CI 与独立数据契约 CI。
+- **质量体系**：647 项自动化测试、16 张 Golden 基线（设备形态、大字体、月历、编辑页、键盘弹出编辑页、大量事件列表、数据概览、宠物、主题与减少动画）、架构依赖审计、覆盖率门槛、50k 事件主机侧性能基线、跨平台 CI 与独立数据契约 CI。
 - 完整源码映射、状态流、存储与导入时序见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)；响应式与自适应布局见 [RESPONSIVE_UI_ARCHITECTURE.md](docs/RESPONSIVE_UI_ARCHITECTURE.md) 与 [ADAPTIVE_DISPLAY_ARCHITECTURE.md](docs/ADAPTIVE_DISPLAY_ARCHITECTURE.md)；模块边界见 [ARCHITECTURE_GOVERNANCE.md](docs/ARCHITECTURE_GOVERNANCE.md)。
 
 ## 开发文档

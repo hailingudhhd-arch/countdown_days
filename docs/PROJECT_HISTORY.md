@@ -4,6 +4,8 @@
 
 ## 产品演进与各轮整改记录
 
+2027-01-01 Round27 第一阶段 P0-2 存储一致性（代码提交 `1552db5`）：`countdown_store_codec.dart` / `countdown_event.dart` 拒绝 store、integrity、事件与里程碑未知字段，导入预览与 `full_backup.dart` 映射中文错误；事件仓库、宠物仓库与玻璃设置存储对高于当前版本的 `schemaVersion` 统一 fail-closed（读取不回退旧备份、保存不覆盖/不归档/不提升）；事件与宠物仓库写临时文件后与改名后精确回读并解码，失败时归档损坏普通主文件并从有效备份恢复；背景仓库临时/目标逐字节校验与 `.bak` 恢复；完整备份导入 journal v1/v2 清理 stale `.tmp` 并精确回读；玻璃设置连续损坏归档为 `.corrupt`/`.corrupt.1`；新增 13 项测试，本地全量 **647 项（646 通过 + 1 跳过）**，覆盖率核心 91.37%/存储 85.64%/导入导出 86.58%/整体 86.74%，format 186 文件、analyze 0、契约与架构 216 imports/0 违规通过；代码提交 Cross-platform CI run `53006367519` 8/8 success、Data Contract CI run `53006367563` success；报告 `docs/ENGINEERING_AUDIT_2027-01-01_ROUND27.md` 与长期协议 `docs/STORAGE_CONSISTENCY.md`；P0-3 与 P1/P2 尚未逐项整改，五平台 L2/L3/L4、Wear OS、官方 HarmonyOS 仍 blocked，正式 RC No-Go。
+
 2026-12-31 Round23 README 功能导航图：仅改 README 与 CHANGELOG，增加按目标定位实际入口的 Mermaid 导航图并补充“选择恢复源”说明；提交 `be7a804` 的 Cross-platform CI run `52959063543` 8/8 success、Data Contract CI run `52959063597` success。
 
 2026-12-31 Round24 全项目工程质量审计（P0 收口）：完成本地/远端 `be7a804` 对账、第二批整改祖先核验、CI #46（run `52442898962`）macOS/iOS runner 未分配证据复盘；统一 README/ROADMAP/CHANGELOG/TEST_REPORT/TEST_HISTORY 当前 622 项（621 通过 + 1 跳过）基线；新增 CI 配置防回归与文档基线一致性 2 项测试；审计报告 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md` 记录 P1-1 恢复前安全快照/原子替换窗口、P1-2 移动端导出分享与回读校验缺口，P1-3 `.cdbak` 审计通过；本地覆盖率核心 91.28%/存储 85.17%/导入导出 85.92%/整体 86.63%，契约与架构审计通过；提交 `8b83bd6` 的 Cross-platform CI run `52963378084` 8/8 success、Data Contract CI run `52963378042` success；真机/签名/Wear/官方 HarmonyOS 仍 blocked。

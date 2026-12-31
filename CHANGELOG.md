@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### 第一阶段 P0-2 存储一致性整改（Round27）
+
+- 按用户最终 26 项收尾清单“先做完 P0 再决定 P1、不要一次改全部底层模块”的要求，本轮只推进第一阶段 **P0-2 存储一致性**，报告见 `docs/ENGINEERING_AUDIT_2027-01-01_ROUND27.md`，长期读写契约见 `docs/STORAGE_CONSISTENCY.md`；代码提交 `1552db5`（12 files changed, 1032 insertions(+), 29 deletions(-)）。
+- JSON 契约与未知字段：`CountdownStoreCodec` 拒绝 store 顶层与 `integrity` 未知字段；`CountdownEvent` / `CountdownMilestone` 拒绝事件与里程碑未知字段（含 legacy v1 事件）；`CountdownExchange` 导入预览与 `full_backup.dart` 将上述错误映射为中文错误，不再静默丢弃未知字段后重新保存。
+- 未来 schema fail-closed：事件仓库与宠物仓库在 `load` 遇到未来版本直接 rethrow、不回退 `.bak`；保存前/轮转/损坏归档前检查主文件、备份和待写 `.tmp` 的未来版本，避免覆盖或归档新版本数据；存在待处理 `.tmp` 时若主文件为未来版本，不提升、不轮转；玻璃设置写入前检查主/备/临时文件，任意未来版本拒绝写入，读取仍可回退备份或默认值但不改磁盘。
+- 写入回读与失败恢复：事件仓库 `.tmp` 写后与改名后精确字符串回读并解码，改名后失败时归档损坏普通主文件并从有效备份恢复上一版，删除失败写入遗留的 `.tmp`；宠物仓库补齐同等回读/恢复与未来版本守卫；玻璃设置损坏主文件改用唯一 `.corrupt.N` 归档、写后回读；背景图片临时文件与目标文件改为逐字节校验（不再只比长度），目标回读失败从 `.bak` 恢复；完整备份导入 journal v1/v2 清理 stale `.tmp`、临时与改名后精确回读。
+- 新增测试 13 项：`test/features/countdowns/data/storage_consistency_test.dart` 7 项（未知字段拒绝与导入预览、未来版本主文件拒绝且不被保存覆盖、未来版本备份/临时阻止保存、未来主文件不被有效 `.tmp` 提升、临时文件回读失败保留主/备、改名后回读失败归档并从备份恢复）；`pet_repository_test.dart` +2（未来主文件 fail-closed、未来备份/临时阻止保存）；`glass_settings_test.dart` +2（未来版本写入拒绝、连续损坏分别归档 `.corrupt`/`.corrupt.1`）；`app_background_store_test.dart` +2（同长度篡改临时文件被逐字节校验拦截、目标回读失败从备份恢复）。
+- 本地验证（Linux 主机 `vm`，L0）：`dart format lib test tool` 186 文件 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题；全量 `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info --timeout 5m` **647 项：646 通过 + 1 项 Windows-only 跳过**（原 634 项新增 13）；覆盖率门槛通过：核心 1101/1205 **91.37%**、存储 3525/4116 **85.64%**、导入导出 1691/1953 **86.58%**、全部 `lib/` 15119/17430 **86.74%**；`verify_contracts.py` 9 valid/8 invalid、`verify_compat_vectors.py` 15 checks、架构审计 75 文件/216 imports/0 违规/2 已知循环/0 新增循环。
+- 远端 CI（代码提交 `1552db5`）：Cross-platform CI run [`53006367519`](https://github.com/hailingudhhd-arch/countdown_days/actions/runs/53006367519) **success（8/8 job）**，quality 日志确认 `646 passed + 1 skipped`、覆盖率门槛通过；Data Contract and HarmonyOS Native CI run [`53006367563`](https://github.com/hailingudhhd-arch/countdown_days/actions/runs/53006367563) **success**。仅代表远端 L1 构建/契约检查，不等于设备运行。
+- 范围与边界：P0-3 媒体资源与数据关联及 P1/P2 尚未逐项整改；Windows `.replace.bak`/rename 回退、背景 `.bak` 恢复与写后回读仅在 Linux 主机通过单元测试与注入钩子验证，未在 Windows 真机运行；跨进程并发仍无文件锁（仅单进程操作队列 + 摘要不匹配拒绝覆盖）；五平台 L2/L3/L4、Wear OS、官方 HarmonyOS SDK/签名/真机仍 blocked，正式 RC 仍 **No-Go**。
+
 ### 第一阶段 P0-1 数据恢复与事务安全整改（Round26）
 
 - 按用户最终 26 项收尾清单“先做 P0、按依赖分批、不要一次改全部底层模块”的要求，本轮只完成第一阶段 **P0-1 数据恢复与事务安全**，报告见 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND26.md`；基线 `160c3bf` 与远端 `origin/main` 对账一致、工作区干净。

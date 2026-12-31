@@ -1,17 +1,17 @@
 # 测试报告与质量基线
 
-最后更新：2026-12-31（Round26 第一阶段 P0-1 数据恢复与事务安全：`data_health_repair.dart` 新增恢复前独立安全快照、journal v2 提交点、崩溃后自动回滚/提交归档与原子替换，不再先删后改名；启动流程接入未完成修复恢复；新增 `test/features/countdowns/data/data_recovery_safety_test.dart` 12 项专项测试。当前基线 **634 项：633 通过 + 1 项 Windows-only 跳过**，覆盖率核心 91.33%、存储 85.36%、导入导出 85.97%、整体 86.65%；详见 [Round26 P0-1 整改报告](ENGINEERING_AUDIT_2026-12-31_ROUND26.md)。Round25 48 项全仓审计见 [Round25 报告](ENGINEERING_AUDIT_2026-12-31_ROUND25.md)；P0-2/P0-3 与 P1/P2 尚未逐项整改，正式 RC 仍 No-Go）。
+最后更新：2027-01-01（Round27 第一阶段 P0-2 存储一致性：事件库/事件/里程碑拒绝未知字段、未来 `schemaVersion` fail-closed、事件/宠物/背景/设置/完整备份导入 journal 写后回读与失败恢复、玻璃设置损坏连续归档不覆盖；新增 13 项测试，覆盖 `test/features/countdowns/data/storage_consistency_test.dart` 等。当前基线 **647 项：646 通过 + 1 项 Windows-only 跳过**，覆盖率核心 91.37%、存储 85.64%、导入导出 86.58%、整体 86.74%；详见 [Round27 P0-2 整改报告](ENGINEERING_AUDIT_2027-01-01_ROUND27.md) 与 [存储一致性](STORAGE_CONSISTENCY.md)。Round26 P0-1 见 [Round26 报告](ENGINEERING_AUDIT_2026-12-31_ROUND26.md)，Round25 48 项全仓审计见 [Round25 报告](ENGINEERING_AUDIT_2026-12-31_ROUND25.md)；P0-3 与 P1/P2 尚未逐项整改，正式 RC 仍 No-Go）。
 本文件是当前测试数量、跳过项、覆盖率与兼容检查的唯一汇总入口；README、CONTRIBUTING、DEVELOPMENT、RELEASE_CHECKLIST 中的当前状态以本文件为准，历史轮次报告中的数字保留为历史记录，不再当作当前基线。
 
 ## 1. 本轮实际运行结果（Linux 主机 `vm`）
 
-环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行。Round24 提交 `8b83bd6` 的 Cross-platform CI run `52963378084` **8/8 success**、Data Contract CI run `52963378042` **success**；Round25 审计提交 `b55d464` 首次 macOS job 因 CocoaPods CDN DNS 环境失败、重跑 attempt 2 后 8/8 success，Data Contract CI run `52977821451` success（详见 [Round25 报告](ENGINEERING_AUDIT_2026-12-31_ROUND25.md)）；Round26 代码提交 `da51b6d` 的远端 CI 结果见 [Round26 报告](ENGINEERING_AUDIT_2026-12-31_ROUND26.md)。这些仅代表对应提交的 L1 构建与静态契约检查，不等于设备运行验收。本表以 Round26 本地实测复验为准。
+环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行。Round24 提交 `8b83bd6` 的 Cross-platform CI run `52963378084` **8/8 success**、Data Contract CI run `52963378042` **success**；Round25 审计提交 `b55d464` 首次 macOS job 因 CocoaPods CDN DNS 环境失败、重跑 attempt 2 后 8/8 success，Data Contract CI run `52977821451` success（详见 [Round25 报告](ENGINEERING_AUDIT_2026-12-31_ROUND25.md)）；Round26 代码提交 `da51b6d` 的远端 CI 结果见 [Round26 报告](ENGINEERING_AUDIT_2026-12-31_ROUND26.md)，Round27 代码提交 `1552db5` 的远端 CI 结果见 [Round27 报告](ENGINEERING_AUDIT_2027-01-01_ROUND27.md)。这些仅代表对应提交的 L1 构建与静态契约检查，不等于设备运行验收。本表以 Round27 本地实测复验为准。
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| 格式 | `dart format lib test tool`（本地）；CI `--output=none --set-exit-if-changed` | 通过，185 个文件 0 改动 |
+| 格式 | `dart format lib test tool`（本地）；CI `--output=none --set-exit-if-changed` | 通过，186 个文件 0 改动 |
 | 静态分析 | `flutter analyze --no-pub --fatal-infos --fatal-warnings` | 通过，0 问题 |
-| 单元/组件测试 | `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info --timeout 5m` | **634 项：633 通过，1 项跳过**（新增 12 项数据恢复专项测试） |
+| 单元/组件测试 | `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info --timeout 5m` | **647 项：646 通过，1 项跳过**（新增 13 项存储一致性测试） |
 | 覆盖率门槛 | `dart tool/coverage_report.dart --enforce` | 通过 |
 | 架构审计 | `dart tool/audit/architecture_audit.dart` | 75 文件、216 内部 import、0 分层违规、2 个已知循环、0 新增循环 |
 | 共享契约 | `python3 shared_contracts/scripts/verify_contracts.py` | PASS，9 合法 / 8 非法 fixture |
@@ -29,16 +29,18 @@ Round25 审计复验（2026-12-31）：未新增/删除测试，全量 622 项�
 
 Round26 P0-1 复验（2026-12-31，提交 `da51b6d`）：新增 12 项数据恢复专项测试（全量 622 → **634**：633 通过 + 1 Windows-only 跳过），既有数据健康修复 14 项与修复 UI 4 项测试无回归；格式 185 文件 0 改动、静态分析 0 问题、覆盖率四项较 Round25 均上升、契约 9 valid/8 invalid 与 15 checks 通过、架构 75 文件/216 imports/0 违规/2 已知循环/0 新增循环；逐项证据、快照/提交点/恢复流程与未完成边界见 [Round26 P0-1 整改报告](ENGINEERING_AUDIT_2026-12-31_ROUND26.md)。
 
+Round27 P0-2 复验（2027-01-01，提交 `1552db5`）：新增 13 项存储一致性测试（全量 634 → **647**：646 通过 + 1 Windows-only 跳过），定向测试 52 + 40 + 68 项等全部通过；格式 186 文件 0 改动、静态分析 0 问题、覆盖率四项较 Round26 均上升、契约 9 valid/8 invalid 与 15 checks 通过、架构 75 文件/216 imports/0 违规/2 已知循环/0 新增循环；远端 Cross-platform CI run `53006367519` 8/8 success（quality 日志 `646 passed + 1 skipped`、覆盖率门槛通过，CI 报告全部 `lib/` 15120/17430 = 86.75%，与本地差 1 行为平台条件行差异）、Data Contract CI run `53006367563` success；逐项证据见 [Round27 P0-2 整改报告](ENGINEERING_AUDIT_2027-01-01_ROUND27.md) 与 [存储一致性](STORAGE_CONSISTENCY.md)。
+
 ## 2. 覆盖率明细
 
 | 分组 | 已覆盖 / 总行数 | 行覆盖率 | 最低要求 | 结果 |
 |---|---:|---:|---:|---|
-| 核心业务（领域模型 + 控制器） | 1095 / 1199 | 91.33% | 90% | 通过 |
-| 存储与文件读写 | 3417 / 4003 | 85.36% | 83% | 通过 |
-| JSON 导入导出链路 | 1624 / 1889 | 85.97% | 84% | 通过 |
-| 全部 `lib/` 代码 | 14973 / 17280 | 86.65% | 82% | 通过 |
+| 核心业务（领域模型 + 控制器） | 1101 / 1205 | 91.37% | 90% | 通过 |
+| 存储与文件读写 | 3525 / 4116 | 85.64% | 83% | 通过 |
+| JSON 导入导出链路 | 1691 / 1953 | 86.58% | 84% | 通过 |
+| 全部 `lib/` 代码 | 15119 / 17430 | 86.74% | 82% | 通过 |
 
-本轮新增/修改关注文件：`lib/features/countdowns/data/data_health_repair.dart`、`lib/features/countdowns/application/countdown_controller.dart`、`lib/app/app.dart`、`lib/features/countdowns/data/data_health_check.dart` 与新增 `test/features/countdowns/data/data_recovery_safety_test.dart`（12 项）。完整逐文件表见 CI `coverage-report` artifact 的 `coverage-summary.md/.json`。
+本轮新增/修改关注文件：`lib/features/countdowns/data/countdown_store_codec.dart`、`lib/features/countdowns/domain/countdown_event.dart`、`lib/features/countdowns/data/countdown_exchange.dart`、`lib/features/countdowns/data/countdown_repository.dart`、`lib/features/pet/data/pet_repository.dart`、`lib/app/glass_settings.dart`、`lib/app/app_background_store.dart`、`lib/features/countdowns/data/full_backup.dart`，新增 `test/features/countdowns/data/storage_consistency_test.dart`（7 项）及宠物/设置/背景测试各 +2 项。完整逐文件表见 CI `coverage-report` artifact 的 `coverage-summary.md/.json`。
 
 ## 3. 跳过项清单（唯一长期跳过）
 
@@ -48,10 +50,11 @@ Round26 P0-1 复验（2026-12-31，提交 `da51b6d`）：新增 12 项数据恢�
 | 基准脚本（`tool/benchmarks/**`） | 位于 `tool/`，不在 `test/` | 主机 | 按需性能采样，不进入常规全量测试，避免耗时与阈值波动阻断功能回归 | 由性能专项手动/独立任务执行并归档结果 |
 | Kotlin / Wear JVM 单测源码 | `wear_app/app/src/test/**` | Android/JDK17 | 当前 Linux 主机无 JDK 17 / Android SDK / 模拟器，`run_compat_lab.py` 标为 `not-run` | 在带 JDK17 + Android SDK 的构建环境执行 Gradle 测试与模拟器验收 |
 
-Round26 新增 12 项通过测试（全量 622 → **634**；633 通过 + 1 Windows-only 跳过）：独立数据恢复安全专项测试，覆盖快照失败零修改、快照内容/SHA 校验、步骤后崩溃回滚、临时来源恢复、提交点后不回滚、历史写入失败收尾、快照篡改/外部新内容拒绝覆盖、固定时钟快照轮转与控制器启动自动恢复/只读保护。Round24 新增 2 项通过测试（全量 620 → **622**；621 通过 + 1 Windows-only 跳过）：`test/tooling_config_test.dart` 新增 CI #46 配置守卫（macOS/iOS 固定 `macos-15-intel`、45 分钟超时、禁止 `continue-on-error`、summary `if: always()` 且 needs 全部 7 个 job）与文档测试基线守卫（README/ROADMAP/TEST_REPORT 当前基线互相一致）。Round23 为纯文档更新，测试数量保持 620 项；Round22 未新增或跳过测试，测试数量保持 620 项；删除了针对旧可选曲目的动态分支，选择器目录断言固定为 1 项示例提示音。Round21 新增 2 项通过测试（全量 618 → **620**；619 通过 + 1 Windows-only 跳过）：手机 36 条事件列表滚动中段、键盘 `viewInsets.bottom=320` 的编辑页 Golden。Round20 新增 13 项通过测试（全量 605 → **618**；617 通过 + 1 Windows-only 跳过），无新增跳过：`.cdbak` 符号链接拒绝与多条目累计声明解压大小超限 2 项；恢复源选择服务集成测试 2 项（历史快照选源恢复且快照只读、越界路径拒绝）、选源文件变更后拒绝旧计划 1 项、恢复源选择对话框 UI 1 项；Golden 基线新增 7 张（月历、编辑页、数据概览、宠物面板、海洋主题、落日主题、减少动画首页）。Round16 新增 11 项（594 → 605）、第十五轮 3 项（591 → 594）与第十四轮 16 项（575 → 591）保留记录。
+Round27 新增 13 项通过测试（全量 634 → **647**；646 通过 + 1 Windows-only 跳过）：`storage_consistency_test.dart` 7 项（未知字段拒绝与导入预览、未来版本主文件 fail-closed、未来备份/临时阻止保存、未来主文件不被有效 `.tmp` 提升、临时回读失败保留主/备、改名后回读失败归档并恢复上一版）、宠物仓库 +2 项（未来主文件 fail-closed、未来备份/临时阻止保存）、玻璃设置 +2 项（未来版本写入拒绝、连续损坏分别归档 `.corrupt`/`.corrupt.1`）、背景仓库 +2 项（同长度篡改临时文件被逐字节校验拦截、目标回读失败从备份恢复）。Round26 新增 12 项通过测试（全量 622 → **634**；633 通过 + 1 Windows-only 跳过）：独立数据恢复安全专项测试，覆盖快照失败零修改、快照内容/SHA 校验、步骤后崩溃回滚、临时来源恢复、提交点后不回滚、历史写入失败收尾、快照篡改/外部新内容拒绝覆盖、固定时钟快照轮转与控制器启动自动恢复/只读保护。Round24 新增 2 项通过测试（全量 620 → **622**；621 通过 + 1 Windows-only 跳过）：`test/tooling_config_test.dart` 新增 CI #46 配置守卫（macOS/iOS 固定 `macos-15-intel`、45 分钟超时、禁止 `continue-on-error`、summary `if: always()` 且 needs 全部 7 个 job）与文档测试基线守卫（README/ROADMAP/TEST_REPORT 当前基线互相一致）。Round23 为纯文档更新，测试数量保持 620 项；Round22 未新增或跳过测试，测试数量保持 620 项；删除了针对旧可选曲目的动态分支，选择器目录断言固定为 1 项示例提示音。Round21 新增 2 项通过测试（全量 618 → **620**；619 通过 + 1 Windows-only 跳过）：手机 36 条事件列表滚动中段、键盘 `viewInsets.bottom=320` 的编辑页 Golden。Round20 新增 13 项通过测试（全量 605 → **618**；617 通过 + 1 Windows-only 跳过），无新增跳过：`.cdbak` 符号链接拒绝与多条目累计声明解压大小超限 2 项；恢复源选择服务集成测试 2 项（历史快照选源恢复且快照只读、越界路径拒绝）、选源文件变更后拒绝旧计划 1 项、恢复源选择对话框 UI 1 项；Golden 基线新增 7 张（月历、编辑页、数据概览、宠物面板、海洋主题、落日主题、减少动画首页）。Round16 新增 11 项（594 → 605）、第十五轮 3 项（591 → 594）与第十四轮 16 项（575 → 591）保留记录。
 
 ## 4. 本轮测试质量落点
 
+- **Round27 P0-2 存储一致性**：事件库/事件/里程碑拒绝 JSON Schema 未声明的未知字段，导入预览与完整备份校验给出中文错误；事件/宠物/设置存储未来 `schemaVersion` 统一 fail-closed（不回退旧备份、不覆盖/不归档、不提升 `.tmp`）；事件与宠物写后精确回读、改名后失败归档损坏主文件并从备份恢复；背景图临时/目标逐字节校验及备份恢复；完整备份导入 journal v1/v2 清理 stale `.tmp` 并回读；玻璃设置损坏连续归档使用 `.corrupt`/`.corrupt.1`；新增 13 项测试。
 - **Round26 P0-1 数据恢复与事务安全**：恢复前独立安全快照（`backups/repair-snapshots/`，含原主文件与提升 `.tmp` 来源字节，写入后回读校验 SHA-256）；journal v2 提交点（验证通过后先持久化 committed，再写历史/清日志）；未提交中断启动自动回滚、已提交中断只归档不回滚；快照或日志损坏让恢复抛错并保留现场且暂停编辑；POSIX rename 原子覆盖不再先删后改名，Windows fallback 使用 `.replace.bak`；新增 `data_recovery_safety_test.dart` 12 项。
 - **Round22 早期内置曲库彻底清理**：`bundled_sound_catalog.dart` 仅保留自著 CC0 `sample_chime.wav`；移除最后一个可选旧曲目条目、`.gitignore` 旧 `.ogg` 规则及全仓库文档/脚本/PDF 中旧曲库数量与曲目名引用；资源目录仅 `.gitkeep` 与 `sample_chime.wav`，本地音频导入与静音降级路径保留。
 - **Round21 Golden 补充**：新增手机大量事件列表（36 条事件、固定排序、滚动 520 px 后中段）与键盘弹出编辑页（`viewInsets.bottom=320`）两张主机测试渲染器基线，覆盖列表密度、滚动截断与键盘约束布局；不代表真机输入法与软键盘像素。
@@ -91,4 +94,4 @@ Round26 新增 12 项通过测试（全量 622 → **634**；633 通过 + 1 Wind
 
 ## 7. 历史轮次记录索引
 
-当前基线为 **634 项（633 通过 + 1 跳过）** 与上述覆盖率；此前 Round25 为 622（621+1）、Round22–23 为 620（619+1）、Round20 为 618（617+1）、Round16–19 为 605（604+1）、Round15 为 594（593+1）、Round14 为 591（590+1）、Round13 为 575（574+1）、Round12 为 567（566+1）、Round11 为 558（557+1）、Round10 为 520（519+1）。历史数字仅代表对应提交；若与旧文档冲突，以本文件和对应提交的 `git log` / CI artifact 为准。
+当前基线为 **647 项（646 通过 + 1 跳过）** 与上述覆盖率；此前 Round26 为 634（633+1）、Round25 为 622（621+1）、Round22–23 为 620（619+1）、Round20 为 618（617+1）、Round16–19 为 605（604+1）、Round15 为 594（593+1）、Round14 为 591（590+1）、Round13 为 575（574+1）、Round12 为 567（566+1）、Round11 为 558（557+1）、Round10 为 520（519+1）。历史数字仅代表对应提交；若与旧文档冲突，以本文件和对应提交的 `git log` / CI artifact 为准。
