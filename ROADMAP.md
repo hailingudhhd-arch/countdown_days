@@ -4,13 +4,13 @@
 
 状态说明：`已完成` 已有代码与本机可复现验证；`进行中` 部分实现或仍缺设备/环境验证；`阻塞` 当前执行环境无法完成，需指定硬件/系统环境；`暂缓` 明确移出当前路线图，不再作为下一阶段待办。
 
-最后更新：2026-12-31（Round19：README 产品化重构并归档历史记录到 docs/，复核用户反馈中的文档/音频/移动导出/恢复向导状态；保持发布准备冻结，不新增功能）。
+最后更新：2026-12-31（Round20：补齐 `.cdbak` 符号链接与累计声明解压大小预检测试，健康检查新增受校验的历史快照/临时/备份恢复源选择，Golden 扩展到 14 张；本地测试 618 项（617 通过 + 1 Windows-only 跳过）。仍保持发布准备冻结，不新增功能。）
 
 ## 当前基线
 
-- **Round16 完成用户指定的产品成熟度收尾后重新进入发布准备冻结；Round17 完成发布收尾审计（[Round17 发布收尾审计](docs/ROUND17_RELEASE_CLOSEOUT.md)，只做文档/依赖/证据复核，无新增功能；提交 `4ff42fb` 的 Cross-platform CI run `52865381394` 8/8 success、Data Contract CI run `52865381411` success）；Round18 完成文档/音频/恢复入口一致性审计（[Round18 一致性审计](docs/CONSISTENCY_AUDIT_2026-12-31.md)，只改文档）；Round19 将 README 重构为产品优先结构并把长历史归档到 [PROJECT_HISTORY.md](docs/PROJECT_HISTORY.md) / [TEST_HISTORY.md](docs/TEST_HISTORY.md)（只改文档）**（Round14 起冻结，Round16 经用户明确要求做最后一轮产品完善）：只接受 P0 发布阻断修复与验收证据补充，不再新增功能；冻结条件与发布前待补项见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)，逐项产品成熟度核对见 [产品成熟度审计](docs/PRODUCT_MATURITY_AUDIT.md)，升级规则见 [升级迁移说明](docs/UPGRADE_MIGRATION.md)。
-- Flutter 五平台源码与 CI 构建保持通过（Round15 收尾提交 `09e3b48`：Cross-platform CI run `52770349901` 8/8 success，Data Contract and HarmonyOS Native CI run `52770349788` success；Round16 提交 `bad3caa` 的 Cross-platform CI run `52789806046` 8/8 success、Data Contract and HarmonyOS Native CI run `52789806055` success；L1 构建不等于真机运行）；本机 Linux 主机完成 `dart format`、`flutter analyze --no-pub --fatal-infos --fatal-warnings`、全量 Flutter 测试 **605 项（604 通过、1 项 Windows-only 跳过）**、覆盖率门槛（核心 91.28%、存储 85.01%、导入导出 85.92%、整体 86.58%）、架构审计 0 违规、50k 回归门槛沿用 Round14 对比 Round10 基线 38/38 通过记录（Round16 未改事件排序/存储热路径）；当前数字唯一入口见 [测试报告](docs/TEST_REPORT.md)。
-- **测试与 CI 口径**：本地 `flutter test` 为 **605 项（604 通过 + 1 项 Windows-only 跳过）**；远端 `Cross-platform CI` 为 **8 个 job**（质量与覆盖率、依赖审计、Android、Linux、Windows、macOS、iOS、summary），其中 `quality` job 运行同一套测试（604 通过 + 1 跳过）。本地测试数量与 CI job 数量不是同一计数，不混写；历史 270 项/7 job 仅适用于 2026-12-27/28 历史快照。
+- **Round16 完成用户指定的产品成熟度收尾后重新进入发布准备冻结；Round17 完成发布收尾审计（[Round17 发布收尾审计](docs/ROUND17_RELEASE_CLOSEOUT.md)，只做文档/依赖/证据复核，无新增功能；提交 `4ff42fb` 的 Cross-platform CI run `52865381394` 8/8 success、Data Contract CI run `52865381411` success）；Round18 完成文档/音频/恢复入口一致性审计（[Round18 一致性审计](docs/CONSISTENCY_AUDIT_2026-12-31.md)，只改文档）；Round19 将 README 重构为产品优先结构并把长历史归档到 [PROJECT_HISTORY.md](docs/PROJECT_HISTORY.md) / [TEST_HISTORY.md](docs/TEST_HISTORY.md)（只改文档）；Round20 完成 `.cdbak` 两项缺口测试、交互式恢复源选择与 7 张新增 Golden 基线**（Round14 起冻结，Round16 经用户明确要求做最后一轮产品完善）：只接受 P0 发布阻断修复与验收证据补充，不再新增功能；冻结条件与发布前待补项见 [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)，逐项产品成熟度核对见 [产品成熟度审计](docs/PRODUCT_MATURITY_AUDIT.md)，升级规则见 [升级迁移说明](docs/UPGRADE_MIGRATION.md)。
+- Flutter 五平台源码与 CI 构建保持通过（Round15 收尾提交 `09e3b48`：Cross-platform CI run `52770349901` 8/8 success，Data Contract and HarmonyOS Native CI run `52770349788` success；Round16 提交 `bad3caa` 的 Cross-platform CI run `52789806046` 8/8 success、Data Contract and HarmonyOS Native CI run `52789806055` success；L1 构建不等于真机运行）；本机 Linux 主机完成 `dart format`、`flutter analyze --no-pub --fatal-infos --fatal-warnings`、全量 Flutter 测试 **618 项（617 通过、1 项 Windows-only 跳过）**、覆盖率门槛（核心 91.28%、存储 85.17%、导入导出 85.92%、整体 86.64%）、架构审计 0 违规、50k 回归门槛沿用 Round14 对比 Round10 基线 38/38 通过记录（Round20 未改事件排序/存储热路径）；当前数字唯一入口见 [测试报告](docs/TEST_REPORT.md)。
+- **测试与 CI 口径**：本地 `flutter test` 为 **618 项（617 通过 + 1 项 Windows-only 跳过）**；远端 `Cross-platform CI` 为 **8 个 job**（质量与覆盖率、依赖审计、Android、Linux、Windows、macOS、iOS、summary），其中 `quality` job 运行同一套测试（617 通过 + 1 跳过，推送后以最新 run 为准）。本地测试数量与 CI job 数量不是同一计数，不混写；历史 270 项/7 job 仅适用于 2026-12-27/28 历史快照。
 - 统一设备能力层、sync v2 事件级版本/墓碑/幂等、**1k/10k/25k/50k 主机 RSS/事件/Widget/备份四档基线**、设计 Token v2 与 Debug/Profile 诊断中心已有代码底座；Round14 补齐 ZIP/导入事务/时区缓存/背景恢复/移动导出/旧版本升级兼容测试与实现，修复旧设置 schemaVersion 未升级等真实缺陷。
 - **五平台真实运行、移动端导出真机点按、`wear_app` 编译与模拟器、官方 HarmonyOS SDK/签名/真机仍未验收**；当前仅完成 OpenHarmony 公共 SDK 未签名 HAP 预检与 GitHub Actions L1 构建，不能写成五平台或双原生端可用。50k 完整备份导入 Round14 复测约 15.3 s，仍为发布前观察项。
 
@@ -72,9 +72,9 @@
 | 首次启动引导与权限说明 | 已完成（主机） | Round16 新增三页可跳过引导（`first_run_onboarding.dart`），完成状态写入玻璃设置，遵循减少动画与语义标签；Android 通知权限延后到引导完成后请求；默认“新年”示例事件保持；真机视觉与系统权限弹窗顺序待验收 |
 | 删除单级撤销与媒体恢复 | 已完成（主机） | Round16 `CountdownController.deleteWithUndo`/`undoDelete`/`discardDeletionUndo`：提示条“撤销”恢复事件字段与受管封面/音频字节；新删除/导入/完整恢复/提示条关闭使令牌失效，保存失败回滚恢复媒体并保留重试；未建立通用命令栈，批量撤销未实现 |
 | 统一错误反馈与重试入口 | 部分完成 | Round16 新增 `AppErrorFeedback`/`AppErrorCode` 映射与首页变更失败“重试”SnackBar；各页面既有业务错误（音频重导入、数据健康等）保留各自文案；无全局错误码展示面板 |
-| 数据健康检查与计划确认修复 | 已完成（主机） | 设置“检查数据健康”提供只读报告；“查看修复计划”先校验指纹并预览步骤（从有效 `.bak` 恢复主文件、提升有效 `.tmp`、以有效主文件重建损坏备份），仅用户确认后执行，失败回滚并自动复验；`data_health_repair_test.dart` 与 `data_health_repair_ui_test.dart` 覆盖；从任意历史备份交互式选源仍暂缓 |
-| 关键页面 Golden UI 回归 | 已完成（主机） | `test/visual/device_golden_test.dart` + `test/visual/goldens/` 共 7 张基线：普通手机竖屏/低高度横屏、阔直板竖/横、双折叠、三折叠与 1.3 倍字体；覆盖玻璃、卡片与折叠布局回归；真机视觉与帧时间仍待验收 |
-| 测试质量与文档一致性 | 已完成（Round19） | [测试报告](docs/TEST_REPORT.md) 统一当前 605 项（604 通过 + 1 Windows-only 跳过）、覆盖率与跳过登记；Round19 将 README 重构为产品优先入口（产品介绍/核心功能/平台支持/截图/下载/架构/开发文档），阶段长历史归档到 `docs/PROJECT_HISTORY.md` 与 `docs/TEST_HISTORY.md`；旧审计报告保留历史快照；重复/脆弱测试自动扫描未实现 |
+| 数据健康检查与计划确认修复与恢复源选择 | 已完成（主机） | 设置“检查数据健康”提供只读报告；“查看修复计划”先校验指纹并预览步骤（从有效 `.bak` 恢复主文件、提升有效 `.tmp`、以有效主文件重建损坏备份）；Round20 起可点击“选择恢复源”，在通过完整性校验的 `.tmp`、`.bak`、`backups/*.json` 历史快照中指定来源，执行前校验路径边界与 SHA-256，文件变化拒绝旧计划，快照只读、原主文件保留为 `.corrupt`，失败回滚并自动复验；`data_health_repair_test.dart`（14 项）与 `data_health_repair_ui_test.dart`（4 项）覆盖 |
+| 关键页面 Golden UI 回归 | 已完成（主机） | `test/visual/device_golden_test.dart` + `test/visual/goldens/` 共 14 张基线：原有 7 张设备形态/大字体基线，Round20 新增月历、编辑页、数据概览、宠物面板、海洋/落日主题与减少动画首页；覆盖玻璃、卡片与折叠布局回归；真机视觉与帧时间仍待验收 |
+| 测试质量与文档一致性 | 已完成（Round20） | [测试报告](docs/TEST_REPORT.md) 统一当前 618 项（617 通过 + 1 Windows-only 跳过）、覆盖率与跳过登记；Round19 将 README 重构为产品优先入口（产品介绍/核心功能/平台支持/截图/下载/架构/开发文档），阶段长历史归档到 `docs/PROJECT_HISTORY.md` 与 `docs/TEST_HISTORY.md`；旧审计报告保留历史快照；重复/脆弱测试自动扫描未实现 |
 | 应用身份与版本统一 | 已完成（静态/发布校验） | Android applicationId、Linux APPLICATION_ID、Windows 单实例互斥量为 `io.github.hailingudhhd.countdown_days`，Apple 为 `io.github.hailingudhhd.countdownDays`；HarmonyOS AppScope 包名/版本统一为 `io.github.hailingudhhd.countdown_days` `0.1.2+3` 并纳入 `release_check.dart`、`tooling_config_test.dart` 与 Harmony 布局静态检查；单一版本源为 `pubspec.yaml`，自动改写同步脚本尚未实现（靠校验阻断） |
 | 发布物可追溯性 | 已完成（工作流已推送） | `tool/release_manifest.dart` 生成 `release-manifest.json`（tag、commit SHA、ref、固定工具链、`pubspec.lock`/测试报告 SHA-256、CI run 链接、各产物平台/架构/字节数/SHA-256），单测 2 项通过；`.github/workflows/release.yml` `publish` 已接入并在 `SHA256SUMS.txt` 中包含清单摘要；实际语义化标签发布尚未触发 |
 | 独立契约与 HarmonyOS 检查工作流 | 已完成（静态/自动 job） | `.github/workflows/data-contract.yml` 已启用：push/PR 运行 `contracts`（共享 Schema、兼容向量、设计 Token、HarmonyOS 静态检查）；`harmony-openharmony-preflight` 手动触发；`harmony-official-device` 保持 `if: false`，官方 SDK/真机仍 blocked |
@@ -87,7 +87,6 @@
 - 事件分类/自定义标签、更多重复周期、年度时间轴/年度热力图、事件历史、桌面小组件；
 - Liquid Glass 实验室、独立厚度/透明度/模糊参数、材质预设系统、跨平台菜单透明度统一；
 - 宠物成长阶段/新互动/新动画；
-- 数据恢复向导中的交互式恢复源选择（从任意历史备份手动选源；现有“检查数据健康→修复计划预览→确认执行→自动复验”已完成，不扩张为自动修复）；
 - 通用自动迁移框架、跨版本一键回退与交互式迁移向导（当前仅做兼容读取与升级测试）；
 - 新平台或新端适配、其他横向功能。
 

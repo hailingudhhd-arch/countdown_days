@@ -62,10 +62,12 @@ class _CountdownDataHealthReportDialogState
   DataHealthRepairResult? _result;
   DataHealthReport? _latestReport;
   String? _errorMessage;
+  DataHealthRecoverySource? _selectedRecoverySource;
+  bool _loadingRecoverySources = false;
 
   DataHealthReport get _currentReport => _latestReport ?? widget.report;
 
-  Future<void> _buildPlan() async {
+  Future<void> _buildPlan({DataHealthRecoverySource? recoverySource}) async {
     final service = widget.repairService;
     if (service == null || _stage == _HealthDialogStage.planning) {
       return;
@@ -73,9 +75,13 @@ class _CountdownDataHealthReportDialogState
     setState(() {
       _stage = _HealthDialogStage.planning;
       _errorMessage = null;
+      _selectedRecoverySource = recoverySource;
     });
     try {
-      final plan = await service.buildPlan(report: _currentReport);
+      final plan = await service.buildPlan(
+        report: _currentReport,
+        recoverySource: recoverySource,
+      );
       if (!mounted) {
         return;
       }
@@ -94,6 +100,50 @@ class _CountdownDataHealthReportDialogState
             : '生成修复计划失败：$error';
       });
     }
+  }
+
+  Future<void> _chooseRecoverySource() async {
+    final service = widget.repairService;
+    if (service == null || _loadingRecoverySources) {
+      return;
+    }
+    setState(() {
+      _loadingRecoverySources = true;
+      _errorMessage = null;
+    });
+    List<DataHealthRecoverySource> sources;
+    try {
+      sources = await service.listRecoverySources();
+    } on Object catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _loadingRecoverySources = false;
+        _errorMessage = error is DataHealthRepairException
+            ? error.message
+            : '读取恢复源失败：$error';
+      });
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() => _loadingRecoverySources = false);
+    if (sources.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('未找到通过完整性校验的恢复源；请使用完整备份恢复或检查数据目录。')),
+      );
+      return;
+    }
+    final selected = await showDialog<DataHealthRecoverySource>(
+      context: context,
+      builder: (dialogContext) => _RecoverySourceDialog(sources: sources),
+    );
+    if (selected == null || !mounted) {
+      return;
+    }
+    await _buildPlan(recoverySource: selected);
   }
 
   Future<void> _confirmRepair() async {
@@ -252,6 +302,7 @@ class _CountdownDataHealthReportDialogState
           hasRepair
               ? '修复前预览：以上列出所有异常、影响与处理建议，任何修复都需要你显式确认。'
                     '本检查本身只读核对，不会修改文件；确认修复计划后才会执行经过校验的修复，并在修复后重新运行健康检查。'
+                    '主文件异常时可直接点击“查看修复计划”使用默认来源，或先点击“选择恢复源”从通过校验的 .tmp、.bak 或 backups/ 历史快照中指定恢复源。'
                     '对未纳入计划的问题，仍可使用完整备份恢复或确认后的资源清理功能。'
               : '修复前预览：以上列出所有异常、影响与处理建议，任何修复都需要你显式确认。'
                     '本检查仅只读核对，不会修改、修复或删除任何文件。'
@@ -276,6 +327,18 @@ class _CountdownDataHealthReportDialogState
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
+        if (_selectedRecoverySource != null) ...[
+          const SizedBox(height: 4),
+          SelectableText(
+            '已选恢复源：${_selectedRecoverySource!.label} · '
+            '${_selectedRecoverySource!.fileName}'
+            '（${_selectedRecoverySource!.eventCount} 条事件）',
+            key: const ValueKey('data-health-selected-source-summary'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.primary,
+            ),
+          ),
+        ],
         const SizedBox(height: 8),
         _sectionTitle(theme, '当前检测到的问题'),
         for (final issue in plan.report.issues)
@@ -365,6 +428,13 @@ class _CountdownDataHealthReportDialogState
             icon: const Icon(Icons.copy_rounded, size: 18),
             label: const Text('复制诊断'),
           ),
+          if (widget.repairService != null && !report.isHealthy)
+            OutlinedButton.icon(
+              key: const ValueKey('data-health-choose-source'),
+              onPressed: _loadingRecoverySources ? null : _chooseRecoverySource,
+              icon: const Icon(Icons.restore_rounded, size: 18),
+              label: Text(_loadingRecoverySources ? '读取恢复源…' : '选择恢复源'),
+            ),
           if (widget.repairService != null && !report.isHealthy)
             OutlinedButton.icon(
               key: const ValueKey('data-health-build-plan'),
@@ -578,6 +648,107 @@ class _DataHealthIssueCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _RecoverySourceDialog extends StatefulWidget {
+  const _RecoverySourceDialog({required this.sources});
+
+  final List<DataHealthRecoverySource> sources;
+
+  @override
+  State<_RecoverySourceDialog> createState() => _RecoverySourceDialogState();
+}
+
+class _RecoverySourceDialogState extends State<_RecoverySourceDialog> {
+  DataHealthRecoverySource? _selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      key: const ValueKey('data-health-source-dialog'),
+      icon: const Icon(Icons.restore_rounded),
+      title: const Text('选择恢复源'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText(
+                '仅列出通过完整性校验的本地文件；所选文件只读，不会修改或删除。'
+                '指定来源后仍需在修复计划页确认才会执行，执行前会再次校验文件指纹。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 8),
+              for (var index = 0; index < widget.sources.length; index++)
+                _RecoverySourceTile(
+                  key: ValueKey('data-health-source-$index'),
+                  source: widget.sources[index],
+                  selected: identical(_selected, widget.sources[index]),
+                  onTap: () =>
+                      setState(() => _selected = widget.sources[index]),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('data-health-source-cancel'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const ValueKey('data-health-source-confirm'),
+          onPressed: _selected == null
+              ? null
+              : () => Navigator.of(context).pop(_selected),
+          child: const Text('生成修复计划'),
+        ),
+      ],
+    );
+  }
+}
+
+class _RecoverySourceTile extends StatelessWidget {
+  const _RecoverySourceTile({
+    super.key,
+    required this.source,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final DataHealthRecoverySource source;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(
+          selected
+              ? Icons.radio_button_checked_rounded
+              : Icons.radio_button_unchecked_rounded,
+          color: selected ? theme.colorScheme.primary : null,
+        ),
+        title: Text(source.label),
+        subtitle: Text(
+          '${source.fileName} · ${source.eventCount} 条事件 · '
+          'SHA-256 ${source.sha256.substring(0, 12)}…',
+        ),
+        onTap: onTap,
       ),
     );
   }

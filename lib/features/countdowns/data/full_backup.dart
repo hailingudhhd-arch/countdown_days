@@ -1177,6 +1177,21 @@ class FullBackupService {
       if (headers.length > maximumFullBackupEntries) {
         throw const FullBackupException('备份包内的文件条目数量超过上限。');
       }
+      // Reject an archive whose declared uncompressed payload exceeds the
+      // total budget before decompressing any entry. Per-entry limits alone
+      // still allow a small archive with many large declared entries to make
+      // the parser decompress up to the cumulative cap.
+      var declaredUncompressedBytes = 0;
+      for (final header in headers) {
+        final name = header.filename;
+        if (name.endsWith('/') || name.endsWith('\\')) {
+          continue;
+        }
+        declaredUncompressedBytes += header.uncompressedSize;
+        if (declaredUncompressedBytes > maximumFullBackupUncompressedBytes) {
+          throw const FullBackupException('完整备份声明解压后的总大小超过上限。');
+        }
+      }
       files = <String, Uint8List>{};
       var totalBytes = 0;
       for (final header in headers) {

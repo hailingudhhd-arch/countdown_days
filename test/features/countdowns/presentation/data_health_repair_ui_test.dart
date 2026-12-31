@@ -175,6 +175,60 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.buildPlanCalls, 2);
   });
+  testWidgets('repair dialog lets user choose a validated recovery source', (
+    tester,
+  ) async {
+    final report = _report(issues: <DataHealthIssue>[_primaryCorruptIssue()]);
+    final source = DataHealthRecoverySource(
+      path: '/data/countdown_days/backups/pre-import-2026.json',
+      kind: DataHealthRecoverySourceKind.snapshot,
+      eventCount: 3,
+      sha256: 'c' * 64,
+      modifiedAt: DateTime(2026, 12, 28, 18),
+    );
+    final plan = _plan(report, snapshotSource: source);
+    final service = _FakeRepairService(
+      plan: plan,
+      result: _result(success: true, verified: true, post: _report()),
+      sources: <DataHealthRecoverySource>[source],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CountdownDataHealthReportDialog(
+            report: report,
+            repairService: service,
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('data-health-choose-source')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('data-health-source-dialog')),
+      findsOneWidget,
+    );
+    expect(find.text('历史备份快照（backups/）'), findsOneWidget);
+    expect(find.textContaining('pre-import-2026.json'), findsOneWidget);
+    expect(find.textContaining('3 条事件'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('data-health-source-0')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('data-health-source-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(service.buildPlanCalls, 1);
+    expect(service.lastRecoverySource, same(source));
+    expect(find.text('修复前计划预览'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('data-health-selected-source-summary')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('pre-import-2026.json'), findsWidgets);
+    expect(find.text('从所选恢复源恢复主事件文件'), findsOneWidget);
+  });
 }
 
 class _FakeRepairService extends DataHealthRepairService {
@@ -182,20 +236,28 @@ class _FakeRepairService extends DataHealthRepairService {
     required this.plan,
     required this.result,
     this.executeError,
+    this.sources = const <DataHealthRecoverySource>[],
   }) : super(directoryProvider: () async => Directory.systemTemp);
 
   final DataHealthRepairPlan plan;
   final DataHealthRepairResult result;
   final Object? executeError;
+  final List<DataHealthRecoverySource> sources;
   int buildPlanCalls = 0;
   int executeCalls = 0;
+  DataHealthRecoverySource? lastRecoverySource;
   Completer<DataHealthRepairResult>? executeCompleter;
+
+  @override
+  Future<List<DataHealthRecoverySource>> listRecoverySources() async => sources;
 
   @override
   Future<DataHealthRepairPlan> buildPlan({
     required DataHealthReport report,
+    DataHealthRecoverySource? recoverySource,
   }) async {
     buildPlanCalls += 1;
+    lastRecoverySource = recoverySource;
     return plan;
   }
 
@@ -238,25 +300,36 @@ DataHealthIssue _primaryCorruptIssue() {
   );
 }
 
-DataHealthRepairPlan _plan(DataHealthReport report) {
+DataHealthRepairPlan _plan(
+  DataHealthReport report, {
+  DataHealthRecoverySource? snapshotSource,
+}) {
   return DataHealthRepairPlan(
     planId: 'plan-1',
     generatedAt: DateTime(2026, 12, 29, 9, 31),
     report: report,
     steps: <DataHealthRepairStep>[
       DataHealthRepairStep(
-        stepId: 'restore-primary-from-backup',
+        stepId: snapshotSource == null
+            ? 'restore-primary-from-backup'
+            : 'restore-primary-from-selected-source',
         diagnosticId: 'primary_corrupt',
-        kind: DataHealthRepairKind.restorePrimaryFromBackup,
+        kind: snapshotSource == null
+            ? DataHealthRepairKind.restorePrimaryFromBackup
+            : DataHealthRepairKind.restorePrimaryFromSnapshot,
         affectedFile: '/data/countdown_days/countdowns.v1.json',
-        sourceFile: '/data/countdown_days/countdowns.v1.json.bak',
-        sourceEventCount: 2,
-        sourceSha256: 'a' * 64,
+        sourceFile:
+            snapshotSource?.path ??
+            '/data/countdown_days/countdowns.v1.json.bak',
+        sourceEventCount: snapshotSource?.eventCount ?? 2,
+        sourceSha256: snapshotSource?.sha256 ?? 'a' * 64,
         targetWasPresent: true,
         targetBeforeSha256: 'b' * 64,
         preservedOriginalPath:
             '/data/countdown_days/countdowns.v1.json.corrupt',
-        possibleLoss: '损坏主文件会保留为 .corrupt 归档。',
+        possibleLoss: snapshotSource == null
+            ? '损坏主文件会保留为 .corrupt 归档。'
+            : '所选历史快照只会被读取，原主文件会保留为 .corrupt 归档。',
         failureHandling: '失败时会恢复原始文件，回滚失败则保留现场。',
       ),
     ],

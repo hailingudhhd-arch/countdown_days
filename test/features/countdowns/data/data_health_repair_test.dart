@@ -496,6 +496,123 @@ void main() {
     },
   );
 
+  test(
+    'lists valid recovery sources and restores primary from selected snapshot',
+    () async {
+      final snapshotEvents = <CountdownEvent>[_event('snapshot', '历史快照')];
+      await repository.save(<CountdownEvent>[_event('live', '当前版本')]);
+      final snapshotPath = await repository.createBackupSnapshot(
+        snapshotEvents,
+        reason: 'pre-import',
+      );
+      expect(snapshotPath, isNotNull);
+      await _primaryFile().writeAsString('{broken json');
+      final report = await checker.check(
+        events: <CountdownEvent>[_event('live', '当前版本')],
+      );
+      expect(
+        report.issues.map((issue) => issue.code),
+        contains('primary_corrupt'),
+      );
+      final repair = DataHealthRepairService(
+        directoryProvider: () async => temporaryRoot,
+        clock: clock,
+      );
+
+      final sources = await repair.listRecoverySources();
+      final snapshot = sources.singleWhere(
+        (source) => source.path == snapshotPath,
+      );
+      expect(snapshot.kind, DataHealthRecoverySourceKind.snapshot);
+      expect(snapshot.eventCount, 1);
+      expect(snapshot.sha256, hasLength(64));
+      final snapshotBytesBefore = await File(snapshotPath!).readAsBytes();
+
+      final plan = await repair.buildPlan(
+        report: report,
+        recoverySource: snapshot,
+      );
+      expect(plan.canExecute, isTrue);
+      final step = plan.steps.single;
+      expect(step.kind, DataHealthRepairKind.restorePrimaryFromSnapshot);
+      expect(step.sourceFile, snapshotPath);
+      expect(step.diagnosticId, 'primary_corrupt');
+      expect(
+        plan.unrecoverableIssues.map((issue) => issue.code),
+        isNot(contains('primary_corrupt')),
+      );
+
+      final result = await repair.executeRepair(plan: plan);
+      expect(result.success, isTrue);
+      expect(result.verified, isTrue);
+      final restored = CountdownStoreCodec.decode(
+        await _primaryFile().readAsString(),
+      );
+      expect(restored.events.single.id, 'snapshot');
+      expect(
+        await File('${_primaryFile().path}.corrupt').readAsString(),
+        '{broken json',
+      );
+      expect(await File(snapshotPath).readAsBytes(), snapshotBytesBefore);
+    },
+  );
+
+  test('rejects selected recovery source changed after listing', () async {
+    await repository.save(<CountdownEvent>[_event('live', '当前版本')]);
+    final snapshotPath = await repository.createBackupSnapshot(<CountdownEvent>[
+      _event('snapshot', '历史快照'),
+    ], reason: 'pre-import');
+    await _primaryFile().writeAsString('{broken json');
+    final report = await checker.check(
+      events: <CountdownEvent>[_event('live', '当前版本')],
+    );
+    final repair = DataHealthRepairService(
+      directoryProvider: () async => temporaryRoot,
+      clock: clock,
+    );
+    final selected = (await repair.listRecoverySources()).singleWhere(
+      (source) => source.path == snapshotPath,
+    );
+    await File(snapshotPath!).writeAsString(
+      CountdownStoreCodec.encode(<CountdownEvent>[_event('changed', '已改动')]),
+    );
+
+    await expectLater(
+      repair.buildPlan(report: report, recoverySource: selected),
+      throwsA(isA<DataHealthRepairStalePlanException>()),
+    );
+  });
+
+  test('rejects recovery source paths outside the managed workspace', () async {
+    await repository.save(<CountdownEvent>[_event('live', '当前版本')]);
+    await _primaryFile().writeAsString('{broken json');
+    final report = await checker.check(
+      events: <CountdownEvent>[_event('live', '当前版本')],
+    );
+    final repair = DataHealthRepairService(
+      directoryProvider: () async => temporaryRoot,
+      clock: clock,
+    );
+    final outside = File(
+      '${temporaryRoot.path}${Platform.pathSeparator}outside.json',
+    );
+    await outside.writeAsString(
+      CountdownStoreCodec.encode(<CountdownEvent>[_event('outside', '外部')]),
+    );
+
+    final stale = DataHealthRecoverySource(
+      path: outside.path,
+      kind: DataHealthRecoverySourceKind.snapshot,
+      eventCount: 1,
+      sha256: 'a' * 64,
+      modifiedAt: clock(),
+    );
+    await expectLater(
+      repair.buildPlan(report: report, recoverySource: stale),
+      throwsA(isA<DataHealthRepairException>()),
+    );
+  });
+
   test('healthy store produces an empty non-executable plan', () async {
     await repository.save(<CountdownEvent>[_event('first', '第一版')]);
     await repository.save(<CountdownEvent>[_event('second', '第二版')]);

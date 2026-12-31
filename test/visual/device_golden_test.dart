@@ -2,12 +2,16 @@ import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
 import 'package:countdown_days/app/app.dart';
 import 'package:countdown_days/app/app_background_store.dart';
+import 'package:countdown_days/app/app_theme.dart';
 import 'package:countdown_days/app/glass_settings.dart';
 import 'package:countdown_days/app/launch_at_startup_service.dart';
 import 'package:countdown_days/app/liquid_glass.dart';
+import 'package:countdown_days/app/liquid_glass_design.dart';
 import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
 import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
+import 'package:countdown_days/features/pet/application/pet_controller.dart';
 import 'package:countdown_days/features/pet/data/pet_repository.dart';
+import 'package:countdown_days/features/pet/presentation/pet_companion_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -45,16 +49,23 @@ Future<void> _pumpGolden(
   WidgetTester tester,
   Size size, {
   List<DisplayFeature> features = const <DisplayFeature>[],
+  GlassVisualTheme visualTheme = GlassVisualTheme.aurora,
+  bool reduceMotion = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   tester.view.displayFeatures = features;
   tester.platformDispatcher.textScaleFactorTestValue = 1;
+  if (reduceMotion) {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+  }
   addTearDown(() async {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
     tester.view.resetDisplayFeatures();
     tester.platformDispatcher.clearTextScaleFactorTestValue();
+    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
   });
   await tester.pumpWidget(
     RepaintBoundary(
@@ -68,6 +79,7 @@ Future<void> _pumpGolden(
           initialTransparency: 0,
           initialLensShaderEnabled: false,
           initialBackgroundPresetId: 'aurora',
+          initialVisualTheme: visualTheme,
         ),
         backgroundStore: MemoryAppBackgroundStore(),
         launchAtStartupService: MemoryLaunchAtStartupService(
@@ -153,6 +165,97 @@ void main() {
       findsOneWidget,
     );
     await _expectGolden(tester, 'triple_fold_three_panel_1600x900');
+  });
+
+  testWidgets('golden: phone calendar month view', (tester) async {
+    await _pumpGolden(tester, const Size(390, 844));
+    await tester.tap(find.byKey(const ValueKey('toggle-countdown-view')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('countdown-calendar')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _expectGolden(tester, 'phone_calendar_month_390x844');
+  });
+
+  testWidgets('golden: phone standalone countdown editor', (tester) async {
+    await _pumpGolden(tester, const Size(390, 844));
+    await tester.tap(find.byKey(const ValueKey('create-countdown')));
+    await tester.pumpAndSettle();
+    expect(find.text('新建倒数日'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _expectGolden(tester, 'phone_editor_390x844');
+  });
+
+  testWidgets('golden: phone data overview sheet', (tester) async {
+    await _pumpGolden(tester, const Size(390, 844));
+    await tester.tap(find.byKey(const ValueKey('countdown-overview')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('countdown-overview-sheet')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await _expectGolden(tester, 'phone_overview_sheet_390x844');
+  });
+
+  testWidgets('golden: phone pet companion sheet component', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() async {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final controller = PetController(
+      repository: MemoryPetRepository(),
+      clock: () => _now,
+    );
+    await controller.initialize();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: const ValueKey('golden-root'),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: glassAppThemeFor(GlassVisualTheme.aurora),
+          locale: const Locale('zh', 'CN'),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: PetCompanionSheet(controller: controller),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pet-companion-sheet')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _expectGolden(tester, 'phone_pet_companion_390x844');
+  });
+
+  testWidgets('golden: ocean visual theme home', (tester) async {
+    await _pumpGolden(
+      tester,
+      const Size(390, 844),
+      visualTheme: GlassVisualTheme.ocean,
+    );
+    await _expectGolden(tester, 'theme_ocean_home_390x844');
+  });
+
+  testWidgets('golden: sunset visual theme home', (tester) async {
+    await _pumpGolden(
+      tester,
+      const Size(390, 844),
+      visualTheme: GlassVisualTheme.sunset,
+    );
+    await _expectGolden(tester, 'theme_sunset_home_390x844');
+  });
+
+  testWidgets('golden: reduced motion home stays stable', (tester) async {
+    await _pumpGolden(tester, const Size(390, 844), reduceMotion: true);
+    expect(
+      tester.platformDispatcher.accessibilityFeatures.disableAnimations,
+      isTrue,
+    );
+    await _expectGolden(tester, 'reduced_motion_home_390x844');
   });
 
   testWidgets('golden: large fold screenshots compare with font scale 1.3', (

@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### `.cdbak` 预检补强、恢复源选择与 Golden 扩展（Round20）
+
+- `.cdbak` 缺口补强：`lib/features/countdowns/data/full_backup.dart` 在中央目录/条目数预检之后、真正解压前遍历全部非目录条目，累计声明解压大小超过 `maximumFullBackupUncompressedBytes`（512 MiB）时立即拒绝，避免多个条目各自未超单文件上限但合计超限；保留逐条解压后的实际累计检查。`full_backup_test.dart` 新增 2 项：Unix 符号链接条目拒绝、11 个条目各声明 50 MiB 合计 550 MiB 在解压前拒绝；该文件 30 项通过。
+- 恢复源选择：`data_health_repair.dart` 新增 `DataHealthRecoverySource` / `listRecoverySources()`，只读探测有效 `.tmp`、`.bak` 与 `backups/*.json` 历史快照（排除 `health-repair-*.json`、`full-import-journal.json`）；`buildPlan(recoverySource:)` 校验所选路径必须位于受管 workspace 内且为直接 `.tmp/.bak` 或 `backups/<file>.json`，重新探测并核对 SHA-256，文件在列后变化则抛 `DataHealthRepairStalePlanException`；计划新增“从所选恢复源恢复主事件文件”步骤，支持主文件损坏、缺失且存在备份、事件文件缺失、临时文件待提升等诊断，执行前仍预览确认，失败回滚并复验，原主文件保留为 `.corrupt`，所选历史快照不修改、不删除。
+- 恢复源选择 UI：`countdown_data_health_dialog.dart` 报告页新增“选择恢复源”按钮与单选对话框，展示来源类型、文件名、事件数与 SHA-256 前缀；计划页显示已选恢复源摘要并沿用“确认执行修复”。
+- Golden UI 回归扩展：`test/visual/device_golden_test.dart` 由 7 张增至 14 张，新增手机月历、独立编辑页、数据概览面板、宠物面板组件、海洋主题、落日主题与系统减少动画首页基线，图像归档于 `test/visual/goldens/`。
+- 验证：`dart format --output=none --set-exit-if-changed lib test tool` 184 文件 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题；全量 `flutter test --no-pub --coverage` **618 项：617 通过 + 1 项 Windows-only 跳过**（新增 13 项：`.cdbak` 2、恢复源服务/UI 4、Golden 7）；覆盖率门槛通过（核心 91.28%、存储 85.17%、导入导出 85.92%、整体 86.64%）；架构审计 75 文件/215 import/0 违规/2 已知循环、0 新增循环；50k 回归沿用 Round14 对比 Round10 基线 38/38（本轮未改事件排序/存储/首页热路径，未重跑 50k 采样）。
+- 边界：五平台真实设备/模拟器运行、Android/iOS 系统保存面板真机点按、Wear OS Gradle/模拟器、官方 HarmonyOS SDK/签名/真机、正式签名 keystore 与首次 `v*.*.*` 标签发布仍 blocked；本轮不新增用户功能，仅补可靠性测试、已有恢复流程的恢复源入口与 UI 回归基线。
+
 ### README 产品化重构与下一轮反馈核对（Round19）
 
 - README 重构为面向新访客的结构：产品介绍 → 核心功能 → 平台支持 → 界面预览 → 下载与安装 → 数据备份与恢复 → 技术架构 → 开发文档，并把原“当前产品起点”“当前这台 Windows 主机与测试记录”两段长历史分别归档到 `docs/PROJECT_HISTORY.md` 与 `docs/TEST_HISTORY.md`，保留全部原始证据与链接。

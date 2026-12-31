@@ -7,7 +7,7 @@
 
 - 当前版本：`0.1.2+3`（**预发布 / 源码构建阶段**，尚未发布正式签名 Release）
 - 工程：Flutter 单代码库（Windows / Linux / macOS / Android / iOS）+ 共享数据契约 + 独立 HarmonyOS / Wear OS 实验工程
-- 当前验证：本地 **605 项测试（604 通过 + 1 项 Windows-only 跳过）**；远端 Cross-platform CI **8/8 成功**（`ce33ab4`，仅代表 L1 构建，不等于真机验收）
+- 当前验证：本地 **618 项测试（617 通过 + 1 项 Windows-only 跳过）**；最近一次已核对远端 Cross-platform CI **8/8 成功**（`ce33ab4`；Round20 推送后结果见 CHANGELOG，仅代表 L1 构建，不等于真机验收）
 - 快速跳转：[核心功能](#核心功能) · [平台支持](#平台支持) · [界面预览](#界面预览) · [下载与安装](#下载与安装) · [技术架构](#技术架构) · [开发文档](#开发文档)
 
 > 本项目自 Round14 起处于发布准备冻结：只接受发布阻断修复、验收证据补充与文档纠错，不再扩张功能。当前状态、测试数字与发布前缺口分别见 [TEST_REPORT.md](docs/TEST_REPORT.md)、[ROADMAP.md](ROADMAP.md) 与 [RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)。
@@ -143,7 +143,7 @@
 - **导入**：先预览校验与重复统计，再选择合并或替换；确认前不改数据，确认后先写 `backups/pre-import-*.json` 快照，失败自动回滚。
 - **异常恢复**：启动时读取失败会进入保护性只读状态并回退 `.bak`；完整备份导入使用事务日志，中途退出会在下次启动回滚未完成的导入；应用不会用空列表覆盖原文件。
 - **健康检查**：设置 →「检查数据健康」只读展示问题与建议；可修复项需点击“查看修复计划”并确认后执行，单步失败自动回滚并保留 `.corrupt` 归档，完成后自动复验。
-- **手动恢复源选择**：从任意历史快照中挑选恢复源仍为暂缓项；目前可使用自动修复计划、`.bak` 回退或 `.cdbak` 完整备份导入。升级与回退规则见 [UPGRADE_MIGRATION.md](docs/UPGRADE_MIGRATION.md) 与 [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
+- **指定恢复源**：健康检查报告可点击“选择恢复源”，从通过完整性校验的 `.tmp`、`.bak` 或 `backups/` 历史快照中选择来源；执行前重新校验路径边界与 SHA-256，指纹变化会拒绝旧计划，所选快照只读且原主文件保留为 `.corrupt` 归档。也可使用默认修复计划或 `.cdbak` 完整备份导入。升级与回退规则见 [UPGRADE_MIGRATION.md](docs/UPGRADE_MIGRATION.md) 与 [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
 
 ## 技术架构
 
@@ -151,7 +151,7 @@
 - **代码分层**：`lib/app/`（主题、液态玻璃、设备能力、诊断、首次启动引导）；`lib/features/countdowns/` 与 `lib/features/pet/` 按 application / data / domain / presentation 分层；`lib/platform/` 封装平台通道与文件适配。
 - **跨端契约**：`shared_contracts/` 提供语言无关的 JSON Schema、兼容向量、存储/同步/`.cdbak` 规范，Flutter 测试与独立工程对拍；`harmony_app/`、`wear_app/` 为独立实验工程，不进入 Flutter 依赖图。
 - **本地数据**：事件 JSON v2（SHA-256 完整性摘要 + `.bak` + `.tmp` 恢复）、`.cdbak` 事务式导入、受管媒体目录与移动平台保存通道。
-- **质量体系**：605 项自动化测试、7 张设备形态 Golden 基线、架构依赖审计、覆盖率门槛、50k 事件主机侧性能基线、跨平台 CI 与独立数据契约 CI。
+- **质量体系**：618 项自动化测试、14 张 Golden 基线（设备形态、大字体、月历、编辑页、数据概览、宠物、主题与减少动画）、架构依赖审计、覆盖率门槛、50k 事件主机侧性能基线、跨平台 CI 与独立数据契约 CI。
 - 完整源码映射、状态流、存储与导入时序见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)；响应式与自适应布局见 [RESPONSIVE_UI_ARCHITECTURE.md](docs/RESPONSIVE_UI_ARCHITECTURE.md) 与 [ADAPTIVE_DISPLAY_ARCHITECTURE.md](docs/ADAPTIVE_DISPLAY_ARCHITECTURE.md)；模块边界见 [ARCHITECTURE_GOVERNANCE.md](docs/ARCHITECTURE_GOVERNANCE.md)。
 
 ## 开发文档

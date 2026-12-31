@@ -634,6 +634,62 @@ void main() {
     expect(error.message, contains('解压后超过大小限制'));
   });
 
+  test('ZIP 符号链接条目会被拒绝', () async {
+    final env = createEnvironment('zip-symlink');
+    final archive = Archive()
+      ..add(
+        ArchiveFile.bytes(
+          'manifest.json',
+          utf8.encode(
+            jsonEncode(
+              _manifestJson(eventCount: 0, coverCount: 0, audioCount: 0),
+            ),
+          ),
+        ),
+      )
+      ..add(ArchiveFile.bytes('countdowns.json', utf8.encode('{}')))
+      ..add(ArchiveFile.bytes('checksums.json', utf8.encode('{}')))
+      ..add(ArchiveFile.symlink('assets/covers/link.png', 'manifest.json'));
+    final bytes = ZipEncoder().encodeBytes(archive);
+
+    final error = await _captureBackupError(
+      () => env.service.parseArchive(bytes),
+    );
+    expect(error.message, contains('符号链接'));
+  });
+
+  test('ZIP 多个条目声明的总解压大小超限会在解压前被拒绝', () async {
+    final env = createEnvironment('zip-total-declared');
+    final archive = Archive()
+      ..add(
+        ArchiveFile.bytes(
+          'manifest.json',
+          utf8.encode(
+            jsonEncode(
+              _manifestJson(eventCount: 0, coverCount: 0, audioCount: 0),
+            ),
+          ),
+        ),
+      )
+      ..add(ArchiveFile.bytes('countdowns.json', utf8.encode('{}')))
+      ..add(ArchiveFile.bytes('checksums.json', utf8.encode('{}')));
+    final entryNames = <String>[
+      for (var index = 0; index < 11; index++) 'assets/audio/track_$index.mp3',
+    ];
+    for (final name in entryNames) {
+      archive.add(ArchiveFile.bytes(name, const <int>[1]));
+    }
+    final bytes = ZipEncoder().encodeBytes(archive);
+    for (final name in entryNames) {
+      _patchEntryUncompressedSize(bytes, name, maximumFullBackupAudioBytes);
+    }
+
+    final error = await _captureBackupError(
+      () => env.service.parseArchive(bytes),
+    );
+    expect(error.message, contains('总大小超过上限'));
+  });
+
   test('ZIP 截断、随机字节、重复条目、条目数超限和声明超大文件均被拒绝', () async {
     final env = createEnvironment('zip-faults');
     final valid = _zipBackup(

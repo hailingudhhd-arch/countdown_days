@@ -34,6 +34,7 @@ enum DataHealthRepairKind {
   restorePrimaryFromBackup,
   rebuildBackupFromPrimary,
   promoteTemporaryToPrimary,
+  restorePrimaryFromSnapshot,
 }
 
 extension DataHealthRepairKindLabel on DataHealthRepairKind {
@@ -41,7 +42,44 @@ extension DataHealthRepairKindLabel on DataHealthRepairKind {
     DataHealthRepairKind.restorePrimaryFromBackup => '从有效备份恢复主事件文件',
     DataHealthRepairKind.rebuildBackupFromPrimary => '用有效主文件重建损坏备份',
     DataHealthRepairKind.promoteTemporaryToPrimary => '将有效临时文件提升为主事件文件',
+    DataHealthRepairKind.restorePrimaryFromSnapshot => '从所选恢复源恢复主事件文件',
   };
+}
+
+enum DataHealthRecoverySourceKind { temporary, backup, snapshot }
+
+extension DataHealthRecoverySourceKindLabel on DataHealthRecoverySourceKind {
+  String get label => switch (this) {
+    DataHealthRecoverySourceKind.temporary => '临时文件（.tmp）',
+    DataHealthRecoverySourceKind.backup => '上一版本备份（.bak）',
+    DataHealthRecoverySourceKind.snapshot => '历史备份快照（backups/）',
+  };
+}
+
+/// A validated, read-only local file that can restore a missing or corrupt
+/// primary event store. Paths are limited to the managed workspace.
+class DataHealthRecoverySource {
+  const DataHealthRecoverySource({
+    required this.path,
+    required this.kind,
+    required this.eventCount,
+    required this.sha256,
+    required this.modifiedAt,
+  });
+
+  final String path;
+  final DataHealthRecoverySourceKind kind;
+  final int eventCount;
+  final String sha256;
+  final DateTime modifiedAt;
+
+  String get fileName {
+    final separator = Platform.pathSeparator;
+    final index = path.lastIndexOf(separator);
+    return index < 0 ? path : path.substring(index + 1);
+  }
+
+  String get label => kind.label;
 }
 
 class DataHealthRepairStep {
@@ -176,8 +214,83 @@ class DataHealthRepairService {
   int _taskSequence = 0;
   bool _busy = false;
 
+  /// Lists validated recovery sources without modifying or deleting any file.
+  /// Includes a valid `.tmp`, a valid `.bak`, and valid JSON snapshots under
+  /// `backups/`. Invalid, oversized, journal, and history files are omitted.
+  Future<List<DataHealthRecoverySource>> listRecoverySources() async {
+    final workspace = await _workspaceDirectory(create: false);
+    final primary = File(_join(workspace.path, _storeFileName));
+    final temporary = File('${primary.path}.tmp');
+    final backup = File('${primary.path}.bak');
+    final sources = <DataHealthRecoverySource>[];
+
+    Future<void> addIfValid(
+      File file,
+      DataHealthRecoverySourceKind kind,
+    ) async {
+      final probe = await _probe(file);
+      if (probe.state != _ProbeState.valid || probe.sha256 == null) {
+        return;
+      }
+      sources.add(
+        DataHealthRecoverySource(
+          path: file.path,
+          kind: kind,
+          eventCount: probe.eventCount,
+          sha256: probe.sha256!,
+          modifiedAt:
+              probe.modifiedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+        ),
+      );
+    }
+
+    await addIfValid(temporary, DataHealthRecoverySourceKind.temporary);
+    await addIfValid(backup, DataHealthRecoverySourceKind.backup);
+
+    final backupsDirectory = Directory(_join(workspace.path, 'backups'));
+    if (await backupsDirectory.exists()) {
+      try {
+        await for (final entity in backupsDirectory.list(followLinks: false)) {
+          if (entity is! File) {
+            continue;
+          }
+          final name = _baseName(entity.path);
+          if (!name.endsWith('.json') ||
+              name == dataHealthRepairJournalFileName ||
+              name == dataHealthRepairHistoryFileName ||
+              name == 'full-import-journal.json') {
+            continue;
+          }
+          await addIfValid(entity, DataHealthRecoverySourceKind.snapshot);
+        }
+      } on FileSystemException {
+        // A missing/unreadable backups directory simply yields no snapshots;
+        // the health report separately surfaces permission problems.
+      }
+    }
+
+    int priority(DataHealthRecoverySource source) => switch (source.kind) {
+      DataHealthRecoverySourceKind.temporary => 0,
+      DataHealthRecoverySourceKind.backup => 1,
+      DataHealthRecoverySourceKind.snapshot => 2,
+    };
+    sources.sort((left, right) {
+      final byKind = priority(left).compareTo(priority(right));
+      if (byKind != 0) {
+        return byKind;
+      }
+      final byTime = right.modifiedAt.compareTo(left.modifiedAt);
+      if (byTime != 0) {
+        return byTime;
+      }
+      return left.fileName.compareTo(right.fileName);
+    });
+    return List<DataHealthRecoverySource>.unmodifiable(sources);
+  }
+
   Future<DataHealthRepairPlan> buildPlan({
     required DataHealthReport report,
+    DataHealthRecoverySource? recoverySource,
   }) async {
     final workspace = await _workspaceDirectory(create: false);
     final primary = File(_join(workspace.path, _storeFileName));
@@ -196,11 +309,75 @@ class DataHealthRepairService {
     };
     final steps = <DataHealthRepairStep>[];
 
-    // A corrupt/missing primary is restored from the most authoritative valid
-    // source (valid temporary first, matching repository crash recovery,
-    // otherwise the valid .bak).
-    if (primaryProbe.state != _ProbeState.valid &&
+    if (recoverySource != null) {
+      if (primaryProbe.state == _ProbeState.valid) {
+        throw const DataHealthRepairException(
+          '当前主事件文件校验有效，不需要用历史恢复源覆盖；如需回退到旧快照，请先备份当前数据后再手动处理。',
+        );
+      }
+      if (primaryProbe.state == _ProbeState.unreadable) {
+        throw const DataHealthRepairException(
+          '当前主事件文件无法读取，不能生成覆盖修复计划；请先检查文件权限、磁盘状态或是否被其他程序占用。',
+        );
+      }
+      final selectedFile = File(recoverySource.path);
+      _validateRecoverySourcePath(selectedFile, workspace);
+      final selectedProbe = await _probe(selectedFile);
+      if (selectedProbe.state != _ProbeState.valid ||
+          selectedProbe.sha256 != recoverySource.sha256) {
+        throw const DataHealthRepairStalePlanException(
+          '所选恢复源已变化或不再通过完整性校验，请重新选择恢复源。',
+        );
+      }
+      final selectedAbs = selectedFile.absolute.path;
+      final selectedKind = selectedAbs == temporary.absolute.path
+          ? DataHealthRepairKind.promoteTemporaryToPrimary
+          : selectedAbs == backup.absolute.path
+          ? DataHealthRepairKind.restorePrimaryFromBackup
+          : DataHealthRepairKind.restorePrimaryFromSnapshot;
+      final diagnosticId = _firstPresentCode(issuesByCode, const <String>[
+        'primary_corrupt',
+        'primary_missing_backup_available',
+        'event_file_missing',
+        'temporary_valid_pending',
+      ], fallback: 'primary_corrupt');
+      final possibleLoss = switch (selectedKind) {
+        DataHealthRepairKind.promoteTemporaryToPrimary =>
+          '所选临时文件将提升为主事件文件（${selectedProbe.eventCount} 条事件）；'
+              '原主文件内容如存在会保留为 .corrupt 归档，临时文件在复验通过后清理。',
+        DataHealthRepairKind.restorePrimaryFromBackup =>
+          '主文件中无法通过完整性校验的内容不会进入正式数据，原始主文件会保留为 .corrupt 归档；'
+              '正式事件将恢复为所选 .bak 备份中的 ${selectedProbe.eventCount} 条。',
+        DataHealthRepairKind.restorePrimaryFromSnapshot =>
+          '主文件中无法通过完整性校验的内容不会进入正式数据，原始主文件会保留为 .corrupt 归档；'
+              '正式事件将恢复为所选历史快照中的 ${selectedProbe.eventCount} 条，所选快照文件本身不会被修改或删除。',
+        DataHealthRepairKind.rebuildBackupFromPrimary => '',
+      };
+      steps.add(
+        DataHealthRepairStep(
+          stepId: 'restore-primary-from-selected-source',
+          diagnosticId: diagnosticId,
+          kind: selectedKind,
+          affectedFile: primary.path,
+          sourceFile: selectedFile.path,
+          sourceEventCount: selectedProbe.eventCount,
+          sourceSha256: selectedProbe.sha256!,
+          targetWasPresent: primaryProbe.state == _ProbeState.corrupt,
+          targetBeforeSha256: primaryProbe.sha256,
+          preservedOriginalPath: primaryProbe.state == _ProbeState.corrupt
+              ? await _nextCorruptArchivePath(primary)
+              : null,
+          possibleLoss: possibleLoss,
+          failureHandling:
+              '任一步骤失败会恢复修复前的主文件；若回滚失败则保留 .corrupt 归档、所选恢复源与修复日志，'
+              '可重新选择其他有效恢复源或使用完整备份恢复。',
+        ),
+      );
+    } else if (primaryProbe.state != _ProbeState.valid &&
         primaryProbe.state != _ProbeState.unreadable) {
+      // A corrupt/missing primary is restored from the most authoritative valid
+      // source (valid temporary first, matching repository crash recovery,
+      // otherwise the valid .bak).
       if (temporaryProbe.state == _ProbeState.valid) {
         final diagnosticId = _firstPresentCode(issuesByCode, const <String>[
           'primary_corrupt',
@@ -945,9 +1122,14 @@ class DataHealthRepairService {
           _ProbeState.valid,
           eventCount: decoded.events.length,
           sha256: sha,
+          modifiedAt: stat.modified,
         );
       } on Object {
-        return _FileProbe(_ProbeState.corrupt, sha256: sha);
+        return _FileProbe(
+          _ProbeState.corrupt,
+          sha256: sha,
+          modifiedAt: stat.modified,
+        );
       }
     } on Object {
       return const _FileProbe(_ProbeState.unreadable);
@@ -970,6 +1152,42 @@ class DataHealthRepairService {
     } on Object catch (error) {
       throw DataHealthRepairException('读取修复文件失败：$label（$error）');
     }
+  }
+
+  void _validateRecoverySourcePath(File selected, Directory workspace) {
+    final separator = Platform.pathSeparator;
+    final workspaceAbs = workspace.absolute.path;
+    final selectedAbs = selected.absolute.path;
+    if (!selectedAbs.startsWith('$workspaceAbs$separator')) {
+      throw DataHealthRepairException('所选恢复源不在当前应用数据目录内：${selected.path}');
+    }
+    final relative = selectedAbs.substring(workspaceAbs.length + 1);
+    final segments = relative.split(separator);
+    if (segments.any(
+      (segment) => segment.isEmpty || segment == '.' || segment == '..',
+    )) {
+      throw DataHealthRepairException('所选恢复源路径无效：${selected.path}');
+    }
+    final isDirectStoreFile =
+        relative == '$_storeFileName.tmp' || relative == '$_storeFileName.bak';
+    final isSnapshot =
+        segments.length == 2 &&
+        segments[0] == 'backups' &&
+        segments[1].endsWith('.json') &&
+        segments[1] != dataHealthRepairJournalFileName &&
+        segments[1] != dataHealthRepairHistoryFileName &&
+        segments[1] != 'full-import-journal.json';
+    if (!isDirectStoreFile && !isSnapshot) {
+      throw DataHealthRepairException(
+        '所选恢复源必须是当前主文件的 .tmp/.bak 或 backups 目录下的历史快照：${selected.path}',
+      );
+    }
+  }
+
+  static String _baseName(String path) {
+    final separator = Platform.pathSeparator;
+    final index = path.lastIndexOf(separator);
+    return index < 0 ? path : path.substring(index + 1);
   }
 
   Future<String?> _nextCorruptArchivePath(File target) async {
@@ -1037,9 +1255,15 @@ class _PreparedStep {
 enum _ProbeState { missing, valid, corrupt, unreadable }
 
 class _FileProbe {
-  const _FileProbe(this.state, {this.eventCount = 0, this.sha256});
+  const _FileProbe(
+    this.state, {
+    this.eventCount = 0,
+    this.sha256,
+    this.modifiedAt,
+  });
 
   final _ProbeState state;
   final int eventCount;
   final String? sha256;
+  final DateTime? modifiedAt;
 }
