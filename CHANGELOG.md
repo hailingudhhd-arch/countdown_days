@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### README 产品化重构与下一轮反馈核对（Round19）
+
+- README 重构为面向新访客的结构：产品介绍 → 核心功能 → 平台支持 → 界面预览 → 下载与安装 → 数据备份与恢复 → 技术架构 → 开发文档，并把原“当前产品起点”“当前这台 Windows 主机与测试记录”两段长历史分别归档到 `docs/PROJECT_HISTORY.md` 与 `docs/TEST_HISTORY.md`，保留全部原始证据与链接。
+- 对照用户新反馈复核当前 `main`：ROADMAP 已在 Round18 改为本地 605 项（604 通过 + 1 Windows-only 跳过）/ 远端 8 个 job，并注明 270 项/7 job 仅属于历史快照；第二批提交 `ad7f963`、`a7bc459`、`aead2e3` 已在 `main` 并由 Round18 提交 `ce33ab4` 的 Cross-platform CI（run `52893724014`）8/8 与 Data Contract CI（run `52893723994`）success 覆盖。
+- 移动端导出已在 Round14 接入：Android `ACTION_CREATE_DOCUMENT`、iOS `UIDocumentPickerViewController(forExporting:asCopy:true)` 提供系统保存面板，旧壳才回退私有目录；已核对代码与 `mobile_file_export_test.dart` / `countdown_data_transfer_test.dart`，原生面板仍未真机点按验证。
+- 恢复向导现状：健康检查 → 查看修复计划（校验指纹并预览 .tmp/.bak 恢复步骤）→ 用户确认 → 失败回滚 → 自动复验已实现；仍暂缓的是从任意历史备份/快照手动选择恢复源。README 已如实说明，不把修复计划夸大为完整恢复源选择器。
+- 其余反馈边界：Golden 现有 7 张设备形态/大字体基线，月历/编辑页/宠物/主题/减少动画 Golden、里程碑手动完成与年度时间轴、长时真机压力与平台真机验收仍未完成，继续保留在 ROADMAP 或发布前阻塞项，不在本轮伪造完成。
+- 本轮只改文档，不改业务代码与测试，605 项基线不变。
+
 ### 代码—测试—文档—发布产物一致性审计（Round18）
 
 - 远端对账：`ad7f963`、`a7bc459`、`aead2e3` 已通过 `git merge-base --is-ancestor` 确认为 `origin/main` 祖先提交；`.cdbak` 流式解压/中央目录预检、玻璃设置与背景原子持久化、排序/媒体检查缓存均在当前主线并被后续测试覆盖，不再是“仅本地未推送”。历史段落补充提交哈希与确认说明。

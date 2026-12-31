@@ -1,6 +1,6 @@
 # 测试报告与质量基线
 
-最后更新：2026-12-31（Round16 代码基线 605 项；Round17 完成依赖与审计记录更新（`archive 4.8.3` 及 `ArchiveLimitException` 映射），Round18 仅文档更新，均未改变测试数量与覆盖率；最新主线 `main` 的 Round16/17 CI 为 8/8 success）。  
+最后更新：2026-12-31（Round16 代码基线 605 项；Round17 完成依赖与审计记录更新（`archive 4.8.3` 及 `ArchiveLimitException` 映射），Round18/Round19 仅文档更新，均未改变测试数量与覆盖率；Round18 提交 `ce33ab4` 的 Cross-platform CI（run `52893724014`）8/8 success、Data Contract CI（run `52893723994`）success，Round16/17 同为主线绿色）。  
 本文件是当前测试数量、跳过项、覆盖率与兼容检查的唯一汇总入口；README、CONTRIBUTING、DEVELOPMENT、RELEASE_CHECKLIST 中的当前状态以本文件为准，历史轮次报告中的数字保留为历史记录，不再当作当前基线。
 
 ## 1. 本轮实际运行结果（Linux 主机 `vm`）
