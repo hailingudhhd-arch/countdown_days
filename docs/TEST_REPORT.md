@@ -1,17 +1,17 @@
 # 测试报告与质量基线
 
-最后更新：2026-12-31（Round20 代码基线 **618 项：617 通过 + 1 项 Windows-only 跳过**；本轮新增 `.cdbak` 预检测试 2 项、恢复源选择服务/UI/指纹变化测试 4 项、Golden 基线 7 张，共新增 13 项；Round18/19 仅文档更新，Round17 依赖与审计记录未改测试数量）。  
+最后更新：2026-12-31（Round21 代码基线 **620 项：619 通过 + 1 项 Windows-only 跳过**；Round20 新增 `.cdbak` 预检测试 2 项、恢复源选择服务/UI/指纹变化测试 4 项、Golden 7 张共 13 项，Round21 再新增大量事件列表与键盘弹出编辑页 Golden 2 项；Round18/19 仅文档更新，Round17 依赖与审计记录未改测试数量）。  
 本文件是当前测试数量、跳过项、覆盖率与兼容检查的唯一汇总入口；README、CONTRIBUTING、DEVELOPMENT、RELEASE_CHECKLIST 中的当前状态以本文件为准，历史轮次报告中的数字保留为历史记录，不再当作当前基线。
 
 ## 1. 本轮实际运行结果（Linux 主机 `vm`）
 
-环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行。Round20 提交 `4fa264d` 的 Cross-platform CI（run `52901284953`）**8/8 success**（quality 617 通过 + 1 跳过、依赖审计、Android APK、Linux、Windows ZIP/安装包、macOS、iOS 模拟器、summary）、Data Contract CI（run `52901284954`）**success**；这些仅代表对应提交的 L1 构建与静态契约检查，不等于设备运行验收。本表以 Round20 本地实测为准。
+环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行。Round20 提交 `4fa264d` 的 Cross-platform CI（run `52901284953`）**8/8 success**（quality 617 通过 + 1 跳过、依赖审计、Android APK、Linux、Windows ZIP/安装包、macOS、iOS 模拟器、summary）、Data Contract CI（run `52901284954`）**success**；这些仅代表对应提交的 L1 构建与静态契约检查，不等于设备运行验收。本表以 Round21 本地实测为准。
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
 | 格式 | `dart format --output=none --set-exit-if-changed lib test tool` | 通过，184 个文件 0 改动 |
 | 静态分析 | `flutter analyze --no-pub --fatal-infos --fatal-warnings` | 通过，0 问题 |
-| 单元/组件测试 | `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info` | **618 项：617 通过，1 项跳过** |
+| 单元/组件测试 | `flutter test --no-pub`（覆盖率沿用 Round20 同代码运行，Round21 未改 `lib/`） | **620 项：619 通过，1 项跳过** |
 | 覆盖率门槛 | `dart tool/coverage_report.dart --input coverage/lcov.info --markdown coverage/coverage-summary.md --json coverage/coverage-summary.json --enforce` | 通过 |
 | 架构审计 | `dart tool/audit/architecture_audit.dart` | 75 文件、215 内部 import、0 分层违规、2 个已知循环、0 新增循环 |
 | 共享契约 | `python3 shared_contracts/scripts/verify_contracts.py` | PASS，9 合法 / 8 非法 fixture |
@@ -44,10 +44,11 @@
 | 基准脚本（`tool/benchmarks/**`） | 位于 `tool/`，不在 `test/` | 主机 | 按需性能采样，不进入常规全量测试，避免耗时与阈值波动阻断功能回归 | 由性能专项手动/独立任务执行并归档结果 |
 | Kotlin / Wear JVM 单测源码 | `wear_app/app/src/test/**` | Android/JDK17 | 当前 Linux 主机无 JDK 17 / Android SDK / 模拟器，`run_compat_lab.py` 标为 `not-run` | 在带 JDK17 + Android SDK 的构建环境执行 Gradle 测试与模拟器验收 |
 
-说明：Round20 新增 13 项通过测试（全量 605 → **618**；617 通过 + 1 Windows-only 跳过），无新增跳过：`.cdbak` 符号链接拒绝与多条目累计声明解压大小超限 2 项；恢复源选择服务集成测试 2 项（历史快照选源恢复且快照只读、越界路径拒绝）、选源文件变更后拒绝旧计划 1 项、恢复源选择对话框 UI 1 项；Golden 基线新增 7 张（月历、编辑页、数据概览、宠物面板、海洋主题、落日主题、减少动画首页）。Round16 新增 11 项（594 → 605）、第十五轮 3 项（591 → 594）与第十四轮 16 项（575 → 591）保留记录。
+说明：Round21 新增 2 项通过测试（全量 618 → **620**；619 通过 + 1 Windows-only 跳过）：手机 36 条事件列表滚动中段、键盘 `viewInsets.bottom=320` 的编辑页 Golden。Round20 新增 13 项通过测试（全量 605 → **618**；617 通过 + 1 Windows-only 跳过），无新增跳过：`.cdbak` 符号链接拒绝与多条目累计声明解压大小超限 2 项；恢复源选择服务集成测试 2 项（历史快照选源恢复且快照只读、越界路径拒绝）、选源文件变更后拒绝旧计划 1 项、恢复源选择对话框 UI 1 项；Golden 基线新增 7 张（月历、编辑页、数据概览、宠物面板、海洋主题、落日主题、减少动画首页）。Round16 新增 11 项（594 → 605）、第十五轮 3 项（591 → 594）与第十四轮 16 项（575 → 591）保留记录。
 
 ## 4. 本轮测试质量落点
 
+- **Round21 Golden 补充**：新增手机大量事件列表（36 条事件、固定排序、滚动 520 px 后中段）与键盘弹出编辑页（`viewInsets.bottom=320`）两张主机测试渲染器基线，覆盖列表密度、滚动截断与键盘约束布局；不代表真机输入法与软键盘像素。
 - **Round20 `.cdbak` 预检补强**：`ZipDirectory.read()` 之后、真正解压前遍历全部非目录条目累加声明解压大小，超过 512 MiB 立即拒绝；显式拒绝 Unix 符号链接条目；原有逐条解压后累计检查、中央目录越界/过大/条目数不符/ZIP64、5000 条目上限、截断/随机字节/重复条目、CRC、路径穿越继续通过。
 - **Round20 恢复源选择**：健康检查报告新增“选择恢复源”，只读罗列有效 `.tmp`、`.bak` 与 `backups/*.json` 历史快照（排除事务/修复日志）；选源后生成 `restore-primary-from-selected-source` 计划，要求在 workspace 内且仅匹配受管路径，执行前重新探测并校验 SHA-256，变化则报 `DataHealthRepairStalePlanException`；执行后归档 `.corrupt`、不修改或删除所选快照，失败回滚并自动复验。
 - **Round20 Golden 扩展**：由 7 张扩展到 14 张，新增手机月历、独立编辑页、数据概览面板、宠物面板、海洋主题、落日主题与系统减少动画首页；均为主机测试渲染器基线，不代表真机像素或帧率。
@@ -84,4 +85,4 @@
 
 ## 7. 历史轮次记录索引
 
-当前基线为 **618 项（617 通过 + 1 跳过）** 与上述覆盖率；此前 Round16–19 为 605（604+1）、Round15 为 594（593+1）、Round14 为 591（590+1）、Round13 为 575（574+1）、Round12 为 567（566+1）、Round11 为 558（557+1）、Round10 为 520（519+1）。历史数字仅代表对应提交；若与旧文档冲突，以本文件和对应提交的 `git log` / CI artifact 为准。
+当前基线为 **620 项（619 通过 + 1 跳过）** 与上述覆盖率；此前 Round20 为 618（617+1）、Round16–19 为 605（604+1）、Round15 为 594（593+1）、Round14 为 591（590+1）、Round13 为 575（574+1）、Round12 为 567（566+1）、Round11 为 558（557+1）、Round10 为 520（519+1）。历史数字仅代表对应提交；若与旧文档冲突，以本文件和对应提交的 `git log` / CI artifact 为准。

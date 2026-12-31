@@ -39,6 +39,27 @@ List<CountdownEvent> _events() {
   ];
 }
 
+List<CountdownEvent> _denseEvents() {
+  return <CountdownEvent>[
+    for (var index = 0; index < 36; index++)
+      CountdownEvent(
+        id: 'dense-event-$index',
+        title: '阶段目标 ${index + 1} · ${index.isEven ? '学习计划' : '项目节点'}',
+        targetAt: DateTime(2027, 1 + (index % 6), 5 + (index % 20), 9),
+        createdAt: DateTime(2026, 12, 1),
+        emoji: const <String>['📚', '🚀', '🎯', '🗓️'][index % 4],
+        colorValue: const <int>[
+          0xFF65558F,
+          0xFF0077D9,
+          0xFFD97706,
+          0xFF0F766E,
+        ][index % 4],
+        note: index % 3 == 0 ? '携带资料并提前十分钟出发' : '',
+        isPinned: index < 2,
+      ),
+  ];
+}
+
 DisplayFeature _fold(double x, double height) => DisplayFeature(
   bounds: Rect.fromLTWH(x, 0, 4, height),
   type: DisplayFeatureType.fold,
@@ -51,6 +72,7 @@ Future<void> _pumpGolden(
   List<DisplayFeature> features = const <DisplayFeature>[],
   GlassVisualTheme visualTheme = GlassVisualTheme.aurora,
   bool reduceMotion = false,
+  List<CountdownEvent>? events,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -64,6 +86,7 @@ Future<void> _pumpGolden(
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
     tester.view.resetDisplayFeatures();
+    tester.view.resetViewInsets();
     tester.platformDispatcher.clearTextScaleFactorTestValue();
     tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
   });
@@ -73,7 +96,9 @@ Future<void> _pumpGolden(
       child: App(
         key: UniqueKey(),
         now: _now,
-        repository: MemoryCountdownRepository(initialEvents: _events()),
+        repository: MemoryCountdownRepository(
+          initialEvents: events ?? _events(),
+        ),
         petRepository: MemoryPetRepository(),
         glassSettingsStore: MemoryGlassSettingsStore(
           initialTransparency: 0,
@@ -256,6 +281,33 @@ void main() {
       isTrue,
     );
     await _expectGolden(tester, 'reduced_motion_home_390x844');
+  });
+
+  testWidgets('golden: phone dense event list scrolled mid-way', (
+    tester,
+  ) async {
+    await _pumpGolden(tester, const Size(390, 844), events: _denseEvents());
+    await tester.drag(
+      find.byKey(const ValueKey('countdown-list')),
+      const Offset(0, -520),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('countdown-list')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _expectGolden(tester, 'phone_dense_list_scrolled_390x844');
+  });
+
+  testWidgets('golden: phone editor with simulated keyboard inset', (
+    tester,
+  ) async {
+    await _pumpGolden(tester, const Size(390, 844));
+    await tester.tap(find.byKey(const ValueKey('create-countdown')));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('countdown-title')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _expectGolden(tester, 'phone_editor_keyboard_390x844');
   });
 
   testWidgets('golden: large fold screenshots compare with font scale 1.3', (
