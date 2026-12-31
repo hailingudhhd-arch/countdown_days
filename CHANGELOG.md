@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### P0 工程质量审计：文档口径、远端对账与 CI #46 防回归（Round24）
+
+- 按十项审计清单完成全仓库工程质量审计，报告见 `docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md`（包含基线、P0/P1/P2 问题清单、证据、影响范围、修改文件、本地验证、未完成事项与下一轮建议）。
+- P0 远端对账：`main` 与 `origin/main` 在基线 `be7a804` 上同步且工作区干净；第二批整改提交 `ad7f963`、`a7bc459`、`aead2e3` 均已确认是 `origin/main` 祖先，不重复推送；#46（run `52442898962`，提交 `ff4e62c`）仅 macOS/iOS 两个 job 因 `macos-15-intel` 托管 runner 长时间未分配而取消，其余 6 个 job 成功、2 个 macOS/iOS job 取消，判定为环境容量问题、非代码回归；后续 #47（run `52462402239`）及本轮前 `be7a804` CI 均成功。
+- P0 文档统一：README、ROADMAP、TEST_REPORT、TEST_HISTORY 当前测试基线同步为 **622 项（621 通过 + 1 项 Windows-only 跳过）**；更新 README/ROADMAP/CHANGELOG 的当前 CI 证据为 `be7a804` 的 Cross-platform run `52959063543` 8/8 success、Data Contract run `52959063597` success；明确本地、远端 CI、模拟器与真机状态分离。
+- P0 回归守卫：`test/tooling_config_test.dart` 新增 2 项通过测试——(1) 断言 macOS/iOS 保持 `runs-on: macos-15-intel`、`timeout-minutes: 45`、不隐藏失败的 `continue-on-error`，summary 保持 `if: always()` 并依赖全部 7 个 job；(2) 断言 README、ROADMAP 与 TEST_REPORT 的当前测试基线一致，防止文档数字再次漂移。
+- 审计发现（未在本轮修改，按用户要求先完成 P0 再决定 P1 顺序）：数据恢复中心已有只读健康检查、恢复源选择、预览、原文件 `.corrupt` 归档、回滚与修复历史日志，但缺少“恢复前独立安全快照”，且修复写入采用先删后改名存在崩溃窗口，建议列为 P1-1；移动端已有 Android/iOS 系统保存面板与位置提示，但尚无系统分享入口、原生写入后完整性回读校验及大文件/中断专项测试，建议列为 P1-2；`.cdbak` 专项审计已由 30 项 `full_backup_test.dart` 覆盖，未发现缺口；Golden、性能诊断、平台矩阵与发布检查维持既有状态，真机/签名/官方 SDK 仍 blocked。
+- 验证：`dart format --output=none --set-exit-if-changed lib test tool` 184 文件 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题；全量 `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info --timeout 5m` **622 项：621 通过 + 1 项 Windows-only 跳过**；覆盖率门槛通过（核心 91.28%、存储 85.17%、导入导出 85.92%、整体 86.63%，14585/16835；较 Round20 记录少 1 行）；`python3 shared_contracts/scripts/verify_contracts.py` 与 `verify_compat_vectors.py` 通过；架构审计 75 文件/215 imports/0 违规/2 已知循环/0 新增循环；本轮不修改业务功能与数据格式。
+
 ### README 功能导航图与恢复源入口说明（Round23）
 
 - README 新增“功能导航图”并加入顶部快速跳转：按“记录倒数日、查看与规划、查找与整理、备份与恢复、外观与陪伴、提醒与平台、开发与发布”七类目标，列出首页新建、编辑页、月历、数据概览、搜索筛选、数据迁移与备份、健康检查与恢复源、无用资源扫描、液态玻璃设置、团子、平台能力与开发者文档的实际入口。

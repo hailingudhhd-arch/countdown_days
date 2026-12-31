@@ -1,17 +1,17 @@
 # 测试报告与质量基线
 
-最后更新：2026-12-31（Round22 清理早期内置曲库后代码基线 **620 项：619 通过 + 1 项 Windows-only 跳过**，带覆盖率全量复跑，覆盖率与 Round20 一致；本轮仅改内置音频目录/资源说明/测试/工具/文档并重建说明书 PDF，不新增功能；Round21 新增大量事件列表与键盘弹出编辑页 Golden 2 项，Round20 新增 `.cdbak` 预检 2 项、恢复源选择服务/UI 4 项、Golden 7 张）。  
+最后更新：2026-12-31（Round24 工程质量审计：新增 2 项通过测试——CI #46 配置防回归测试与 README/ROADMAP/TEST_REPORT 测试基线一致性测试；当前基线 **622 项：621 通过 + 1 项 Windows-only 跳过**，覆盖率门槛通过（核心 91.28%、存储 85.17%、导入导出 85.92%、整体 86.63%；较 Round20 记录 86.64% 少 1 行，均为同代码口径实测）；Round23 仅改 README 导航图与 CHANGELOG，Round22 清理早期内置曲库，Round21 新增大量事件列表与键盘弹出编辑页 Golden 2 项）。
 本文件是当前测试数量、跳过项、覆盖率与兼容检查的唯一汇总入口；README、CONTRIBUTING、DEVELOPMENT、RELEASE_CHECKLIST 中的当前状态以本文件为准，历史轮次报告中的数字保留为历史记录，不再当作当前基线。
 
 ## 1. 本轮实际运行结果（Linux 主机 `vm`）
 
-环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行。Round21 提交 `4ed1889` 的 Cross-platform CI（run `52913205605`）**8/8 success**、提交 `2c2bedd` 的 run `52915082474` 同样 **8/8 success**、Data Contract CI run `52915082482` **success**；Round22 提交 `b6e7114` 的 Cross-platform CI run `52947521418` **8/8 success**、Data Contract CI run `52947521358` **success**。这些仅代表对应提交的 L1 构建与静态契约检查，不等于设备运行验收。本表以 Round22 本地实测为准。
+环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行。Round21 提交 `4ed1889` 的 Cross-platform CI（run `52913205605`）**8/8 success**、提交 `2c2bedd` 的 run `52915082474` 同样 **8/8 success**、Data Contract CI run `52915082482` **success**；Round22 提交 `b6e7114` 的 Cross-platform CI run `52947521418` **8/8 success**、Data Contract CI run `52947521358` **success**；Round23 文档提交 `be7a804` 的 Cross-platform CI run `52959063543` **8/8 success**、Data Contract CI run `52959063597` **success**。Round24 提交与 CI 结果在推送后记入 [Round24 工程质量审计](ENGINEERING_AUDIT_2026-12-31_ROUND24.md)。这些仅代表对应提交的 L1 构建与静态契约检查，不等于设备运行验收。本表以 Round24 本地实测为准。
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
 | 格式 | `dart format --output=none --set-exit-if-changed lib test tool` | 通过，184 个文件 0 改动 |
 | 静态分析 | `flutter analyze --no-pub --fatal-infos --fatal-warnings` | 通过，0 问题 |
-| 单元/组件测试 | `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info --timeout 5m` | **620 项：619 通过，1 项跳过** |
+| 单元/组件测试 | `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info --timeout 5m` | **622 项：621 通过，1 项跳过** |
 | 覆盖率门槛 | `dart tool/coverage_report.dart --input coverage/lcov.info --markdown coverage/coverage-summary.md --json coverage/coverage-summary.json --enforce` | 通过 |
 | 架构审计 | `dart tool/audit/architecture_audit.dart` | 75 文件、215 内部 import、0 分层违规、2 个已知循环、0 新增循环 |
 | 共享契约 | `python3 shared_contracts/scripts/verify_contracts.py` | PASS，9 合法 / 8 非法 fixture |
@@ -32,7 +32,7 @@
 | 核心业务（领域模型 + 控制器） | 1088 / 1192 | 91.28% | 90% | 通过 |
 | 存储与文件读写 | 3037 / 3566 | 85.17% | 83% | 通过 |
 | JSON 导入导出链路 | 1617 / 1882 | 85.92% | 84% | 通过 |
-| 全部 `lib/` 代码 | 14586 / 16835 | 86.64% | 82% | 通过 |
+| 全部 `lib/` 代码 | 14585 / 16835 | 86.63% | 82% | 通过 |
 
 本轮新增/修改关注文件：`lib/features/countdowns/presentation/bundled_sound_catalog.dart`（12/12 100.00%）、`test/features/countdowns/presentation/bundled_sound_catalog_test.dart`、`test/app_test.dart`；`lib/platform/mobile_file_export.dart` 保持 9/9 100.00%。完整逐文件表见 CI `coverage-report` artifact 的 `coverage-summary.md/.json`。
 
@@ -44,7 +44,7 @@
 | 基准脚本（`tool/benchmarks/**`） | 位于 `tool/`，不在 `test/` | 主机 | 按需性能采样，不进入常规全量测试，避免耗时与阈值波动阻断功能回归 | 由性能专项手动/独立任务执行并归档结果 |
 | Kotlin / Wear JVM 单测源码 | `wear_app/app/src/test/**` | Android/JDK17 | 当前 Linux 主机无 JDK 17 / Android SDK / 模拟器，`run_compat_lab.py` 标为 `not-run` | 在带 JDK17 + Android SDK 的构建环境执行 Gradle 测试与模拟器验收 |
 
-Round22 未新增或跳过测试，测试数量保持 620 项；删除了针对旧可选曲目的动态分支，选择器目录断言固定为 1 项示例提示音。Round21 新增 2 项通过测试（全量 618 → **620**；619 通过 + 1 Windows-only 跳过）：手机 36 条事件列表滚动中段、键盘 `viewInsets.bottom=320` 的编辑页 Golden。Round20 新增 13 项通过测试（全量 605 → **618**；617 通过 + 1 Windows-only 跳过），无新增跳过：`.cdbak` 符号链接拒绝与多条目累计声明解压大小超限 2 项；恢复源选择服务集成测试 2 项（历史快照选源恢复且快照只读、越界路径拒绝）、选源文件变更后拒绝旧计划 1 项、恢复源选择对话框 UI 1 项；Golden 基线新增 7 张（月历、编辑页、数据概览、宠物面板、海洋主题、落日主题、减少动画首页）。Round16 新增 11 项（594 → 605）、第十五轮 3 项（591 → 594）与第十四轮 16 项（575 → 591）保留记录。
+Round24 新增 2 项通过测试（全量 620 → **622**；621 通过 + 1 Windows-only 跳过）：`test/tooling_config_test.dart` 新增 CI #46 配置守卫（macOS/iOS 固定 `macos-15-intel`、45 分钟超时、禁止 `continue-on-error`、summary `if: always()` 且 needs 全部 7 个 job）与文档测试基线守卫（README/ROADMAP/TEST_REPORT 当前基线互相一致）。Round23 为纯文档更新，测试数量保持 620 项；Round22 未新增或跳过测试，测试数量保持 620 项；删除了针对旧可选曲目的动态分支，选择器目录断言固定为 1 项示例提示音。Round21 新增 2 项通过测试（全量 618 → **620**；619 通过 + 1 Windows-only 跳过）：手机 36 条事件列表滚动中段、键盘 `viewInsets.bottom=320` 的编辑页 Golden。Round20 新增 13 项通过测试（全量 605 → **618**；617 通过 + 1 Windows-only 跳过），无新增跳过：`.cdbak` 符号链接拒绝与多条目累计声明解压大小超限 2 项；恢复源选择服务集成测试 2 项（历史快照选源恢复且快照只读、越界路径拒绝）、选源文件变更后拒绝旧计划 1 项、恢复源选择对话框 UI 1 项；Golden 基线新增 7 张（月历、编辑页、数据概览、宠物面板、海洋主题、落日主题、减少动画首页）。Round16 新增 11 项（594 → 605）、第十五轮 3 项（591 → 594）与第十四轮 16 项（575 → 591）保留记录。
 
 ## 4. 本轮测试质量落点
 
@@ -86,4 +86,4 @@ Round22 未新增或跳过测试，测试数量保持 620 项；删除了针对�
 
 ## 7. 历史轮次记录索引
 
-当前基线为 **620 项（619 通过 + 1 跳过）** 与上述覆盖率；此前 Round20 为 618（617+1）、Round16–19 为 605（604+1）、Round15 为 594（593+1）、Round14 为 591（590+1）、Round13 为 575（574+1）、Round12 为 567（566+1）、Round11 为 558（557+1）、Round10 为 520（519+1）。历史数字仅代表对应提交；若与旧文档冲突，以本文件和对应提交的 `git log` / CI artifact 为准。
+当前基线为 **622 项（621 通过 + 1 跳过）** 与上述覆盖率；此前 Round22–23 为 620（619+1）、Round20 为 618（617+1）、Round16–19 为 605（604+1）、Round15 为 594（593+1）、Round14 为 591（590+1）、Round13 为 575（574+1）、Round12 为 567（566+1）、Round11 为 558（557+1）、Round10 为 520（519+1）。历史数字仅代表对应提交；若与旧文档冲突，以本文件和对应提交的 `git log` / CI artifact 为准。

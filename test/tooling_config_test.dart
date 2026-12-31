@@ -167,6 +167,76 @@ void main() {
     }
   });
 
+  test(
+    'CI keeps Apple builds on pinned Intel runners and summary covers all jobs',
+    () {
+      final ci = File('.github/workflows/ci.yml').readAsStringSync();
+
+      String jobBlock(String job) {
+        final marker = '\n  $job:\n';
+        final start = ci.indexOf(marker);
+        expect(start, greaterThanOrEqualTo(0), reason: 'missing CI job $job');
+        final rest = ci.substring(start + 1);
+        final nextJob = RegExp(r'\n  [a-zA-Z0-9_-]+:\n')
+            .firstMatch(rest.substring(marker.length));
+        return nextJob == null
+            ? rest
+            : rest.substring(0, marker.length + nextJob.start);
+      }
+
+      for (final job in <String>['macos', 'ios']) {
+        final block = jobBlock(job);
+        expect(
+          block,
+          contains('runs-on: macos-15-intel'),
+          reason:
+              '$job must stay on the pinned Intel runner pool used since #46',
+        );
+        expect(block, contains('timeout-minutes: 45'));
+        expect(
+          block,
+          isNot(contains('continue-on-error: true')),
+          reason: '$job must not hide a failed Apple build',
+        );
+      }
+      expect(
+        ci,
+        contains('  summary:\n    name: CI summary\n    if: always()'),
+      );
+      expect(
+        ci,
+        contains(
+          'needs: [quality, dependency-audit, android, linux, windows, macos, ios]',
+        ),
+      );
+    },
+  );
+
+  test('README, ROADMAP and TEST_REPORT share the current test baseline', () {
+    final report = File('docs/TEST_REPORT.md').readAsStringSync();
+    final baseline = RegExp(r'当前基线为 \*\*(\d+) 项（(\d+) 通过 \+ 1 跳过）\*\*')
+        .firstMatch(report);
+    expect(baseline, isNotNull);
+
+    final total = baseline!.group(1)!;
+    final passed = baseline.group(2)!;
+    expect(
+      File('README.md').readAsStringSync(),
+      contains('本地 **$total 项测试（$passed 通过 + 1 项 Windows-only 跳过）**'),
+    );
+    final roadmap = File('ROADMAP.md').readAsStringSync();
+    expect(
+      roadmap,
+      contains('全量 Flutter 测试 **$total 项（$passed 通过、1 项 Windows-only 跳过）**'),
+    );
+    expect(
+      roadmap,
+      contains(
+        '本地 `flutter test` 为 **$total 项（$passed 通过 + 1 项 Windows-only 跳过）**',
+      ),
+    );
+  });
+
   test('CI workflows pin actions and cache all five platform builds', () {
     final workflowFiles = Directory('.github')
         .listSync(recursive: true, followLinks: false)
