@@ -5,7 +5,7 @@
 
 ## 1. 本轮实际运行结果（Linux 主机 `vm`）
 
-环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行。Round18 提交 `ce33ab4` 的 Cross-platform CI（run `52893724014`）**8/8 success**、Data Contract CI（run `52893723994`）**success** 为最近一次已核对的主线绿色记录；Round20 推送后的远端结果见 CHANGELOG。本表以 Round20 本地实测为准。
+环境：Linux x64 云主机，Flutter `3.47.1` / Dart `3.13.1`；无 Android SDK/adb/模拟器/JDK 17、无 Xcode/Windows、缺 `clang++`/GTK3。以下均为主机 L0 证据，不代表真机运行。Round20 提交 `4fa264d` 的 Cross-platform CI（run `52901284953`）**8/8 success**（quality 617 通过 + 1 跳过、依赖审计、Android APK、Linux、Windows ZIP/安装包、macOS、iOS 模拟器、summary）、Data Contract CI（run `52901284954`）**success**；这些仅代表对应提交的 L1 构建与静态契约检查，不等于设备运行验收。本表以 Round20 本地实测为准。
 
 | 检查 | 命令 | 结果 |
 |---|---|---|

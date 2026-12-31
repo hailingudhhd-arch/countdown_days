@@ -11,6 +11,7 @@
 - 恢复源选择 UI：`countdown_data_health_dialog.dart` 报告页新增“选择恢复源”按钮与单选对话框，展示来源类型、文件名、事件数与 SHA-256 前缀；计划页显示已选恢复源摘要并沿用“确认执行修复”。
 - Golden UI 回归扩展：`test/visual/device_golden_test.dart` 由 7 张增至 14 张，新增手机月历、独立编辑页、数据概览面板、宠物面板组件、海洋主题、落日主题与系统减少动画首页基线，图像归档于 `test/visual/goldens/`。
 - 验证：`dart format --output=none --set-exit-if-changed lib test tool` 184 文件 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题；全量 `flutter test --no-pub --coverage` **618 项：617 通过 + 1 项 Windows-only 跳过**（新增 13 项：`.cdbak` 2、恢复源服务/UI 4、Golden 7）；覆盖率门槛通过（核心 91.28%、存储 85.17%、导入导出 85.92%、整体 86.64%）；架构审计 75 文件/215 import/0 违规/2 已知循环、0 新增循环；50k 回归沿用 Round14 对比 Round10 基线 38/38（本轮未改事件排序/存储/首页热路径，未重跑 50k 采样）。
+- 远端 CI：提交 `4fa264d` 推送后 Cross-platform CI run `52901284953` **8/8 success**（Format/analyze/test/coverage、依赖审计、Android APK、Linux、Windows ZIP/安装包、macOS `.app` ZIP、iOS 模拟器、summary；其中 `quality` job 通过，仅代表 L1 构建）；Data Contract and HarmonyOS Native CI run `52901284954` **success**（共享契约、兼容向量、Harmony 静态检查；官方设备 job 按设计 skipped）。
 - 边界：五平台真实设备/模拟器运行、Android/iOS 系统保存面板真机点按、Wear OS Gradle/模拟器、官方 HarmonyOS SDK/签名/真机、正式签名 keystore 与首次 `v*.*.*` 标签发布仍 blocked；本轮不新增用户功能，仅补可靠性测试、已有恢复流程的恢复源入口与 UI 回归基线。
 
 ### README 产品化重构与下一轮反馈核对（Round19）
