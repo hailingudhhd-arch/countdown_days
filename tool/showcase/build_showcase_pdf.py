@@ -41,8 +41,8 @@ AMBER = colors.HexColor("#9A6B16")
 
 VERSION = "0.1.2+3"
 DATE_TAG = "2026.12"
-COMMIT = "2c2bedd"
-CI_RUN = "52915082474"
+COMMIT = "b6e7114"
+CI_RUN = "52947521418"
 TOTAL_TESTS = "620"
 TOTAL_PASSED = "619"
 COVERAGE_ALL = "86.64%"
@@ -318,7 +318,7 @@ def cover(c: canvas.Canvas) -> None:
     metric(c, 342, 420, COVERAGE_ALL, "lib/ 代码覆盖率", value_size=22, color=WHITE)
     text(c, 56, 494, "Flutter 3.47.1   ·   Liquid Glass   ·   Local-first   ·   MIT License",
          size=8.8, color=colors.HexColor("#E6DFF3"))
-    text(c, 56, 514, "Round22 内置音频清理基线  ·  CI run 52915082474 · 8 / 8 jobs success",
+    text(c, 56, 514, "Round22 内置音频清理基线  ·  CI run 52947521418 · 8 / 8 jobs success",
          size=8.6, color=colors.HexColor("#D4C8E8"))
     text(c, 56, 548, f"Version {VERSION} · {DATE_TAG}", size=8, color=colors.HexColor("#BFB4D6"))
     text(c, W - 56, 548, "github.com/hailingudhhd-arch/countdown_days", size=8.5,
@@ -574,7 +574,7 @@ def platforms_page(c: canvas.Canvas) -> None:
 
     # CI strip.
     text(c, 56, 324, "持续集成流水线", size=13.5, color=INK)
-    text(c, W - 56, 326, f"GitHub Actions · run {CI_RUN} · 基线提交 2c2bedd · 8 / 8 jobs success",
+    text(c, W - 56, 326, f"GitHub Actions · run {CI_RUN} · 提交 b6e7114 · 8 / 8 jobs success",
          size=8.5, color=MUTED, align="right")
     jobs = ["依赖审计", "质量/覆盖率", "Android APK", "iOS 模拟器",
             "Windows", "Linux", "macOS", "CI summary"]

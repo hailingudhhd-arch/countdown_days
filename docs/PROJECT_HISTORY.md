@@ -4,7 +4,7 @@
 
 ## 产品演进与各轮整改记录
 
-2026-12-31 Round22 彻底清理早期内置音乐曲库：`bundled_sound_catalog.dart` 仅保留自著 CC0 示例提示音 `assets/audio/library/sample_chime.wav`（显示“示例提示音”），旧可选曲目条目、`.gitignore` 旧 `.ogg` 规则、测试动态分支、工具脚本、许可证说明、历史文档与本说明书 PDF 全部同步；`assets/audio/library/` 仅 `.gitkeep` 与 `sample_chime.wav`，用户本地导入与静音降级保持不变。本地全量 620 项通过、格式/静态分析/覆盖率门槛通过；真机与官方平台验收边界不变。
+2026-12-31 Round22 彻底清理早期内置音乐曲库：`bundled_sound_catalog.dart` 仅保留自著 CC0 示例提示音 `assets/audio/library/sample_chime.wav`（显示“示例提示音”），旧可选曲目条目、`.gitignore` 旧 `.ogg` 规则、测试动态分支、工具脚本、许可证说明、历史文档与本说明书 PDF 全部同步；`assets/audio/library/` 仅 `.gitkeep` 与 `sample_chime.wav`，用户本地导入与静音降级保持不变。本地全量 620 项通过、格式/静态分析/覆盖率门槛通过；提交 `b6e7114` 的 Cross-platform CI run `52947521418` 8/8 success、Data Contract CI run `52947521358` success；真机与官方平台验收边界不变。
 
 2026-10-17 控件交互已接入同一开源光学核心：按钮按压、开关和滑杆拖动的真实折射、色散、高光与弹簧已运行检查；修复透明手柄黑角，保留极致透明和鼠标透镜。桌面正式程序与安装包/APK 已同步。平台限制与开源调研见 [液态玻璃开源界面调研记录 ](liquid-glass-open-source-audit.md)，早期本机验证记录未随开源仓库发布。
 

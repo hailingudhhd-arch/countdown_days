@@ -10,6 +10,7 @@
 - 跟随清理测试与工具：`bundled_sound_catalog_test.dart` 断言目录/可用路径均只有示例提示音且 `runStartupMediaCheck` 报告 `catalogCount=1`、`availableBundledCount=1`、`silentFallbackActive=false`；`app_test.dart` 选择器计数固定 1；自定义铃声测试不再引用旧曲目名；`tool/audio_playback_probe.dart` 改测 `sample_chime.wav`；`.gitignore` 删除旧 `.ogg` 排除规则。
 - 文档与素材清理：README、ROADMAP、ARCHITECTURE、DEVELOPMENT、PRIVACY、TROUBLESHOOTING、PLATFORM_COMPATIBILITY、RELEASE_CHECKLIST、THIRD_PARTY_NOTICES、PROJECT_HISTORY、CONSISTENCY_AUDIT、历史审计文档、CHANGELOG 历史段落与 `assets/licenses/AUDIO-NOTICES.md` 全部移除旧曲库/旧可选曲目表述；`tool/create_user_manual.py`、`tool/release_check.dart`、`tool/showcase/build_showcase_pdf.py` 同步为仅内置 `sample_chime.wav`，并重建说明书 PDF。
 - 验证：`dart format --output=none --set-exit-if-changed lib test tool` 184 文件 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题；全量 `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info --timeout 5m` **620 项：619 通过 + 1 项 Windows-only 跳过**；覆盖率门槛通过（核心 91.28%、存储 85.17%、导入导出 85.92%、整体 86.64%，与 Round20 相同）；未改事件排序/存储/首页热路径，50k 回归沿用 38/38。
+- 远端 CI：提交 `b6e7114` 推送后 Cross-platform CI run `52947521418` **8/8 success**（quality 619 通过 + 1 跳过、依赖审计、Android APK、Linux、Windows ZIP/安装包、macOS `.app` ZIP、iOS 模拟器、summary；仅代表 L1 构建）；Data Contract and HarmonyOS Native CI run `52947521358` **success**（共享契约、设计 Token、Harmony 静态检查；OpenHarmony 预检与官方设备 job 按设计 skipped）。
 ### 大量事件列表与键盘弹出编辑页 Golden（Round21）
 
 - 针对外部复核意见逐项对账：ROADMAP 测试/CI 统计、`#46` 失败复盘、恢复源选择、移动端系统保存面板均已在 Round14–20 完成并记录，本轮不重复实现；仅补充复核意见中仍缺的两类视觉回归基线。
