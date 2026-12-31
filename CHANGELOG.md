@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### 代码—测试—文档—发布产物一致性审计（Round18）
+
+- 远端对账：`ad7f963`、`a7bc459`、`aead2e3` 已通过 `git merge-base --is-ancestor` 确认为 `origin/main` 祖先提交；`.cdbak` 流式解压/中央目录预检、玻璃设置与背景原子持久化、排序/媒体检查缓存均在当前主线并被后续测试覆盖，不再是“仅本地未推送”。历史段落补充提交哈希与确认说明。
+- 测试口径：当前本地基线为 **605 项（604 通过 + 1 Windows-only 跳过）**；远端 Cross-platform CI 为 **8 个 job**（`quality`、`dependency-audit`、Android、Linux、Windows、macOS、iOS、`summary`），其中 `quality` 运行同一套测试（604 通过 + 1 跳过）。两者单位不同，不混写；当前 ROADMAP 已加入明确口径说明，历史 270 项/7 job 只出现在 README 历史快照表中。
+- 音频分发核验：干净克隆与当前 CI 产物只包含 1 首可播放内置音频 `assets/audio/library/sample_chime.wav`（自著 CC0 示例提示音，66,194 字节）；`暮春.ogg` 被 `.gitignore` 排除，不随仓库/CI 分发。目录登记 2 项（示例提示音 + 可选暮春），`resolveAvailableBundledSoundPaths()` 按 `AssetManifest` 过滤：缺失暮春时隐藏并保留静音/本地导入；仅在本地提供 `暮春.ogg` 并构建时才会进入安装包。已修正 `docs/ARCHITECTURE.md`、`docs/PLATFORM_COMPATIBILITY.md` 与 README 中“仅暮春 1 首”的陈旧表述，并把 `docs/DATA_INTEGRITY_REVIEW.md`、`docs/liquid-glass-open-source-audit.md` 标注为历史快照。
+- 恢复入口与 Golden 状态核对：健康检查对话框已实现“查看修复计划 → 用户确认 → 执行并自动回滚/复验”的修复向导（`data_health_repair.dart`、`data_health_repair_ui_test.dart` 等），README 已如实补充；仍暂缓的只是“从任意历史备份交互式选恢复源”。ROADMAP 新增“数据健康检查与计划确认修复”和“关键页面 Golden UI 回归（7 张主机基线）”为已完成（主机），并保留真机验收限制。
+- `.cdbak` 极端输入审计：已覆盖路径穿越、重复条目、CRC、单文件声明/实际超限、截断/随机字节、中央目录越界/过大/条目数不符/ZIP64、5000 条目上限、暂存清理、提交前失败回滚、提交后清理失败与损坏恢复日志；**尚缺** Unix 符号链接条目的显式自动化用例与“累计声明总解压量超 512 MiB”预检测试（代码有单文件上限与逐个解压后的总大小检查），留待下一轮 P1 补强。
+- 发布流程边界复核：`release.yml`、发布清单与 SHA-256、Android 签名说明、Issue/PR 模板和 `SECURITY.md` 已存在；2026-12-31 通过 GitHub API 复核私密漏洞报告仍为 `enabled=false`，正式签名 keystore 与首次 `v*.*.*` 标签尚未执行，仍为正式 Release 阻塞项。
+- 本轮只改文档，不改业务代码、不新增测试；测试数量维持 605 项。证据见 [Round18 一致性审计](docs/CONSISTENCY_AUDIT_2026-12-31.md)。
+
 ### 发布收尾审计（Round17：远端一致性、失败 CI 与依赖 PR 复核）
 
 - 基线校正：本轮从 `origin/main` 提交 `41034c1`（Round16 文档收尾）开始，当前测试基线为 **605 项（604 通过 + 1 Windows-only 跳过）**，不是历史 CHANGELOG 段落中的 301 项；已在 CHANGELOG 历史段落、README 历史表格和 `docs/STABILITY_BASELINE.md` 顶部加注“历史快照”，避免旧阶段数字被误读为当前状态。
@@ -211,7 +221,7 @@
 
 ### 全项目审计整改（第二批：`.cdbak` 解析安全、设置/背景原子持久化与热路径缓存）
 
-> 历史阶段记录：以下“301 项测试”和“提交未推送”只代表该阶段结束时的状态，后续提交已推送并由后续 CI 覆盖；当前基线与 CI 见本文件顶部 Round17 记录和 `docs/TEST_REPORT.md`。
+> 历史阶段记录：以下“301 项测试”和“提交未推送”只代表该阶段结束时的状态；其中 `ad7f963`（`.cdbak` 流式解压与提交边界）、`a7bc459`（设置/背景原子持久化）、`aead2e3`（排序与媒体检查缓存）已确认是 `origin/main` 的祖先提交并由后续轮次测试与 CI 覆盖。当前基线与 CI 见本文件顶部 Round18/Round17 记录和 `docs/TEST_REPORT.md`。
 
 - `.cdbak` 解析安全：不再调用会一次性整包解压的 `ZipDecoder`，改为读取 `ZipDirectory` 后逐条流式解压到有界输出流，在缓冲区写入前执行单文件上限（事件 JSON 20 MB、封面 10 MB、音频 50 MB），随后校验声明大小一致与 CRC32；拒绝加密条目、不支持的压缩方式、符号链接、重复条目与路径穿越。新增 CRC 不匹配与虚假声明大小的 ZIP 炸弹测试。
 - 导入事务提交边界：`repository.save(finalEvents)` 回读验证通过后设置提交点；此后的旧资源清理、暂存目录/事务日志清理异常只记入 `cleanupWarnings` 或保留事务日志供下次启动核对，不再触发外层 JSON 回滚，避免已提交事件数据被旧快照覆盖。提交前失败仍沿用原有回滚、保留旧资源与暂存清理逻辑。

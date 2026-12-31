@@ -1,5 +1,7 @@
 # Countdown Days 数据层与完整性专项审计
 
+> **历史快照（非当前状态）**：本文记录 2026-12-27 审计基线的当时结论，其中的测试数量（如 270 项）与遗留项可能已经过时。当前测试基线为 605 项（604 通过 + 1 Windows-only 跳过），当前状态见 [README.md](../README.md)、[ROADMAP.md](../ROADMAP.md) 与 [TEST_REPORT.md](TEST_REPORT.md)。
+
 > 审计基线：`main` @ `9f57f41`，2026-12-27。只读审计，未改数据格式/代码。  
 > 环境限制：无 Flutter/Dart SDK，未重新执行测试。以下结论基于源码静态阅读、配置核对，以及对 `archive 4.1.0` 上游源码的定点核查。
 

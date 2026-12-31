@@ -2,7 +2,7 @@
 
 本文档记录 `countdown_days`（倒数日）在 Windows、Linux、macOS、Android、iOS 五个平台上的配置、构建要求与实际验证状态。**“CI 编译通过”不等于“模拟器运行验证”或“真实设备验证”**；没有证据的项目明确标为“未验证”。
 
-基线时间：2026-12-26；应用版本：`0.1.2+3`；工具链：Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4`。
+基线时间：2026-12-26（2026-12-31 Round18 复核音频与 CI 说明）；应用版本：`0.1.2+3`；工具链：Flutter `3.47.1`、Dart `3.13.1`、Xcode `16.4`。
 
 逐项验收步骤、L0–L4 验证等级与发布前报告模板见 [五平台验收表](PLATFORM_ACCEPTANCE.md)。
 
@@ -79,7 +79,7 @@
   flutter build linux --release
   ```
 
-- 输出：`countdown-days-<版本>-linux-x64.tar.gz`（含 bundle、`lib/`；内置音频仅“暮春”，本地存在 `暮春.ogg` 时一并打包）。
+- 输出：`countdown-days-<版本>-linux-x64.tar.gz`（含 bundle、`lib/`；默认内置音频为随仓库的 `sample_chime.wav`，本地存在 `暮春.ogg` 并参与构建时一并打包）。
 - 应用 ID：`io.github.hailingudhhd.countdown_days`；窗口标题“倒数日”。
 - 限制：未在 Linux 桌面环境启动验证；系统托盘/最小化行为、不同发行版 GTK/GPU 差异尚未实机确认。
 

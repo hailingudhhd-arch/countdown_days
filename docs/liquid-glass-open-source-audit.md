@@ -1,5 +1,7 @@
 # 液态玻璃开源界面调研与适配记录
 
+> **历史记录（2026-12-25 基线）**：文中“67 首内置音频”“当时全量测试结果”等属于当时状态。当前内置音频为随仓库的 CC0 `sample_chime.wav` 示例提示音 + 可选 `暮春.ogg`，当前测试/CI 基线见 [TEST_REPORT.md](TEST_REPORT.md)。
+
 日期：2026-12-25  
 范围：在 GitHub 上检索 Apple Liquid Glass 相关仓库，筛选适合 `倒数日`（Flutter 3.47.1 / Windows Skia，兼容 Android、Linux、macOS、iOS）的设计与实现，并记录实际落地的界面改动、许可边界与验证方式。
 

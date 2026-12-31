@@ -113,5 +113,5 @@
 4. Linux 未在桌面环境运行验证。
 5. 除 Windows 本机外，其他平台没有真实设备验证记录；如按预发布（pre-release）发布，必须在 Release Notes 中明确标注。
 6. 仓库跟踪自著 CC0 示例音 `sample_chime.wav`，不跟踪 `暮春.ogg`；发布包若注入可选“暮春”需确认授权与完整性，否则保持默认示例音与静音/本地导入路径。
-7. GitHub 私密漏洞报告功能当前未启用（2026-12-26 通过 API 核验 `enabled=false`），`SECURITY.md` 已如实标注并给出启用前过渡渠道；仓库管理员启用并复核前，此项阻塞正式 Release。
+7. GitHub 私密漏洞报告功能当前未启用（2026-12-26 首次通过 API 核验，2026-12-31 复核仍为 `enabled=false`），`SECURITY.md` 已如实标注并给出启用前过渡渠道；仓库管理员启用并复核前，此项阻塞正式 Release。
 8. `docs/COUNTDOWN_DAYS_SHOWCASE.pdf` 已于 2026-12-30 按 Round14 基线重新生成（12 页 A4 横向，全部为真实 Windows 运行截图，未使用 AI 生成界面图；591 项测试、整体覆盖率 86.55%、CI run `52727119801` 8/8、提交 `fbcd9d0`），可由 `python3 tool/showcase/build_showcase_pdf.py` 复现。该文档仅作视觉与功能说明，不能替代五平台 L2/L3 真机运行与 Android 正式签名验收；正式发布前需核对基线数字是否仍与 [测试报告](TEST_REPORT.md) 一致。

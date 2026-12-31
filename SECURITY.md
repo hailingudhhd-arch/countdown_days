@@ -11,7 +11,7 @@
 
 请**不要**通过公开 Issue 披露安全问题。
 
-**渠道状态（2026-12-26 核验）**：本仓库的 GitHub 私密漏洞报告（Private vulnerability reporting）**当前未启用**（GitHub API `GET /repos/hailingudhhd-arch/countdown_days/private-vulnerability-reporting` 返回 `{"enabled":false}`）。维护者应在对外发布前于仓库 `Settings → Code security → Private vulnerability reporting` 中启用，启用后再使用下面的 GitHub 私密渠道。
+**渠道状态（2026-12-31 复核，仍为未启用；首次核验 2026-12-26）**：本仓库的 GitHub 私密漏洞报告（Private vulnerability reporting）**当前未启用**（GitHub API `GET /repos/hailingudhhd-arch/countdown_days/private-vulnerability-reporting` 返回 `{"enabled":false}`）。维护者应在对外发布前于仓库 `Settings → Code security → Private vulnerability reporting` 中启用，启用后再使用下面的 GitHub 私密渠道。
 
 - **启用后**：请通过 GitHub 仓库的 **Security → Report a vulnerability** 私下提交。
 - **启用前**：请通过仓库拥有者在 GitHub 主页公开所列的联系方式私下联系；如果找不到可用联系方式，可以提交一个**不包含任何漏洞细节**的 Issue，仅请维护者提供私下报告渠道。不要在公开 Issue 中粘贴复现步骤、利用代码、受影响数据或敏感截图。
