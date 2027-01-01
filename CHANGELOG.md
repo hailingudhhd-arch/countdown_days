@@ -4,13 +4,22 @@
 
 ## [Unreleased]
 
+### 全项目缺陷修复与稳定性治理：未来版本数据保护、备份宠物校验与健康诊断定位（Round30）
+
+- 基线提交 `0572138`，代码提交 `e765086`（6 files changed, 251 insertions(+), 18 deletions(-)），报告见 `docs/ENGINEERING_AUDIT_2027-01-01_ROUND30.md`；只修已确认、可复现缺陷，不新增功能、不改共享契约与 `schemaVersion`。
+- D1（P1，数据保护）：`data_health_repair.dart` 的 `_probe` 新增 `unsupportedVersion` 状态识别不受支持的数据版本，`buildPlan` 对受保护主文件拒绝生成覆盖计划/接受显式恢复源、对受保护 `.bak` 不再生成重建计划；`data_health_check.dart` 对版本兼容异常标记 `recoverable: false` 并给出升级应用提示，避免旧备份覆盖或归档更高版本数据。
+- D2（P1，备份一致性）：`full_backup.dart` 宠物存档导出校验与 v2 归档解析校验对非整数 `schemaVersion` 与宠物仓储保持一致地拒绝（`null` 仍兼容旧数据）。
+- D3（P2，诊断定位）：`data_health_check.dart` 备份快照 `backup_file_corrupt` 与 `backup_unchecked_too_large` 的 `filePath` 改指实际快照 `entity.path`，不再误指向主 `.bak`。
+- 本地验证（Linux 主机 `vm`，L0）：`dart format lib test tool` 187 文件 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题；全量 `flutter test --no-pub --coverage --timeout 5m` **666 项：665 通过 + 1 项 Windows-only 跳过**（基线 662 项 + 本轮新增 4 项）；目标测试 67 项与关联回归 69 项通过；覆盖率核心 91.42%、存储 86.16%、导入导出 86.76%、整体 86.95% 均达门槛；契约 9 valid/8 invalid、兼容向量 15 checks、架构审计 75 文件/217 imports/0 违规/2 既有循环/0 新增循环。
+- 未解决/未验证：Round28 O1（v1 旧日志相同事件恢复状态误报，数据无损）、P0-3 与 P1/P2 其余事项、五平台 L2/L3/L4、Wear OS/HarmonyOS 真机、正式签名与 Windows 回退分支仍保持未整改或未验证/阻塞，正式 RC 仍 **No-Go**。
+
 ### 稳定性债务清理：数据恢复复核与已确认缺陷 O2/O3 修复（Round29）
 
 - 按“只修复已确认缺陷、不新增功能、不扩大修改范围”的约束，先复核 Round25 P0 数据恢复：Round25 唯一未收口 P0-1（恢复前独立安全快照、先删后改名窗口）已在 Round26 提交 `da51b6d` 修复，本轮在基线 `9d34eda` 复跑数据恢复专项 33 项全部通过，未对 `data_health_repair.dart` 做任何修改；报告见 `docs/ENGINEERING_AUDIT_2027-01-01_ROUND29.md`，代码提交 `7cc37ad`（5 files changed, 183 insertions(+), 3 deletions(-)）。
 - D1（Round28 O2，P2）：`CountdownTickIndex.hasUnprocessedCompleted` 已结清缓存把台账实例绑定为结清来源，命中条件由“完成前缀数量 + 已完成 ID 数量”增加 `identical(completedIds, 来源)`；等长替换完成台账（恢复/导入/同步）不再被旧缓存掩盖而漏报未处理完成事件；新增 1 项回归测试。
 - D2（Round28 O3，P2）：完整备份 v2 事务日志新增可选资源摘要 `plannedResources[].sha256`（v1 格式不变，旧 v2 日志兼容仅校验存在性）；已提交恢复分支在清理日志前校验每个受管资源存在且摘要一致，失败时不回滚已提交事件/模块、不删除日志与暂存，交由既有数据健康检查报告；`import_journal_pending` 建议文案补充资源完整性检查提示；新增 1 项回归测试（封面缺失与等长篡改两种变体）。
 - 本地验证（Linux 主机 `vm`，L0）：`dart format lib test tool` 187 文件 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题；全量 `flutter test --no-pub --coverage --timeout 5m` **662 项：661 通过 + 1 项 Windows-only 跳过**（基线 660 项 + 本轮新增 2 项）；覆盖率核心 91.42%、存储 86.02%、导入导出 86.76%、整体 86.92% 均达门槛；契约 9 valid/8 invalid、兼容向量 15 checks、架构审计 75 文件/217 imports/0 违规/2 既有循环/0 新增循环。
-- 边界与未验证：本地提交未推送远端，本轮无远端 CI 结果；五平台构建与 L2/L3/L4、Wear OS/HarmonyOS 真机、正式签名、Windows 回退分支仍标记未验证/阻塞；O1（v1 旧日志相同事件恢复状态误报，数据无损）与 P0-3（媒体资源与数据关联只读审计）本轮未修改，正式 RC 仍 **No-Go**。
+- 边界与未验证：本轮提交后续已推送远端（Cross-platform CI run `53070290201` success；Data Contract and HarmonyOS Native CI run `53070290136` success）；五平台构建与 L2/L3/L4、Wear OS/HarmonyOS 真机、正式签名、Windows 回退分支仍标记未验证/阻塞；O1（v1 旧日志相同事件恢复状态误报，数据无损）与 P0-3（媒体资源与数据关联只读审计）本轮未修改，正式 RC 仍 **No-Go**。
 
 ### 全项目缺陷清理与回归治理（Round28，历史记录）
 

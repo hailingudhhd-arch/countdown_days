@@ -7,7 +7,7 @@
 
 - 当前版本：`0.1.2+3`（**预发布 / 源码构建阶段**，尚未发布正式签名 Release）
 - 工程：Flutter 单代码库（Windows / Linux / macOS / Android / iOS）+ 共享数据契约 + 独立 HarmonyOS / Wear OS 实验工程
-- 当前验证：本地 **662 项测试（661 通过 + 1 项 Windows-only 跳过）**；Round29 在只修已确认缺陷的约束下复核 Round25 P0 数据恢复（Round25 唯一未收口 P0-1 已在 Round26 修复，本轮复跑数据恢复专项 33 项通过），并修复 Round28 登记的 O2/O3：tick 索引已结清缓存绑定完成台账实例（避免等长台账替换漏报奖励），完整备份 v2 已提交恢复校验受管资源存在与摘要、异常时保留日志交由数据健康检查（提交 `7cc37ad`，新增 2 项测试）；覆盖率核心 91.42%、存储 86.02%、导入导出 86.76%、整体 86.92%；Round27 P0-2 存储一致性（提交 `1552db5`，新增 13 项测试）与 Round28 缺陷清理（提交 `f5967ea`，新增 13 项测试、本地 660 项）报告见 [Round28 报告](docs/ENGINEERING_AUDIT_2027-01-01_ROUND28.md)、[Round29 报告](docs/ENGINEERING_AUDIT_2027-01-01_ROUND29.md)；Round26 P0-1 见 [Round26 报告](docs/ENGINEERING_AUDIT_2026-12-31_ROUND26.md)，存储协议见 [存储一致性](docs/STORAGE_CONSISTENCY.md)；仅代表主机 L0，不代表真机验收或本轮远端 CI，P0-3 与 P1/P2 尚未逐项整改，正式 RC 仍 No-Go
+- 当前验证：本地 **666 项测试（665 通过 + 1 项 Windows-only 跳过）**；Round30 修复 3 项已确认缺陷：数据恢复中心不再把不受支持版本的主文件/`.bak` 当普通损坏覆盖（健康报告标记不可自动修复、计划为空且显式恢复源被拒绝），完整备份导出/解析对宠物非整数 `schemaVersion` 与宠物仓储判定对齐，健康检查备份快照诊断路径改指向实际出错快照（提交 `e765086`，新增 4 项测试；Cross-platform CI run `53072354025` 与 Data Contract CI run `53072354097` 均 success）；覆盖率核心 91.42%、存储 86.16%、导入导出 86.76%、整体 86.95%；Round29 复核 Round25 P0 数据恢复并修复 O2/O3（提交 `7cc37ad`，新增 2 项测试），Round27 P0-2 存储一致性（提交 `1552db5`，新增 13 项测试）与 Round28 缺陷清理（提交 `f5967ea`，新增 13 项测试）报告见 [Round28 报告](docs/ENGINEERING_AUDIT_2027-01-01_ROUND28.md)、[Round29 报告](docs/ENGINEERING_AUDIT_2027-01-01_ROUND29.md)、[Round30 报告](docs/ENGINEERING_AUDIT_2027-01-01_ROUND30.md)；Round26 P0-1 见 [Round26 报告](docs/ENGINEERING_AUDIT_2026-12-31_ROUND26.md)，存储协议见 [存储一致性](docs/STORAGE_CONSISTENCY.md)；仅代表主机 L0，不代表真机验收，P0-3 与 P1/P2 尚未逐项整改，正式 RC 仍 No-Go
 - 快速跳转：[功能导航图](#功能导航图) · [核心功能](#核心功能) · [平台支持](#平台支持) · [界面预览](#界面预览) · [下载与安装](#下载与安装) · [技术架构](#技术架构) · [开发文档](#开发文档)
 
 > 本项目自 Round14 起处于发布准备冻结：只接受发布阻断修复、验收证据补充与文档纠错，不再扩张功能。当前状态、测试数字与发布前缺口分别见 [TEST_REPORT.md](docs/TEST_REPORT.md)、[ROADMAP.md](ROADMAP.md) 与 [RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)。
@@ -187,7 +187,7 @@ flowchart LR
 - **代码分层**：`lib/app/`（主题、液态玻璃、设备能力、诊断、首次启动引导）；`lib/features/countdowns/` 与 `lib/features/pet/` 按 application / data / domain / presentation 分层；`lib/platform/` 封装平台通道与文件适配。
 - **跨端契约**：`shared_contracts/` 提供语言无关的 JSON Schema、兼容向量、存储/同步/`.cdbak` 规范，Flutter 测试与独立工程对拍；`harmony_app/`、`wear_app/` 为独立实验工程，不进入 Flutter 依赖图。
 - **本地数据**：事件 JSON v2（SHA-256 完整性摘要 + `.bak` + `.tmp` 恢复）、`.cdbak` 事务式导入、受管媒体目录与移动平台保存通道。
-- **质量体系**：662 项自动化测试、16 张 Golden 基线（设备形态、大字体、月历、编辑页、键盘弹出编辑页、大量事件列表、数据概览、宠物、主题与减少动画）、架构依赖审计、覆盖率门槛、50k 事件主机侧性能基线、跨平台 CI 与独立数据契约 CI。
+- **质量体系**：666 项自动化测试、16 张 Golden 基线（设备形态、大字体、月历、编辑页、键盘弹出编辑页、大量事件列表、数据概览、宠物、主题与减少动画）、架构依赖审计、覆盖率门槛、50k 事件主机侧性能基线、跨平台 CI 与独立数据契约 CI。
 - 完整源码映射、状态流、存储与导入时序见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)；响应式与自适应布局见 [RESPONSIVE_UI_ARCHITECTURE.md](docs/RESPONSIVE_UI_ARCHITECTURE.md) 与 [ADAPTIVE_DISPLAY_ARCHITECTURE.md](docs/ADAPTIVE_DISPLAY_ARCHITECTURE.md)；模块边界见 [ARCHITECTURE_GOVERNANCE.md](docs/ARCHITECTURE_GOVERNANCE.md)。
 
 ## 开发文档
@@ -252,7 +252,7 @@ dart tool/benchmarks/check_regression.dart --current build/benchmarks --baseline
 ## 项目状态与文档索引
 
 - [更新日志](CHANGELOG.md) · [项目路线图](ROADMAP.md) · [测试报告与质量基线](docs/TEST_REPORT.md)
-- [项目发展记录（历史阶段与验证证据）](docs/PROJECT_HISTORY.md) · [逐日历史测试记录](docs/TEST_HISTORY.md) · [Round18 一致性审计](docs/CONSISTENCY_AUDIT_2026-12-31.md) · [Round24 工程质量审计](docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md) · [Round25 48 项审计与验收表](docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md) · [Round26 P0-1 数据恢复整改报告](docs/ENGINEERING_AUDIT_2026-12-31_ROUND26.md) · [Round27 P0-2 整改报告](docs/ENGINEERING_AUDIT_2027-01-01_ROUND27.md) · [Round28 缺陷清理报告](docs/ENGINEERING_AUDIT_2027-01-01_ROUND28.md) · [Round29 稳定性债务清理报告](docs/ENGINEERING_AUDIT_2027-01-01_ROUND29.md)
+- [项目发展记录（历史阶段与验证证据）](docs/PROJECT_HISTORY.md) · [逐日历史测试记录](docs/TEST_HISTORY.md) · [Round18 一致性审计](docs/CONSISTENCY_AUDIT_2026-12-31.md) · [Round24 工程质量审计](docs/ENGINEERING_AUDIT_2026-12-31_ROUND24.md) · [Round25 48 项审计与验收表](docs/ENGINEERING_AUDIT_2026-12-31_ROUND25.md) · [Round26 P0-1 数据恢复整改报告](docs/ENGINEERING_AUDIT_2026-12-31_ROUND26.md) · [Round27 P0-2 整改报告](docs/ENGINEERING_AUDIT_2027-01-01_ROUND27.md) · [Round28 缺陷清理报告](docs/ENGINEERING_AUDIT_2027-01-01_ROUND28.md) · [Round29 稳定性债务清理报告](docs/ENGINEERING_AUDIT_2027-01-01_ROUND29.md) · [Round30 全项目缺陷修复报告](docs/ENGINEERING_AUDIT_2027-01-01_ROUND30.md)
 - [产品成熟度审计](docs/PRODUCT_MATURITY_AUDIT.md) · [升级与数据迁移说明](docs/UPGRADE_MIGRATION.md) · [功能冻结检查单](docs/RELEASE_FREEZE_CHECKLIST.md)
 - [发布检查清单](docs/RELEASE_CHECKLIST.md) · [Android 正式签名说明](docs/ANDROID_RELEASE_SIGNING.md) · [五平台验收表](docs/PLATFORM_ACCEPTANCE.md)
 - [隐私政策](docs/PRIVACY.md) · [安全策略与漏洞报告](SECURITY.md) · [贡献指南](CONTRIBUTING.md) · [第三方开源组件与素材](docs/THIRD_PARTY_NOTICES.md)

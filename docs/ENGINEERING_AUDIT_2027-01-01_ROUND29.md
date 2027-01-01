@@ -76,20 +76,20 @@ Round25 唯一未收口的 P0 为 **P0-1 数据恢复中心**（缺少恢复前�
 
 ## 5. 平台构建与验证结果（诚实标注）
 
-本轮改动仅涉及 Dart 逻辑与单元/Widget 测试，**未推送远端、未触发远端 CI**，因此没有本轮提交的 CI 运行结果；以下为未验证项而非通过项：
+后续状态（推送后核验）：Round29 代码提交 `7cc37ad` 与文档提交 `0572138` 已推送 `origin/main`；远端 Cross-platform CI run `53070290201` 为 `completed / success`，Data Contract and HarmonyOS Native CI run `53070290136` 为 `completed / success`。以下表格保留提交完成时的本地验证记录，并更新远端 CI 状态；CI 仅属 L1 构建与契约检查，不代表真机/模拟器验收：
 
 | 项目 | 状态 | 说明 |
 | --- | --- | --- |
 | 本地 L0（format/analyze/test/coverage/契约/架构） | 通过 | 见第 4 节实际输出 |
-| 远端 CI（Cross-platform / Data Contract） | **未验证** | 本地提交未推送远端，无对应 run |
-| Android / iOS / macOS / Windows / Linux 构建 | **未验证（本轮）** | 未在本地重建平台产物；沿用 Round28 提交 `f5967ea` 的 CI 结果仅作历史参考，不代表本轮代码 |
+| 远端 CI（Cross-platform / Data Contract） | 通过（L1，后续推送核验） | Cross-platform CI run `53070290201` success；Data Contract and HarmonyOS Native CI run `53070290136` success |
+| Android / iOS / macOS / Windows / Linux 构建 | 通过（L1，后续推送核验） | Cross-platform CI run `53070290201` 包含五平台构建 job 且全部 success；仍不等于 L2/L3/L4 真机验收 |
 | 五平台 L2/L3/L4 与 Wear OS / HarmonyOS 真机、正式签名 | **未验证 / 阻塞** | 当前 Linux 主机无 Android SDK/模拟器、Xcode、Windows、GTK、官方 HarmonyOS SDK、Wear 设备与签名密钥 |
 | Windows `.replace.bak` / rename 回退分支 | **未验证** | 仅在 Linux 主机通过单测与注入钩子验证逻辑，未在 Windows 真机运行 |
 
 ## 6. 未修改事项及原因
 
 1. **O1（Round28，P3 观察）**：v1 旧格式 journal 在“无资源且事件 JSON 与恢复前完全相同”的成功恢复残留日志场景仍走回滚分支并返回 `rolledBack=true`。数据写入相同字节、语义无损；精确判定需为 v1 journal 新增目标摘要字段，与 Round28“保持 v1 旧日志格式兼容”的决定冲突，本轮不修改。
-2. **O4（发布阻断）**：五平台 L2/L3/L4、Wear OS/HarmonyOS 真机、正式签名与远端 CI 未执行，保持未验证。
+2. **O4（发布阻断）**：五平台 L2/L3/L4、Wear OS/HarmonyOS 真机与正式签名未执行，保持未验证；远端 CI 已在后续推送后核验通过（见第 5 节）。
 3. **P0-3（媒体资源与数据关联）**：Round27 计划的第三批只读审计尚未执行；本轮不把未审计内容当作已确认缺陷修改，保持原计划待办。
 
 ## 7. 剩余风险
@@ -102,4 +102,4 @@ Round25 唯一未收口的 P0 为 **P0-1 数据恢复中心**（缺少恢复前�
 
 - D1、D2 均有源码修改、定向测试与全量回归证据；D1 修复前可复现“等长台账替换被旧缓存掩盖”，D2 修复前可复现“已提交日志残留时资源缺失被静默清理日志”。
 - 全量 662 项（661 通过 + 1 项 Windows-only 跳过）通过，覆盖率门槛、共享契约、兼容向量、架构审计通过；既有测试未删除、未放宽断言、未跳过。
-- 本轮未新增产品功能，未改共享数据格式与 `schemaVersion`，未将以环境阻塞的真机/签名/远端 CI 项目标记为通过；正式 RC 仍为 **No-Go**。
+- 本轮未新增产品功能，未改共享数据格式与 `schemaVersion`，未将以环境阻塞的真机/签名项目标记为通过；远端 CI 在后续推送后实际通过（见第 5 节）；正式 RC 仍为 **No-Go**。
