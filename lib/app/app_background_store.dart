@@ -19,6 +19,11 @@ abstract interface class AppBackgroundStore {
   /// `.bak` copy when the primary file is missing or empty.
   Future<String?> recover(String path);
 
+  /// Reads the current managed image bytes so a caller can restore them when a
+  /// follow-up settings write fails. Returns null when the managed file is
+  /// missing.
+  Future<Uint8List?> read(String path);
+
   Future<void> delete(String path);
 }
 
@@ -52,6 +57,18 @@ class FileAppBackgroundStore implements AppBackgroundStore {
 
   @override
   Future<String?> recover(String path) => _enqueue(() => _recover(path));
+
+  @override
+  Future<Uint8List?> read(String path) => _enqueue(() => _read(path));
+
+  Future<Uint8List?> _read(String path) async {
+    final file = await _managedFile(path);
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type != FileSystemEntityType.file) {
+      return null;
+    }
+    return file.readAsBytes();
+  }
 
   Future<String> _save(Uint8List bytes, String extension) async {
     final directory = await _backgroundDirectory(create: true);
@@ -304,5 +321,18 @@ class MemoryAppBackgroundStore implements AppBackgroundStore {
       return null;
     }
     return path;
+  }
+
+  @override
+  Future<Uint8List?> read(String path) async {
+    if (path != _currentPath) {
+      throw ArgumentError.value(
+        path,
+        'path',
+        'Background path is not managed.',
+      );
+    }
+    final bytes = _images[path];
+    return bytes == null ? null : Uint8List.fromList(bytes);
   }
 }

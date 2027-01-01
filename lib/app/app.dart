@@ -795,6 +795,18 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       _enqueueBackgroundOperation(_pickBackgroundNow);
 
   Future<String?> _pickBackgroundNow() async {
+    final previousPath = _backgroundPath;
+    List<int>? previousBytes;
+    if (previousPath != null) {
+      try {
+        previousBytes = await _backgroundStore.read(previousPath);
+      } on Object {
+        // A missing or unreadable previous image cannot be restored; still
+        // keep the settings/file pair consistent if the replacement fails.
+      }
+    }
+    String? savedPath;
+    var settingsSaved = false;
     try {
       final selection = await widget.coverPicker();
       if (selection == null) {
@@ -804,10 +816,12 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         bytes: selection.bytes,
         extension: selection.extension,
       );
+      savedPath = path;
       // Same-extension replacements reuse the managed path; drop decoded
       // FileImage entries before notifying the backdrop to rebuild.
       await evictBackgroundImageCache(path);
       await _glassSettingsStore.saveBackgroundPath(path);
+      settingsSaved = true;
       try {
         await _glassSettingsStore.saveBackgroundPresetId(null);
       } on Object {
@@ -820,10 +834,48 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         });
       }
       return path;
-    } on FormatException {
-      return _backgroundPath;
     } on Object {
+      if (savedPath != null && !settingsSaved) {
+        await _restoreBackgroundAfterFailedPick(
+          previousPath: previousPath,
+          previousBytes: previousBytes,
+          savedPath: savedPath,
+        );
+      }
       return _backgroundPath;
+    }
+  }
+
+  /// Restores the managed image and decoded-image cache after
+  /// `saveBackgroundPath` fails, because the picker already replaced or
+  /// deleted the previous managed file before settings were persisted.
+  Future<void> _restoreBackgroundAfterFailedPick({
+    required String? previousPath,
+    required List<int>? previousBytes,
+    required String savedPath,
+  }) async {
+    if (previousPath != null && previousBytes != null) {
+      try {
+        final dot = previousPath.lastIndexOf('.');
+        final extension = dot < 0 ? '' : previousPath.substring(dot + 1);
+        await _backgroundStore.save(bytes: previousBytes, extension: extension);
+      } on Object {
+        // Keep the original failure; the next launch can still fall back.
+      }
+    } else {
+      try {
+        await _backgroundStore.delete(savedPath);
+      } on Object {
+        // Best-effort cleanup of the unpersisted replacement.
+      }
+    }
+    try {
+      await evictBackgroundImageCache(savedPath);
+      if (previousPath != null) {
+        await evictBackgroundImageCache(previousPath);
+      }
+    } on Object {
+      // Cache eviction is best-effort; the next pressure trim also clears it.
     }
   }
 

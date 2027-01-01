@@ -314,4 +314,29 @@ void main() {
       expect(await File('$path.tmp').exists(), isFalse);
     },
   );
+
+  test('reads only managed background bytes for rollback', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'countdown-background-read-',
+    );
+    addTearDown(() async {
+      if (await temporaryDirectory.exists()) {
+        await temporaryDirectory.delete(recursive: true);
+      }
+    });
+    final store = FileAppBackgroundStore(
+      directoryProvider: () async => temporaryDirectory,
+    );
+
+    await expectLater(
+      () => store.read(
+        '${temporaryDirectory.path}${Platform.pathSeparator}outside.png',
+      ),
+      throwsA(isA<ArgumentError>()),
+    );
+    final saved = await store.save(bytes: <int>[1, 2, 3, 4], extension: 'png');
+    expect(await store.read(saved), <int>[1, 2, 3, 4]);
+    await File(saved).delete();
+    expect(await store.read(saved), isNull);
+  });
 }

@@ -136,4 +136,113 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+    'failed settings write keeps the previous custom background image',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(900, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final settingsStore = _FailNextBackgroundPathSaveSettings();
+      final backgroundStore = MemoryAppBackgroundStore();
+      final firstBytes = Uint8List.fromList(<int>[137, 80, 78, 71]);
+      var selection = CoverImageSelection(bytes: firstBytes, extension: 'png');
+
+      await tester.pumpWidget(
+        App(
+          now: DateTime(2026, 12, 26),
+          repository: MemoryCountdownRepository(initialEvents: const []),
+          glassSettingsStore: settingsStore,
+          backgroundStore: backgroundStore,
+          coverPicker: () async => selection,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('liquid-glass-settings')));
+      await tester.pumpAndSettle();
+
+      final picker = find.byKey(const ValueKey('custom-background-picker'));
+      await tester.ensureVisible(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+
+      final previousPath = await settingsStore.loadBackgroundPath();
+      expect(previousPath, isNotNull);
+      expect(backgroundStore.images[previousPath!], firstBytes);
+
+      settingsStore.failNextBackgroundPathSave = true;
+      selection = CoverImageSelection(
+        bytes: Uint8List.fromList(<int>[255, 216, 255, 224]),
+        extension: 'jpg',
+      );
+      await tester.ensureVisible(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+
+      expect(await settingsStore.loadBackgroundPath(), previousPath);
+      expect(backgroundStore.images.keys, <String>[previousPath]);
+      expect(backgroundStore.images[previousPath], firstBytes);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'failed settings write on the first custom background leaves no orphan image',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(900, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final settingsStore = _FailNextBackgroundPathSaveSettings(
+        initialBackgroundPresetId: 'aurora_waves',
+      );
+      final backgroundStore = MemoryAppBackgroundStore();
+      settingsStore.failNextBackgroundPathSave = true;
+
+      await tester.pumpWidget(
+        App(
+          now: DateTime(2026, 12, 26),
+          repository: MemoryCountdownRepository(initialEvents: const []),
+          glassSettingsStore: settingsStore,
+          backgroundStore: backgroundStore,
+          coverPicker: () async => CoverImageSelection(
+            bytes: Uint8List.fromList(<int>[137, 80, 78, 71]),
+            extension: 'png',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('liquid-glass-settings')));
+      await tester.pumpAndSettle();
+
+      final picker = find.byKey(const ValueKey('custom-background-picker'));
+      await tester.ensureVisible(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+
+      expect(await settingsStore.loadBackgroundPath(), isNull);
+      expect(await settingsStore.loadBackgroundPresetId(), 'aurora_waves');
+      expect(backgroundStore.images, isEmpty);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}
+
+class _FailNextBackgroundPathSaveSettings extends MemoryGlassSettingsStore {
+  _FailNextBackgroundPathSaveSettings({super.initialBackgroundPresetId});
+
+  bool failNextBackgroundPathSave = false;
+
+  @override
+  Future<void> saveBackgroundPath(String? path) {
+    if (failNextBackgroundPathSave) {
+      failNextBackgroundPathSave = false;
+      return Future<void>.error(
+        StateError('injected background settings write failure'),
+      );
+    }
+    return super.saveBackgroundPath(path);
+  }
 }
