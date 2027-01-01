@@ -190,4 +190,42 @@ void main() {
       expect(controller.canUndoDelete, isFalse);
     },
   );
+
+  test('deleteWithUndo tolerates imported unmanaged media paths and undo drops them', () async {
+    final repository = MemoryCountdownRepository(
+      initialEvents: <CountdownEvent>[
+        CountdownEvent(
+          id: 'imported-local-media',
+          title: '带本机路径的导入事件',
+          targetAt: DateTime(2027, 1, 1),
+          createdAt: DateTime(2026, 12, 30, 9),
+          coverImagePath: '/local/covers/cover.png',
+          soundPath: '/local/sounds/alert.mp3',
+          soundName: 'alert.mp3',
+        ),
+      ],
+    );
+    final controller = CountdownController(
+      repository: repository,
+      coverImageStore: MemoryCoverImageStore(),
+      audioFileStore: MemoryAudioFileStore(),
+      clock: () => DateTime(2026, 12, 30, 9),
+    );
+    await controller.initialize();
+
+    final token = await controller.deleteWithUndo('imported-local-media');
+
+    expect(controller.events, isEmpty);
+    expect(await repository.load(), isEmpty);
+    expect(token.coverBytes, isNull);
+    expect(token.soundBytes, isNull);
+    expect(controller.canUndoDelete, isTrue);
+
+    expect(await controller.undoDelete(), isTrue);
+    final restored = controller.events.single;
+    expect(restored.id, 'imported-local-media');
+    expect(restored.coverImagePath, isNull);
+    expect(restored.soundPath, isNull);
+    expect(restored.soundName, isNull);
+  });
 }

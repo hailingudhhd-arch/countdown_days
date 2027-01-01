@@ -528,7 +528,14 @@ class CountdownController extends ChangeNotifier {
           if (reader is! CoverImageReader) {
             throw StateError('当前封面存储不支持撤销快照。');
           }
-          coverBytes = await (reader as CoverImageReader).read(coverPath);
+          try {
+            coverBytes = await (reader as CoverImageReader).read(coverPath);
+          } on ArgumentError {
+            // Plain JSON imports may retain local paths outside the managed
+            // store. They cannot be snapshotted or deleted; keep the event
+            // deletable and let undo restore without the unresolvable path.
+            coverBytes = null;
+          }
           if (coverBytes != null) {
             coverExtension = _managedExtension(coverPath);
           }
@@ -540,7 +547,13 @@ class CountdownController extends ChangeNotifier {
           if (reader is! AudioFileReader) {
             throw StateError('当前音频存储不支持撤销快照。');
           }
-          soundBytes = await (reader as AudioFileReader).read(soundPath);
+          try {
+            soundBytes = await (reader as AudioFileReader).read(soundPath);
+          } on ArgumentError {
+            // See the cover snapshot above: unmanaged imported paths are not
+            // recoverable, but must not block deleting the event.
+            soundBytes = null;
+          }
           if (soundBytes != null) {
             soundExtension = _managedExtension(soundPath);
           }
