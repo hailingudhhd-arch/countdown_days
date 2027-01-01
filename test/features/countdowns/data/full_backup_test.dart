@@ -527,6 +527,43 @@ void main() {
     expect(nonZipError.message, contains('不是有效的 .cdbak'));
   });
 
+  test('宠物存档的非整数 schemaVersion 在导出与解析时都被拒绝', () async {
+    final exportEnv = createEnvironment('non-int-pet-export');
+    final exportPetFile = File(
+      '${exportEnv.workspacePath}${Platform.pathSeparator}'
+      '$fullBackupPetFileName',
+    );
+    exportPetFile.parent.createSync(recursive: true);
+    final exportPetPayload = Map<String, Object>.from(
+      PetCompanion.starter(DateTime.utc(2026, 12, 27)).toJson(),
+    )..['schemaVersion'] = '99';
+    exportPetFile.writeAsStringSync(jsonEncode(exportPetPayload));
+    final exportError = await _captureBackupError(
+      () => exportEnv.service.exportBackup(const <CountdownEvent>[]),
+    );
+    expect(exportError.message, contains('宠物存档无法解析'));
+    expect(exportError.message, contains('unsupported pet schema version'));
+
+    final parseEnv = createEnvironment('non-int-pet-parse');
+    final exported = await parseEnv.service.exportBackup(
+      const <CountdownEvent>[],
+    );
+    final files = _unzip(exported.bytes);
+    final petJson = jsonDecode(
+      utf8.decode(files[fullBackupPetFileName]!),
+    ) as Map<String, dynamic>;
+    petJson['schemaVersion'] = '99';
+    files[fullBackupPetFileName] = Uint8List.fromList(
+      utf8.encode(jsonEncode(petJson)),
+    );
+    _updateManifestV2(files);
+    final parseError = await _captureBackupError(
+      () => parseEnv.service.parseArchive(_zipFiles(files)),
+    );
+    expect(parseError.message, contains('宠物存档无效'));
+    expect(parseError.message, contains('unsupported pet schema version'));
+  });
+
   test('不支持的完整备份格式版本会被拒绝', () async {
     final env = createEnvironment('unsupported-version');
     final exported = await env.service.exportBackup(const <CountdownEvent>[]);

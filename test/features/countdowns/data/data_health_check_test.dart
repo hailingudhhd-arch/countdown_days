@@ -465,6 +465,64 @@ void main() {
     expect(report.issues.single.code, 'health_check_unavailable');
     expect(report.issues.single.severity, DataHealthSeverity.error);
   });
+
+  test(
+    'backup snapshot diagnostics point at the failing snapshot file',
+    () async {
+      final events = <CountdownEvent>[_event(id: 'saved', title: '已保存')];
+      await repository.save(events);
+      await repository.createBackupSnapshot(events);
+      final primary = _primaryFile(temporaryRoot);
+      final backup = File('${primary.path}.bak');
+      final backups = Directory(
+        '${temporaryRoot.path}${Platform.pathSeparator}countdown_days'
+        '${Platform.pathSeparator}backups',
+      );
+      final broken = File(
+        '${backups.path}${Platform.pathSeparator}broken.json',
+      );
+      await broken.writeAsString('{broken');
+      final oversized = File(
+        '${backups.path}${Platform.pathSeparator}oversized.json',
+      );
+      final handle = await oversized.open(mode: FileMode.write);
+      try {
+        await handle.truncate(maximumHealthCheckBackupBytes + 1);
+      } finally {
+        await handle.close();
+      }
+
+      final report = await service.check(events: events);
+      final corruptIssue = report.issues.singleWhere(
+        (issue) => issue.code == 'backup_file_corrupt',
+      );
+      final oversizedIssue = report.issues.singleWhere(
+        (issue) => issue.code == 'backup_unchecked_too_large',
+      );
+
+      expect(corruptIssue.filePath, broken.path);
+      expect(oversizedIssue.filePath, oversized.path);
+      expect(corruptIssue.filePath, isNot(backup.path));
+      expect(oversizedIssue.filePath, isNot(backup.path));
+      final decoded = jsonDecode(
+        jsonEncode(report.toDiagnosticJson()),
+      ) as Map<String, dynamic>;
+      final issues = (decoded['issues'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+      expect(
+        issues.singleWhere(
+          (issue) => issue['code'] == 'backup_file_corrupt',
+        )['location'],
+        broken.path,
+      );
+      expect(
+        issues.singleWhere(
+          (issue) => issue['code'] == 'backup_unchecked_too_large',
+        )['location'],
+        oversized.path,
+      );
+    },
+  );
 }
 
 File _primaryFile(Directory root) => File(

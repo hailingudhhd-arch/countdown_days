@@ -405,6 +405,9 @@ class DataHealthCheckService implements DataHealthChecker {
     final backupState = await _inspectStoreFile(backup);
 
     if (primaryState.state == _StoreFileState.corrupt) {
+      final versionUnsupported =
+          primaryState.failureCategory ==
+          DataHealthCategory.dataVersionCompatibility;
       issues.add(
         DataHealthIssue(
           code: 'primary_corrupt',
@@ -412,12 +415,19 @@ class DataHealthCheckService implements DataHealthChecker {
           severity: DataHealthSeverity.error,
           category:
               primaryState.failureCategory ?? DataHealthCategory.primaryData,
-          title: '主事件文件无法通过完整性校验',
-          detail:
-              '$_storeFileName 无法按 schemaVersion 1/2 或 SHA-256 校验解析'
-              '（${primaryState.reason}）。'
-              '${backupState.state == _StoreFileState.valid ? '备份文件 .bak 校验有效，可作为恢复来源。' : '未找到可用的 .bak 备份。'}',
-          recommendation: '不要手动覆盖现有文件；先保留现场并导出可用备份。若应用已从 .bak 恢复读取，下次正常保存会重建主文件；否则请使用有效备份恢复。',
+          title: versionUnsupported ? '主事件文件版本不受当前应用支持' : '主事件文件无法通过完整性校验',
+          detail: versionUnsupported
+              ? '$_storeFileName 的 schemaVersion 不受当前应用支持'
+                    '（${primaryState.reason}）。为避免较新版本数据被旧版本覆盖或归档，'
+                    '当前应用不会读取、覆盖或回退该文件。'
+              : '$_storeFileName 无法按 schemaVersion 1/2 或 SHA-256 校验解析'
+                    '（${primaryState.reason}）。'
+                    '${backupState.state == _StoreFileState.valid ? '备份文件 .bak 校验有效，可作为恢复来源。' : '未找到可用的 .bak 备份。'}',
+          recommendation: versionUnsupported
+              ? '请升级到支持该数据版本的应用版本后再打开；不要用 .bak 或旧备份覆盖该文件。'
+              : '不要手动覆盖现有文件；先保留现场并导出可用备份。若应用已从 .bak 恢复读取，下次正常保存会重建主文件；否则请使用有效备份恢复。',
+          recoverable: versionUnsupported ? false : null,
+          recoverySource: versionUnsupported ? '当前应用不支持该数据版本，自动修复不可用' : null,
         ),
       );
     } else if (primaryState.state == _StoreFileState.unreadable) {
@@ -462,6 +472,9 @@ class DataHealthCheckService implements DataHealthChecker {
     }
 
     if (backupState.state == _StoreFileState.corrupt) {
+      final versionUnsupported =
+          backupState.failureCategory ==
+          DataHealthCategory.dataVersionCompatibility;
       issues.add(
         DataHealthIssue(
           code: 'backup_corrupt',
@@ -471,11 +484,18 @@ class DataHealthCheckService implements DataHealthChecker {
           severity: primaryState.state == _StoreFileState.valid
               ? DataHealthSeverity.warning
               : DataHealthSeverity.error,
-          title: '.bak 备份文件无法通过完整性校验',
-          detail:
-              '.bak 无法按 schemaVersion 1/2 或 SHA-256 校验解析（${backupState.reason}）。',
-          recommendation:
-              '不要依赖这份损坏的备份；若主文件当前有效，请尽快导出 JSON/完整备份。下次成功保存会轮换并更新 .bak。',
+          title: versionUnsupported
+              ? '.bak 备份版本不受当前应用支持'
+              : '.bak 备份文件无法通过完整性校验',
+          detail: versionUnsupported
+              ? '.bak 的 schemaVersion 不受当前应用支持（${backupState.reason}）；'
+                    '当前应用不会覆盖或归档该备份。'
+              : '.bak 无法按 schemaVersion 1/2 或 SHA-256 校验解析（${backupState.reason}）。',
+          recommendation: versionUnsupported
+              ? '请升级到支持该数据版本的应用版本；不要用旧主文件重建或覆盖该备份。'
+              : '不要依赖这份损坏的备份；若主文件当前有效，请尽快导出 JSON/完整备份。下次成功保存会轮换并更新 .bak。',
+          recoverable: versionUnsupported ? false : null,
+          recoverySource: versionUnsupported ? '当前应用不支持该数据版本，自动修复不可用' : null,
         ),
       );
     } else if (backupState.state == _StoreFileState.unreadable) {
@@ -683,7 +703,7 @@ class DataHealthCheckService implements DataHealthChecker {
             issues.add(
               DataHealthIssue(
                 code: 'backup_unchecked_too_large',
-                filePath: backup.path,
+                filePath: entity.path,
                 severity: DataHealthSeverity.warning,
                 category: DataHealthCategory.backupData,
                 title: '备份快照超过检查大小上限',
@@ -700,7 +720,7 @@ class DataHealthCheckService implements DataHealthChecker {
             issues.add(
               DataHealthIssue(
                 code: 'backup_file_corrupt',
-                filePath: backup.path,
+                filePath: entity.path,
                 severity: DataHealthSeverity.warning,
                 category:
                     state.failureCategory ?? DataHealthCategory.backupData,

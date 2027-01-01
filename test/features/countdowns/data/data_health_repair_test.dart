@@ -637,6 +637,105 @@ void main() {
       throwsA(isA<DataHealthRepairException>()),
     );
   });
+
+  test('future schema primary is protected from repair and never overwritten or archived', () async {
+    await repository.save(<CountdownEvent>[_event('first', '第一版')]);
+    await repository.save(<CountdownEvent>[_event('second', '第二版')]);
+    final primary = _primaryFile();
+    final backup = File('${primary.path}.bak');
+    final futurePayload = jsonEncode(<String, Object?>{
+      'schemaVersion': 99,
+      'events': <Object?>[_event('future', '未来版本').toJson()],
+    });
+    await primary.writeAsString(futurePayload, flush: true);
+    final backupBefore = await backup.readAsString();
+    final report = await checker.check(
+      events: <CountdownEvent>[_event('second', '第二版')],
+    );
+    final issue = report.issues.singleWhere(
+      (candidate) => candidate.code == 'primary_corrupt',
+    );
+
+    expect(issue.category, DataHealthCategory.dataVersionCompatibility);
+    expect(issue.recoverable, isFalse);
+    expect(issue.recoverySource, contains('不支持'));
+    expect(issue.recommendation, contains('不要用 .bak'));
+
+    final repair = DataHealthRepairService(
+      directoryProvider: () async => temporaryRoot,
+      clock: clock,
+    );
+    final plan = await repair.buildPlan(report: report);
+
+    expect(plan.canExecute, isFalse);
+    expect(plan.steps, isEmpty);
+    expect(
+      plan.unrecoverableIssues.map((candidate) => candidate.code),
+      contains('primary_corrupt'),
+    );
+    await expectLater(
+      repair.buildPlan(
+        report: report,
+        recoverySource: DataHealthRecoverySource(
+          path: backup.path,
+          kind: DataHealthRecoverySourceKind.backup,
+          eventCount: 1,
+          sha256: 'a' * 64,
+          modifiedAt: clock(),
+        ),
+      ),
+      throwsA(
+        isA<DataHealthRepairException>().having(
+          (error) => error.message,
+          'message',
+          contains('不支持的数据版本'),
+        ),
+      ),
+    );
+    expect(await primary.readAsString(), futurePayload);
+    expect(await backup.readAsString(), backupBefore);
+    expect(await File('${primary.path}.corrupt').exists(), isFalse);
+  });
+
+  test('future schema backup is protected from rebuild plan', () async {
+    await repository.save(<CountdownEvent>[_event('first', '第一版')]);
+    await repository.save(<CountdownEvent>[_event('second', '第二版')]);
+    final primary = _primaryFile();
+    final backup = File('${primary.path}.bak');
+    final futurePayload = jsonEncode(<String, Object?>{
+      'schemaVersion': 99,
+      'events': <Object?>[],
+    });
+    await backup.writeAsString(futurePayload, flush: true);
+    final primaryBefore = await primary.readAsString();
+    final report = await checker.check(
+      events: <CountdownEvent>[_event('second', '第二版')],
+    );
+    final issue = report.issues.singleWhere(
+      (candidate) => candidate.code == 'backup_corrupt',
+    );
+
+    expect(issue.category, DataHealthCategory.dataVersionCompatibility);
+    expect(issue.recoverable, isFalse);
+    expect(issue.recoverySource, contains('不支持'));
+    expect(issue.recommendation, contains('不要用旧主文件重建'));
+
+    final repair = DataHealthRepairService(
+      directoryProvider: () async => temporaryRoot,
+      clock: clock,
+    );
+    final plan = await repair.buildPlan(report: report);
+
+    expect(plan.canExecute, isFalse);
+    expect(plan.steps, isEmpty);
+    expect(
+      plan.unrecoverableIssues.map((candidate) => candidate.code),
+      contains('backup_corrupt'),
+    );
+    expect(await backup.readAsString(), futurePayload);
+    expect(await primary.readAsString(), primaryBefore);
+    expect(await File('${backup.path}.corrupt').exists(), isFalse);
+  });
 }
 
 File _primaryFile() => File(

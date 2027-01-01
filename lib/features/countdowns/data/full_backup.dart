@@ -1132,7 +1132,7 @@ class FullBackupService {
         throw const FormatException('pet root is not an object');
       }
       final version = decoded['schemaVersion'];
-      if (version is int && (version < 1 || version > 2)) {
+      if (version != null && (version is! int || version < 1 || version > 2)) {
         throw FormatException('unsupported pet schema version $version');
       }
       PetCompanion.fromJson(decoded);
@@ -3579,7 +3579,7 @@ class FullBackupService {
         throw const FormatException('pet root is not an object');
       }
       final version = decoded['schemaVersion'];
-      if (version is int && (version < 1 || version > 2)) {
+      if (version != null && (version is! int || version < 1 || version > 2)) {
         throw FormatException('unsupported pet schema version $version');
       }
       PetCompanion.fromJson(decoded);

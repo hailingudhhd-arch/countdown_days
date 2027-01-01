@@ -355,6 +355,12 @@ class DataHealthRepairService {
           '当前主事件文件校验有效，不需要用历史恢复源覆盖；如需回退到旧快照，请先备份当前数据后再手动处理。',
         );
       }
+      if (primaryProbe.state == _ProbeState.unsupportedVersion) {
+        throw const DataHealthRepairException(
+          '当前主事件文件由当前应用不支持的数据版本写入，不能生成覆盖修复计划；'
+          '请升级应用后再处理，不要用旧备份覆盖该文件。',
+        );
+      }
       if (primaryProbe.state == _ProbeState.unreadable) {
         throw const DataHealthRepairException(
           '当前主事件文件无法读取，不能生成覆盖修复计划；请先检查文件权限、磁盘状态或是否被其他程序占用。',
@@ -413,8 +419,8 @@ class DataHealthRepairService {
               '可重新选择其他有效恢复源或使用完整备份恢复。',
         ),
       );
-    } else if (primaryProbe.state != _ProbeState.valid &&
-        primaryProbe.state != _ProbeState.unreadable) {
+    } else if (primaryProbe.state == _ProbeState.corrupt ||
+        primaryProbe.state == _ProbeState.missing) {
       // A corrupt/missing primary is restored from the most authoritative valid
       // source (valid temporary first, matching repository crash recovery,
       // otherwise the valid .bak).
@@ -2165,6 +2171,19 @@ class DataHealthRepairService {
           sha256: sha,
           modifiedAt: stat.modified,
         );
+      } on FormatException catch (error) {
+        if (CountdownStoreCodec.isUnsupportedSchemaVersionError(error)) {
+          return _FileProbe(
+            _ProbeState.unsupportedVersion,
+            sha256: sha,
+            modifiedAt: stat.modified,
+          );
+        }
+        return _FileProbe(
+          _ProbeState.corrupt,
+          sha256: sha,
+          modifiedAt: stat.modified,
+        );
       } on Object {
         return _FileProbe(
           _ProbeState.corrupt,
@@ -2328,7 +2347,7 @@ class _PreparedStep {
   final Uint8List sourceBytes;
 }
 
-enum _ProbeState { missing, valid, corrupt, unreadable }
+enum _ProbeState { missing, valid, corrupt, unsupportedVersion, unreadable }
 
 class _FileProbe {
   const _FileProbe(
