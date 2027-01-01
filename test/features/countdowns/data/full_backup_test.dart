@@ -2108,6 +2108,100 @@ void main() {
     expect(outcome.importedCount, 1);
   });
 
+  test('v2 已提交恢复在封面缺失或内容损坏时保留日志且不回滚已提交数据', () async {
+    for (final variant in <String>['missing', 'altered']) {
+      final target = createEnvironment('v2-committed-resource-$variant');
+      final oldEvent = _event('old-event', title: '旧事件');
+      await target.repository.save(<CountdownEvent>[oldEvent]);
+      final targetWorkspace = Directory(target.workspacePath)
+        ..createSync(recursive: true);
+      final targetPetFile =
+          File(
+            '${targetWorkspace.path}${Platform.pathSeparator}'
+            '$fullBackupPetFileName',
+          )..writeAsStringSync(
+            jsonEncode(<String, Object>{
+              ...PetCompanion.starter(DateTime.utc(2026, 12, 1)).toJson(),
+              'coins': 10,
+            }),
+          );
+      File(
+        '${targetWorkspace.path}${Platform.pathSeparator}'
+        '$fullBackupSettingsFileName',
+      ).writeAsStringSync(
+        jsonEncode(<String, Object>{'schemaVersion': 2, 'themeMode': 'light'}),
+      );
+
+      final source = createEnvironment('v2-committed-resource-$variant-source');
+      final sourceWorkspace = Directory(source.workspacePath)
+        ..createSync(recursive: true);
+      File(
+        '${sourceWorkspace.path}${Platform.pathSeparator}'
+        '$fullBackupPetFileName',
+      ).writeAsStringSync(
+        jsonEncode(<String, Object>{
+          ...PetCompanion.starter(DateTime.utc(2026, 12, 27)).toJson(),
+          'coins': 999,
+        }),
+      );
+      File(
+        '${sourceWorkspace.path}${Platform.pathSeparator}'
+        '$fullBackupSettingsFileName',
+      ).writeAsStringSync(
+        jsonEncode(<String, Object>{'schemaVersion': 2, 'themeMode': 'dark'}),
+      );
+      final newCover = await source.coverStore.save(
+        eventId: 'new-event',
+        bytes: _pngBytes,
+        extension: 'png',
+      );
+      final exported = await source.service.exportBackup(<CountdownEvent>[
+        _event('new-event', title: '新事件', coverImagePath: newCover),
+      ]);
+
+      final blockingRepository = _BlockingSaveRepository(target.repository);
+      final importFuture = target.service.importArchive(
+        repository: blockingRepository,
+        bytes: exported.bytes,
+        existing: <CountdownEvent>[oldEvent],
+        mode: CountdownImportMode.replace,
+      );
+      await blockingRepository.saveStarted.future.timeout(
+        const Duration(seconds: 5),
+      );
+      final committedJournal = target.journalFile.readAsStringSync();
+      blockingRepository.releaseBlockedSave();
+      await importFuture;
+
+      final imported = (await target.repository.load())!.single;
+      final coverFile = File(imported.coverImagePath!);
+      expect(await coverFile.exists(), isTrue, reason: variant);
+      if (variant == 'missing') {
+        await coverFile.delete();
+      } else {
+        final altered = Uint8List.fromList(await coverFile.readAsBytes());
+        altered[0] = altered[0] ^ 0xFF;
+        await coverFile.writeAsBytes(altered, flush: true);
+      }
+
+      target.journalFile.writeAsStringSync(committedJournal);
+      final recovery = await target.service.recoverInterruptedImport(
+        repository: target.repository,
+      );
+      expect(recovery.handled, isTrue, reason: variant);
+      expect(recovery.rolledBack, isFalse, reason: variant);
+      expect(target.journalFile.existsSync(), isTrue, reason: variant);
+      final recovered = (await target.repository.load())!.single;
+      expect(recovered.id, 'new-event', reason: variant);
+      expect(
+        (jsonDecode(targetPetFile.readAsStringSync())
+            as Map<String, dynamic>)['coins'],
+        999,
+        reason: variant,
+      );
+    }
+  });
+
   test('导出、清理、导入、再次导出的清单与资源引用保持不变量', () async {
     final source = createEnvironment('roundtrip-source');
     final cover = await source.coverStore.save(

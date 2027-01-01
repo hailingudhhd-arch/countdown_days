@@ -385,6 +385,7 @@ class _PlannedResource {
     required this.extension,
     required this.stagedPath,
     required this.expectedManagedPath,
+    required this.digest,
   });
 
   final _ArchiveEntryKind kind;
@@ -393,6 +394,7 @@ class _PlannedResource {
   final String extension;
   final String stagedPath;
   final String expectedManagedPath;
+  final String digest;
   String? savedPath;
 
   String get kindName => kind == _ArchiveEntryKind.cover ? 'cover' : 'sound';
@@ -427,10 +429,14 @@ class _ImportJournal {
 }
 
 class _JournalResource {
-  const _JournalResource({required this.kind, required this.path});
+  const _JournalResource({required this.kind, required this.path, this.sha256});
 
   final _ArchiveEntryKind kind;
   final String path;
+
+  /// Content digest recorded by v2 transactions so crash recovery can tell a
+  /// committed resource from a missing or altered one. Older journals omit it.
+  final String? sha256;
 }
 
 class _RestoreModulePlan {
@@ -1891,6 +1897,7 @@ class FullBackupService {
             (resource) => _JournalResource(
               kind: resource.kind,
               path: resource.expectedManagedPath,
+              sha256: resource.digest,
             ),
           )
           .toList(growable: false);
@@ -2286,6 +2293,7 @@ class FullBackupService {
                   ? 'cover'
                   : 'sound',
               'path': resource.path,
+              if (resource.sha256 != null) 'sha256': resource.sha256!,
             },
           )
           .toList(growable: false),
@@ -2667,7 +2675,14 @@ class FullBackupService {
           !allowedExtensions.contains(extension)) {
         throw const FullBackupException('完整备份自动恢复日志的资源文件名不合法，未修改本地数据。');
       }
-      resources.add(_JournalResource(kind: kind, path: path));
+      final rawSha256 = item['sha256'];
+      if (rawSha256 != null &&
+          (rawSha256 is! String || !_sha256Pattern.hasMatch(rawSha256))) {
+        throw const FullBackupException('完整备份自动恢复日志的资源摘要无效，未修改本地数据。');
+      }
+      resources.add(
+        _JournalResource(kind: kind, path: path, sha256: rawSha256 as String?),
+      );
     }
 
     final petTarget =
@@ -2823,6 +2838,37 @@ class FullBackupService {
     }
 
     if (currentIsNew && allModulesNew) {
+      // The event and module data is committed and must never be rolled back.
+      // Still verify that the resources the committed events reference are
+      // present and match the transaction digest before discarding the journal;
+      // otherwise keep the journal and staging so the data health center can
+      // report the broken resource instead of silently clearing the evidence.
+      var resourcesIntact = true;
+      for (final resource in journal.plannedResources) {
+        try {
+          final file = File(resource.path);
+          if (!await file.exists()) {
+            resourcesIntact = false;
+            break;
+          }
+          final expected = resource.sha256;
+          if (expected != null &&
+              _sha256Hex(await file.readAsBytes()) != expected) {
+            resourcesIntact = false;
+            break;
+          }
+        } on Object {
+          resourcesIntact = false;
+          break;
+        }
+      }
+      if (!resourcesIntact) {
+        return FullBackupRecoveryResult(
+          handled: true,
+          rolledBack: false,
+          restoredEventCount: current?.length ?? 0,
+        );
+      }
       await _deleteFileQuietly(journalFile);
       await _cleanupStagingDirectory(
         Directory(journal.stagingDirectory),
@@ -3167,6 +3213,7 @@ class FullBackupService {
             expectedManagedPath:
                 '$coversDirectory${Platform.pathSeparator}'
                 '$storageId.$extension',
+            digest: _sha256Hex(archive.coverFiles[archivePath]!),
           ),
         );
       }
@@ -3189,6 +3236,7 @@ class FullBackupService {
             expectedManagedPath:
                 '$soundsDirectory${Platform.pathSeparator}'
                 '$storageId.$extension',
+            digest: _sha256Hex(archive.audioFiles[archivePath]!),
           ),
         );
       }

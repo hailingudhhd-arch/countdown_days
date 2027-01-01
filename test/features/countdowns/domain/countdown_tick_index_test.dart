@@ -143,6 +143,37 @@ void main() {
       );
     });
 
+    test(
+      'rescans when the completed ledger is replaced by another same-size list',
+      () {
+        final events = <CountdownEvent>[
+          _event('done-1', DateTime(2026, 1, 1)),
+          _event('done-2', DateTime(2026, 2, 1)),
+        ];
+        final index = CountdownTickIndex(events);
+        final now = DateTime(2026, 5, 1);
+        final original = <String>['done-1', 'done-2'];
+
+        expect(
+          index.hasUnprocessedCompleted(now: now, completedIds: original),
+          isFalse,
+        );
+        // A restore/import/sync can swap the ledger for a new list with the
+        // same length that no longer records every completed event. The
+        // cached cursor must not mask the missing id.
+        final replaced = <String>['done-1', 'other'];
+        expect(
+          index.hasUnprocessedCompleted(now: now, completedIds: replaced),
+          isTrue,
+        );
+        // The replaced ledger stays pending until it includes done-2.
+        expect(
+          index.hasUnprocessedCompleted(now: now, completedIds: replaced),
+          isTrue,
+        );
+      },
+    );
+
     test('handles a large 50k event list with fast binary search lookups', () {
       final base = DateTime(2020, 1, 1);
       final events = List<CountdownEvent>.generate(

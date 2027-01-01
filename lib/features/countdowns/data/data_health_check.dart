@@ -746,7 +746,7 @@ class DataHealthCheckService implements DataHealthChecker {
           category: DataHealthCategory.transactionRecovery,
           title: '存在未完成的完整备份导入恢复日志',
           detail: '检测到 $_journalFileName，说明上次完整备份导入中断或自动恢复尚未完成。',
-          recommendation: '请勿删除日志、暂存目录或备份文件；重新启动应用触发自动恢复。若持续存在，先保留现场并检查存储权限。',
+          recommendation: '请勿删除日志、暂存目录或备份文件；重新启动应用触发自动恢复。若持续存在，先保留现场并检查存储权限，以及封面/音频资源是否缺失或损坏。',
         ),
       );
     }

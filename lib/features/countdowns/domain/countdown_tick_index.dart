@@ -22,6 +22,7 @@ class CountdownTickIndex {
 
   int _settledPrefixCount = 0;
   int _settledCompletedIdCount = 0;
+  List<String>? _settledCompletedIdsSource;
 
   bool canReuseFor(List<CountdownEvent> events) => identical(source, events);
 
@@ -56,7 +57,12 @@ class CountdownTickIndex {
     if (completedCount == 0) {
       return false;
     }
+    // The settled ledger is only valid for the exact list instance it was
+    // settled against and while it keeps growing. A replaced ledger of the
+    // same length (restore/import/sync) must be rescanned instead of being
+    // masked by the previous count.
     if (completedCount <= _settledPrefixCount &&
+        identical(completedIds, _settledCompletedIdsSource) &&
         completedIds.length >= _settledCompletedIdCount) {
       return false;
     }
@@ -79,6 +85,7 @@ class CountdownTickIndex {
       _settledPrefixCount = completedCount;
     }
     _settledCompletedIdCount = completedIds.length;
+    _settledCompletedIdsSource = completedIds;
     return false;
   }
 
