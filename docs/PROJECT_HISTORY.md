@@ -4,6 +4,10 @@
 
 ## 产品演进与各轮整改记录
 
+2027-01-01 Round29 稳定性债务清理（代码提交 `7cc37ad`，基于 `9d34eda`）：按“只修已确认缺陷、不新增功能、不扩大修改范围”约束，先复核 Round25 P0 数据恢复（Round25 唯一未收口 P0-1 已在 Round26 修复，本轮复跑数据恢复专项 33 项通过，未改 `data_health_repair.dart`）；随后修复 Round28 登记的 O2（tick 索引已结清缓存绑定完成台账列表实例，等长台账替换不再漏报未处理完成事件）与 O3（完整备份 v2 日志记录资源可选 `sha256`，已提交恢复校验受管资源存在与摘要，失败时保留日志与暂存且不回滚已提交数据，健康检查文案补充资源提示）；新增 2 项回归测试，本地全量 **662 项（661 通过 + 1 跳过）**，覆盖率核心 91.42%/存储 86.02%/导入导出 86.76%/整体 86.92%，format 187 文件、analyze 0、契约与架构 217 imports/0 违规通过；本地提交未推送远端、CI 未验证；报告 `docs/ENGINEERING_AUDIT_2027-01-01_ROUND29.md`；O1 与 P0-3/P1/P2 仍未整改，五平台 L2/L3/L4、Wear OS、官方 HarmonyOS 与正式签名仍 blocked，正式 RC No-Go。
+
+2027-01-01 Round28 全项目缺陷清理与回归治理（代码提交 `f5967ea`，基于 `e639df3`）：修复 F1 v2 恢复提交判定、F2/F3 媒体与导出写入回读恢复、F4 跨午夜排序缓存、F5 UTC 全天事件本地日历边界、F6 读取错误期间 Wear 同步全量删除风险、F7 共享 schema 字符串约束与旧空媒体字段归一化、F8 背景图缓存清除、F9 日期选择器范围、F10 引导层语义阻断；新增 13 项测试，本地全量 660 项（659 通过 + 1 跳过），覆盖率核心 91.40%/存储 85.98%/导入导出 86.76%/整体 86.90%；远端 Cross-platform CI run `53058801388` 8/8 success、Data Contract CI run `53058801311` success；报告 `docs/ENGINEERING_AUDIT_2027-01-01_ROUND28.md`；登记 O1/O2/O3 未修改（O2/O3 由 Round29 修复），P0-3 与 P1/P2 尚未整改，真机/签名仍 blocked，正式 RC No-Go。
+
 2027-01-01 Round27 第一阶段 P0-2 存储一致性（代码提交 `1552db5`）：`countdown_store_codec.dart` / `countdown_event.dart` 拒绝 store、integrity、事件与里程碑未知字段，导入预览与 `full_backup.dart` 映射中文错误；事件仓库、宠物仓库与玻璃设置存储对高于当前版本的 `schemaVersion` 统一 fail-closed（读取不回退旧备份、保存不覆盖/不归档/不提升）；事件与宠物仓库写临时文件后与改名后精确回读并解码，失败时归档损坏普通主文件并从有效备份恢复；背景仓库临时/目标逐字节校验与 `.bak` 恢复；完整备份导入 journal v1/v2 清理 stale `.tmp` 并精确回读；玻璃设置连续损坏归档为 `.corrupt`/`.corrupt.1`；新增 13 项测试，本地全量 **647 项（646 通过 + 1 跳过）**，覆盖率核心 91.37%/存储 85.64%/导入导出 86.58%/整体 86.74%，format 186 文件、analyze 0、契约与架构 216 imports/0 违规通过；代码提交 Cross-platform CI run `53006367519` 8/8 success、Data Contract CI run `53006367563` success；报告 `docs/ENGINEERING_AUDIT_2027-01-01_ROUND27.md` 与长期协议 `docs/STORAGE_CONSISTENCY.md`；P0-3 与 P1/P2 尚未逐项整改，五平台 L2/L3/L4、Wear OS、官方 HarmonyOS 仍 blocked，正式 RC No-Go。
 
 2026-12-31 Round23 README 功能导航图：仅改 README 与 CHANGELOG，增加按目标定位实际入口的 Mermaid 导航图并补充“选择恢复源”说明；提交 `be7a804` 的 Cross-platform CI run `52959063543` 8/8 success、Data Contract CI run `52959063597` success。

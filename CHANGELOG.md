@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+### 稳定性债务清理：数据恢复复核与已确认缺陷 O2/O3 修复（Round29）
+
+- 按“只修复已确认缺陷、不新增功能、不扩大修改范围”的约束，先复核 Round25 P0 数据恢复：Round25 唯一未收口 P0-1（恢复前独立安全快照、先删后改名窗口）已在 Round26 提交 `da51b6d` 修复，本轮在基线 `9d34eda` 复跑数据恢复专项 33 项全部通过，未对 `data_health_repair.dart` 做任何修改；报告见 `docs/ENGINEERING_AUDIT_2027-01-01_ROUND29.md`，代码提交 `7cc37ad`（5 files changed, 183 insertions(+), 3 deletions(-)）。
+- D1（Round28 O2，P2）：`CountdownTickIndex.hasUnprocessedCompleted` 已结清缓存把台账实例绑定为结清来源，命中条件由“完成前缀数量 + 已完成 ID 数量”增加 `identical(completedIds, 来源)`；等长替换完成台账（恢复/导入/同步）不再被旧缓存掩盖而漏报未处理完成事件；新增 1 项回归测试。
+- D2（Round28 O3，P2）：完整备份 v2 事务日志新增可选资源摘要 `plannedResources[].sha256`（v1 格式不变，旧 v2 日志兼容仅校验存在性）；已提交恢复分支在清理日志前校验每个受管资源存在且摘要一致，失败时不回滚已提交事件/模块、不删除日志与暂存，交由既有数据健康检查报告；`import_journal_pending` 建议文案补充资源完整性检查提示；新增 1 项回归测试（封面缺失与等长篡改两种变体）。
+- 本地验证（Linux 主机 `vm`，L0）：`dart format lib test tool` 187 文件 0 改动；`flutter analyze --no-pub --fatal-infos --fatal-warnings` 0 问题；全量 `flutter test --no-pub --coverage --timeout 5m` **662 项：661 通过 + 1 项 Windows-only 跳过**（基线 660 项 + 本轮新增 2 项）；覆盖率核心 91.42%、存储 86.02%、导入导出 86.76%、整体 86.92% 均达门槛；契约 9 valid/8 invalid、兼容向量 15 checks、架构审计 75 文件/217 imports/0 违规/2 既有循环/0 新增循环。
+- 边界与未验证：本地提交未推送远端，本轮无远端 CI 结果；五平台构建与 L2/L3/L4、Wear OS/HarmonyOS 真机、正式签名、Windows 回退分支仍标记未验证/阻塞；O1（v1 旧日志相同事件恢复状态误报，数据无损）与 P0-3（媒体资源与数据关联只读审计）本轮未修改，正式 RC 仍 **No-Go**。
+
+### 全项目缺陷清理与回归治理（Round28，历史记录）
+
+- 代码提交 `f5967ea`（23 files changed, 998 insertions(+), 42 deletions(-)），报告见 `docs/ENGINEERING_AUDIT_2027-01-01_ROUND28.md`：修复 F1 v2 恢复提交判定、F2/F3 媒体与导出写入回读恢复、F4 跨午夜排序缓存、F5 UTC 全天事件本地日历边界、F6 读取错误期间 Wear 同步清除风险、F7 共享 schema 字符串约束与旧空媒体字段归一化、F8 背景图缓存清除、F9 日期选择器范围、F10 引导层语义阻断；新增 13 项测试，本地全量 660 项（659 通过 + 1 跳过）；登记 O1/O2/O3 未修改观察项，其中 O2/O3 由 Round29 修复。
+
 ### 第一阶段 P0-2 存储一致性整改（Round27）
 
 - 按用户最终 26 项收尾清单“先做完 P0 再决定 P1、不要一次改全部底层模块”的要求，本轮只推进第一阶段 **P0-2 存储一致性**，报告见 `docs/ENGINEERING_AUDIT_2027-01-01_ROUND27.md`，长期读写契约见 `docs/STORAGE_CONSISTENCY.md`；代码提交 `1552db5`（12 files changed, 1032 insertions(+), 29 deletions(-)）。

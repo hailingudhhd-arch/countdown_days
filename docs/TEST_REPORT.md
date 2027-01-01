@@ -1,6 +1,6 @@
 # 测试报告与质量基线
 
-最后更新：2027-01-01（Round27 第一阶段 P0-2 存储一致性：事件库/事件/里程碑拒绝未知字段、未来 `schemaVersion` fail-closed、事件/宠物/背景/设置/完整备份导入 journal 写后回读与失败恢复、玻璃设置损坏连续归档不覆盖；新增 13 项测试，覆盖 `test/features/countdowns/data/storage_consistency_test.dart` 等。当前基线 **647 项：646 通过 + 1 项 Windows-only 跳过**，覆盖率核心 91.37%、存储 85.64%、导入导出 86.58%、整体 86.74%；详见 [Round27 P0-2 整改报告](ENGINEERING_AUDIT_2027-01-01_ROUND27.md) 与 [存储一致性](STORAGE_CONSISTENCY.md)。Round26 P0-1 见 [Round26 报告](ENGINEERING_AUDIT_2026-12-31_ROUND26.md)，Round25 48 项全仓审计见 [Round25 报告](ENGINEERING_AUDIT_2026-12-31_ROUND25.md)；P0-3 与 P1/P2 尚未逐项整改，正式 RC 仍 No-Go）。
+最后更新：2027-01-01（Round29 稳定性债务清理：复核 Round25 P0 数据恢复（Round25 唯一未收口 P0-1 已在 Round26 修复，本轮复跑数据恢复专项 33 项通过），修复 Round28 登记 O2/O3——tick 索引已结清缓存绑定完成台账实例防止等长台账替换漏报，完整备份 v2 已提交恢复校验受管资源存在与摘要、异常时保留日志与暂存交由数据健康检查；新增 2 项测试，覆盖 `test/features/countdowns/domain/countdown_tick_index_test.dart` 与 `test/features/countdowns/data/full_backup_test.dart`。当前基线 **662 项：661 通过 + 1 项 Windows-only 跳过**，覆盖率核心 91.42%、存储 86.02%、导入导出 86.76%、整体 86.92%；详见 [Round29 报告](ENGINEERING_AUDIT_2027-01-01_ROUND29.md)。Round28 缺陷清理（提交 `f5967ea`，本地 660 项）见 [Round28 报告](ENGINEERING_AUDIT_2027-01-01_ROUND28.md)；Round27 P0-2 见 [Round27 报告](ENGINEERING_AUDIT_2027-01-01_ROUND27.md)，Round26 P0-1 见 [Round26 报告](ENGINEERING_AUDIT_2026-12-31_ROUND26.md)，Round25 48 项全仓审计见 [Round25 报告](ENGINEERING_AUDIT_2026-12-31_ROUND25.md)；O1 与 P0-3/P1/P2 尚未整改，五平台真机/签名与本轮远端 CI 未验证，正式 RC 仍 No-Go）。
 本文件是当前测试数量、跳过项、覆盖率与兼容检查的唯一汇总入口；README、CONTRIBUTING、DEVELOPMENT、RELEASE_CHECKLIST 中的当前状态以本文件为准，历史轮次报告中的数字保留为历史记录，不再当作当前基线。
 
 ## 1. 本轮实际运行结果（Linux 主机 `vm`）
@@ -9,11 +9,11 @@
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| 格式 | `dart format lib test tool`（本地）；CI `--output=none --set-exit-if-changed` | 通过，186 个文件 0 改动 |
+| 格式 | `dart format lib test tool`（本地）；CI `--output=none --set-exit-if-changed` | 通过，187 个文件 0 改动 |
 | 静态分析 | `flutter analyze --no-pub --fatal-infos --fatal-warnings` | 通过，0 问题 |
-| 单元/组件测试 | `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info --timeout 5m` | **647 项：646 通过，1 项跳过**（新增 13 项存储一致性测试） |
+| 单元/组件测试 | `flutter test --no-pub --coverage --coverage-path=coverage/lcov.info --timeout 5m` | **662 项：661 通过，1 项跳过**（基线 660 项 + Round29 新增 2 项） |
 | 覆盖率门槛 | `dart tool/coverage_report.dart --enforce` | 通过 |
-| 架构审计 | `dart tool/audit/architecture_audit.dart` | 75 文件、216 内部 import、0 分层违规、2 个已知循环、0 新增循环 |
+| 架构审计 | `dart tool/audit/architecture_audit.dart` | 75 文件、217 内部 import、0 分层违规、2 个已知循环、0 新增循环 |
 | 共享契约 | `python3 shared_contracts/scripts/verify_contracts.py` | PASS，9 合法 / 8 非法 fixture |
 | 兼容向量（Python） | `python3 shared_contracts/scripts/verify_compat_vectors.py` | PASS，15 checks |
 | 兼容向量（JS/ArkTS） | `node harmony_app/scripts/verify_compat_vectors.mjs` | PASS，16 checks |
@@ -31,16 +31,20 @@ Round26 P0-1 复验（2026-12-31，提交 `da51b6d`）：新增 12 项数据恢�
 
 Round27 P0-2 复验（2027-01-01，提交 `1552db5`）：新增 13 项存储一致性测试（全量 634 → **647**：646 通过 + 1 Windows-only 跳过），定向测试 52 + 40 + 68 项等全部通过；格式 186 文件 0 改动、静态分析 0 问题、覆盖率四项较 Round26 均上升、契约 9 valid/8 invalid 与 15 checks 通过、架构 75 文件/216 imports/0 违规/2 已知循环/0 新增循环；远端 Cross-platform CI run `53006367519` 8/8 success（quality 日志 `646 passed + 1 skipped`、覆盖率门槛通过，CI 报告全部 `lib/` 15120/17430 = 86.75%，与本地差 1 行为平台条件行差异）、Data Contract CI run `53006367563` success；逐项证据见 [Round27 P0-2 整改报告](ENGINEERING_AUDIT_2027-01-01_ROUND27.md) 与 [存储一致性](STORAGE_CONSISTENCY.md)。
 
+Round28 缺陷清理复验（2027-01-01，代码提交 `f5967ea`）：修复 F1–F10 共 10 项（v2 恢复提交判定、媒体与导出写入回读恢复、跨午夜排序缓存、UTC 全天事件本地日历边界、读取错误期间 Wear 同步、共享 schema 字符串约束与旧空媒体字段归一化、背景图缓存清除、日期选择器范围、引导层语义阻断），新增 13 项测试，本地全量 660 项（659 通过 + 1 Windows-only 跳过）；远端 Cross-platform CI run `53058801388` 8/8 success、Data Contract CI run `53058801311` success；详见 [Round28 报告](ENGINEERING_AUDIT_2027-01-01_ROUND28.md)。
+
+Round29 稳定性债务清理复验（2027-01-01，代码提交 `7cc37ad`）：复核 Round25 P0 数据恢复（修复安全/数据健康修复/存储一致性合并专项 33 项通过）；修复 D1（tick 索引已结清缓存绑定台账实例）与 D2（v2 已提交恢复校验受管资源存在与摘要，异常时保留日志与暂存）；新增 2 项测试（全量 660 → **662**：661 通过 + 1 Windows-only 跳过）；格式 187 文件 0 改动、静态分析 0 问题、契约 9 valid/8 invalid 与 15 checks、架构 75 文件/217 imports/0 违规/2 既有循环/0 新增循环；本地提交未推送远端，本轮远端 CI **未验证**；详见 [Round29 报告](ENGINEERING_AUDIT_2027-01-01_ROUND29.md)。
+
 ## 2. 覆盖率明细
 
 | 分组 | 已覆盖 / 总行数 | 行覆盖率 | 最低要求 | 结果 |
 |---|---:|---:|---:|---|
-| 核心业务（领域模型 + 控制器） | 1101 / 1205 | 91.37% | 90% | 通过 |
-| 存储与文件读写 | 3525 / 4116 | 85.64% | 83% | 通过 |
-| JSON 导入导出链路 | 1691 / 1953 | 86.58% | 84% | 通过 |
-| 全部 `lib/` 代码 | 15119 / 17430 | 86.74% | 82% | 通过 |
+| 核心业务（领域模型 + 控制器） | 1108 / 1212 | 91.42% | 90% | 通过 |
+| 存储与文件读写 | 3588 / 4171 | 86.02% | 83% | 通过 |
+| JSON 导入导出链路 | 1723 / 1986 | 86.76% | 84% | 通过 |
+| 全部 `lib/` 代码 | 15230 / 17522 | 86.92% | 82% | 通过 |
 
-本轮新增/修改关注文件：`lib/features/countdowns/data/countdown_store_codec.dart`、`lib/features/countdowns/domain/countdown_event.dart`、`lib/features/countdowns/data/countdown_exchange.dart`、`lib/features/countdowns/data/countdown_repository.dart`、`lib/features/pet/data/pet_repository.dart`、`lib/app/glass_settings.dart`、`lib/app/app_background_store.dart`、`lib/features/countdowns/data/full_backup.dart`，新增 `test/features/countdowns/data/storage_consistency_test.dart`（7 项）及宠物/设置/背景测试各 +2 项。完整逐文件表见 CI `coverage-report` artifact 的 `coverage-summary.md/.json`。
+Round29 修改/新增关注文件：`lib/features/countdowns/domain/countdown_tick_index.dart`、`lib/features/countdowns/data/full_backup.dart`、`lib/features/countdowns/data/data_health_check.dart`（仅文案），新增 `test/features/countdowns/domain/countdown_tick_index_test.dart` 1 项与 `test/features/countdowns/data/full_backup_test.dart` 1 项。Round27 存储一致性关注文件见 [Round27 报告](ENGINEERING_AUDIT_2027-01-01_ROUND27.md)，Round28 关注文件见 [Round28 报告](ENGINEERING_AUDIT_2027-01-01_ROUND28.md)。完整逐文件表由 `dart tool/coverage_report.dart` 生成。
 
 ## 3. 跳过项清单（唯一长期跳过）
 
@@ -94,4 +98,4 @@ Round27 新增 13 项通过测试（全量 634 → **647**；646 通过 + 1 Wind
 
 ## 7. 历史轮次记录索引
 
-当前基线为 **647 项（646 通过 + 1 跳过）** 与上述覆盖率；此前 Round26 为 634（633+1）、Round25 为 622（621+1）、Round22–23 为 620（619+1）、Round20 为 618（617+1）、Round16–19 为 605（604+1）、Round15 为 594（593+1）、Round14 为 591（590+1）、Round13 为 575（574+1）、Round12 为 567（566+1）、Round11 为 558（557+1）、Round10 为 520（519+1）。历史数字仅代表对应提交；若与旧文档冲突，以本文件和对应提交的 `git log` / CI artifact 为准。
+当前基线为 **662 项（661 通过 + 1 跳过）** 与上述覆盖率；此前 Round28 为 660（659+1）、Round27 为 647（646+1）、Round26 为 634（633+1）、Round25 为 622（621+1）、Round22–23 为 620（619+1）、Round20 为 618（617+1）、Round16–19 为 605（604+1）、Round15 为 594（593+1）、Round14 为 591（590+1）、Round13 为 575（574+1）、Round12 为 567（566+1）、Round11 为 558（557+1）、Round10 为 520（519+1）。历史数字仅代表对应提交；若与旧文档冲突，以本文件和对应提交的 `git log` / CI artifact 为准。
