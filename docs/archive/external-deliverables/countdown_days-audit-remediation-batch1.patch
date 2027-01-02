@@ -1,0 +1,2391 @@
+From 81e16e6a8e380c39b0538cd0a00375f702d635f2 Mon Sep 17 00:00:00 2001
+From: hailingudhhd-arch <hailingudhhd-arch@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 00:13:28 +0800
+Subject: [PATCH 1/3] Fix pet persistence, reward coupling, and error feedback
+
+---
+ .../presentation/countdown_home_screen.dart   |  97 ++++++--
+ .../pet/application/pet_controller.dart       |  44 +++-
+ lib/features/pet/data/pet_repository.dart     | 193 ++++++++++++--
+ lib/features/pet/domain/pet_companion.dart    |   5 +-
+ .../pet/presentation/pet_companion_sheet.dart | 105 ++++++--
+ .../pet/presentation/pet_desktop_overlay.dart |  80 ++++--
+ .../pet/application/pet_controller_test.dart  | 168 +++++++++++++
+ .../pet/data/pet_repository_test.dart         | 124 ++++++++-
+ .../presentation/pet_error_handling_test.dart | 235 ++++++++++++++++++
+ 9 files changed, 962 insertions(+), 89 deletions(-)
+ create mode 100644 test/features/pet/presentation/pet_error_handling_test.dart
+
+diff --git a/lib/features/countdowns/presentation/countdown_home_screen.dart b/lib/features/countdowns/presentation/countdown_home_screen.dart
+index 734c0be..b0ef73d 100644
+--- a/lib/features/countdowns/presentation/countdown_home_screen.dart
++++ b/lib/features/countdowns/presentation/countdown_home_screen.dart
+@@ -125,6 +125,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
+   late DateTime _lastCompletionCheckAt;
+   final Set<String> _playedCompletionOccurrences = <String>{};
+   final Set<String> _queuedCompletionRewardIds = <String>{};
++  bool _completionRewardSyncScheduled = false;
+   int _heroLensIndex = 0;
+   int _eventCount = 0;
+   List<CountdownEvent>? _tickEvents;
+@@ -148,6 +149,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
+     _lastStructuralMinute = _minuteOf(_nowTicker.value);
+     _lastCompletionCheckAt = _nowTicker.value;
+     widget.controller.addListener(_scheduleRefresh);
++    widget.petController.addListener(_onPetControllerChanged);
+     widget.audioSession.addListener(_onAudioSessionChanged);
+     _scheduleRefresh();
+   }
+@@ -173,6 +175,11 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
+       oldWidget.audioSession.removeListener(_onAudioSessionChanged);
+       widget.audioSession.addListener(_onAudioSessionChanged);
+     }
++    if (oldWidget.petController != widget.petController) {
++      oldWidget.petController.removeListener(_onPetControllerChanged);
++      widget.petController.addListener(_onPetControllerChanged);
++      _onPetControllerChanged();
++    }
+   }
+ 
+   @override
+@@ -212,6 +219,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
+     _searchController.dispose();
+     _searchFocusNode.dispose();
+     widget.controller.removeListener(_scheduleRefresh);
++    widget.petController.removeListener(_onPetControllerChanged);
+     widget.audioSession.removeListener(_onAudioSessionChanged);
+     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
+     WidgetsBinding.instance.removeObserver(this);
+@@ -302,7 +310,6 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
+ 
+                         final events = widget.controller.events;
+                         _eventCount = events.length;
+-                        _queueCompletedCountdownRewards(events);
+                         final filteredEvents = _filteredEvents(events);
+                         return Expanded(
+                           child: Column(
+@@ -709,6 +716,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
+     // of sorting the list a second time for the same frame.
+     final events = _tickEvents ?? widget.controller.events;
+     _tickEvents = null;
++    _queueCompletionRewards(events);
+     final needsSecondUpdates = events.any((event) => !event.allDay);
+     _refreshTimer = Timer(
+       needsSecondUpdates
+@@ -1449,6 +1457,7 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
+       return;
+     }
+ 
++    var created = false;
+     await _runMutation(() async {
+       await widget.controller.add(
+         title: result.title,
+@@ -1466,34 +1475,90 @@ class _CountdownHomeScreenState extends State<CountdownHomeScreen>
+         soundExtension: result.soundExtension,
+         soundName: result.soundName,
+       );
+-      await widget.petController.rewardForCountdownCreated();
++      created = true;
+     }, successMessage: '倒数日已创建');
++    if (created) {
++      // Pet rewards are best-effort and must never turn a saved countdown into
++      // a creation failure. Reward failures are contained independently.
++      unawaited(_awardCreatedCountdownReward());
++    }
+     if (mounted) {
+       _resetListFilters();
+     }
+   }
+ 
+-  void _queueCompletedCountdownRewards(List<CountdownEvent> events) {
++  Future<void> _awardCreatedCountdownReward() async {
++    try {
++      await widget.petController.rewardForCountdownCreated();
++    } on Object {
++      // The countdown itself was saved; pet storage issues are reported in the
++      // pet surfaces without mislabeling the countdown operation as failed.
++    }
++  }
++
++  void _onPetControllerChanged() {
++    if (!mounted) {
++      return;
++    }
++    _queueCompletionRewards(widget.controller.events);
++  }
++
++  void _queueCompletionRewards(List<CountdownEvent> events) {
++    if (_completionRewardSyncScheduled ||
++        !mounted ||
++        !widget.petController.canWrite) {
++      return;
++    }
+     final now = widget.controller.now;
+-    Set<String>? pastIds;
++    final completedIds = widget.petController.companion.completedCountdownIds;
++    final hasEligibleReward = events.any(
++      (event) => event.statusAt(now).isPast && !completedIds.contains(event.id),
++    );
++    if (!hasEligibleReward) {
++      _queuedCompletionRewardIds.removeWhere(
++        (id) => !events.any((event) => event.id == id),
++      );
++      return;
++    }
++    _completionRewardSyncScheduled = true;
++    // Never mutate pet state from build: defer to a microtask after the frame
++    // finishes, then process one deterministic pass with error containment.
++    Future<void>.microtask(() {
++      _completionRewardSyncScheduled = false;
++      if (!mounted) {
++        return;
++      }
++      _processCompletedCountdownRewards(widget.controller.events);
++    });
++  }
++
++  void _processCompletedCountdownRewards(List<CountdownEvent> events) {
++    if (!mounted || !widget.petController.canWrite) {
++      return;
++    }
++    final now = widget.controller.now;
++    final completedIds = widget.petController.companion.completedCountdownIds;
+     for (final event in events) {
+-      if (!event.statusAt(now).isPast) {
++      if (!event.statusAt(now).isPast || completedIds.contains(event.id)) {
+         continue;
+       }
+-      pastIds ??= <String>{};
+-      pastIds.add(event.id);
+       // Build can run again for minute ticks, audio state changes and glass
+-      // settings. Queue each completed event once instead of writing the pet
+-      // save file again on every rebuild.
+-      if (_queuedCompletionRewardIds.add(event.id)) {
+-        unawaited(widget.petController.rewardForCountdownCompletion(event.id));
++      // settings, and pet listeners fire on every save. Queue each eligible
++      // completion at most once while it is in flight or already recorded.
++      if (!_queuedCompletionRewardIds.add(event.id)) {
++        continue;
+       }
++      unawaited(
++        widget.petController
++            .rewardForCountdownCompletion(event.id)
++            .then<void>(
++              (_) => _queuedCompletionRewardIds.remove(event.id),
++              onError: (Object _) {
++                _queuedCompletionRewardIds.remove(event.id);
++              },
++            ),
++      );
+     }
+-    if (_queuedCompletionRewardIds.isEmpty) {
+-      return;
+-    }
+-    final currentPastIds = pastIds ?? const <String>{};
+-    _queuedCompletionRewardIds.retainAll(currentPastIds);
+   }
+ 
+   Future<void> _copySummary(CountdownEvent event) async {
+diff --git a/lib/features/pet/application/pet_controller.dart b/lib/features/pet/application/pet_controller.dart
+index aff3bdd..075da62 100644
+--- a/lib/features/pet/application/pet_controller.dart
++++ b/lib/features/pet/application/pet_controller.dart
+@@ -14,11 +14,15 @@ class PetController extends ChangeNotifier {
+   final PetRepository repository;
+   final PetClock _clock;
+   Future<void> _writeQueue = Future<void>.value();
++  Future<void>? _initialization;
+   bool _isLoading = true;
+   bool _isDisposed = false;
++  String? _loadError;
+   PetCompanion _companion;
+ 
+   bool get isLoading => _isLoading;
++  bool get canWrite => !_isLoading && _loadError == null;
++  String? get loadError => _loadError;
+   PetCompanion get companion => _companion.withTimeDecay(_clock());
+ 
+   String get statusMessage {
+@@ -46,13 +50,29 @@ class PetController extends ChangeNotifier {
+       !_sameDay(companion.lastInviteAt, _clock());
+ 
+   Future<void> initialize() async {
++    final pending = _initialization;
++    if (pending != null) {
++      await pending;
++      return;
++    }
++
++    final completer = Completer<void>();
++    _initialization = completer.future;
++    _isLoading = true;
++    _loadError = null;
++    _notifySafely();
+     try {
+       _companion = await repository.load() ?? PetCompanion.starter(_clock());
+     } on Object {
+-      _companion = PetCompanion.starter(_clock());
++      // Do not replace a damaged or unreadable file with a fresh starter pet.
++      // Mutations stay blocked until a later load succeeds so the original
++      // bytes remain available for recovery.
++      _loadError = '宠物数据读取失败，已暂停保存以保护原文件。';
+     } finally {
+       _isLoading = false;
++      _initialization = null;
+       _notifySafely();
++      completer.complete();
+     }
+   }
+ 
+@@ -136,6 +156,13 @@ class PetController extends ChangeNotifier {
+ 
+   Future<void> _mutate(PetCompanion Function(PetCompanion) mutation) {
+     final operation = _writeQueue.then((_) async {
++      final pending = _initialization;
++      if (pending != null) {
++        await pending;
++      }
++      if (_loadError != null) {
++        throw const PetStorageUnavailableException();
++      }
+       final next = mutation(_companion);
+       // No-op mutations (duplicate check-in/reward, replayed completion) must
+       // not notify listeners or rewrite the persisted JSON file. Previously a
+@@ -143,9 +170,15 @@ class PetController extends ChangeNotifier {
+       if (identical(next, _companion)) {
+         return;
+       }
++      // Persist before exposing the new state. If the atomic save fails, the
++      // in-memory companion, listeners and the on-disk file all keep the old
++      // state, so retrying cannot double-charge coins or skip rewards.
++      await repository.save(next);
++      if (_isDisposed) {
++        return;
++      }
+       _companion = next;
+       _notifySafely();
+-      await repository.save(_companion);
+     });
+     _writeQueue = operation.catchError((Object _) {});
+     return operation;
+@@ -177,3 +210,10 @@ class PetInsufficientCoinsException implements Exception {
+   @override
+   String toString() => 'PetInsufficientCoinsException';
+ }
++
++class PetStorageUnavailableException implements Exception {
++  const PetStorageUnavailableException();
++
++  @override
++  String toString() => 'PetStorageUnavailableException';
++}
+diff --git a/lib/features/pet/data/pet_repository.dart b/lib/features/pet/data/pet_repository.dart
+index e40dee8..9b3fc81 100644
+--- a/lib/features/pet/data/pet_repository.dart
++++ b/lib/features/pet/data/pet_repository.dart
+@@ -11,47 +11,179 @@ abstract interface class PetRepository {
+   Future<void> save(PetCompanion companion);
+ }
+ 
++/// File-backed pet storage with the same atomic-write and backup guarantees
++/// as the main countdown repository.
++///
++/// The historical `pet-companion.v1.json` filename is kept intentionally so an
++/// upgrade never loses the user's companion. Versioning lives in the JSON
++/// payload (`schemaVersion: 2`); legacy schema versions 1 and files without a
++/// version marker remain readable.
+ class JsonFilePetRepository implements PetRepository {
+   JsonFilePetRepository({Future<Directory> Function()? directoryProvider})
+     : _directoryProvider =
+           directoryProvider ?? getCountdownApplicationSupportDirectory;
+ 
+   static const _fileName = 'pet-companion.v1.json';
++  static const _maximumSchemaVersion = 2;
+ 
+   final Future<Directory> Function() _directoryProvider;
+-  Future<void> _writeQueue = Future<void>.value();
++  Future<void> _operationQueue = Future<void>.value();
++  bool _primaryNeedsRecovery = false;
+ 
+   @override
+-  Future<PetCompanion?> load() async {
+-    await _writeQueue;
+-    final file = await _file();
+-    if (!await file.exists()) {
+-      return null;
++  Future<PetCompanion?> load() => _enqueue(_load);
++
++  @override
++  Future<void> save(PetCompanion companion) =>
++      _enqueue(() => _write(companion));
++
++  Future<T> _enqueue<T>(Future<T> Function() operation) {
++    final result = _operationQueue.then((_) => operation());
++    _operationQueue = result.then<void>(
++      (_) {},
++      onError: (Object _, StackTrace _) {},
++    );
++    return result;
++  }
++
++  Future<PetCompanion?> _load() async {
++    final files = await _files();
++    final recovered = await _recoverTemporary(files);
++    if (recovered != null) {
++      return recovered;
++    }
++
++    if (await files.primary.exists()) {
++      try {
++        final companion = await _read(files.primary);
++        _primaryNeedsRecovery = false;
++        return companion;
++      } on FormatException {
++        if (await files.backup.exists()) {
++          _primaryNeedsRecovery = true;
++          return _read(files.backup);
++        }
++        rethrow;
++      }
++    }
++
++    if (await files.backup.exists()) {
++      return _read(files.backup);
+     }
++    return null;
++  }
++
++  Future<void> _write(PetCompanion companion) async {
++    final files = await _files(createDirectory: true);
++    final payload = jsonEncode(companion.toJson());
++    await files.temporary.writeAsString(payload, flush: true);
++
+     try {
+-      final decoded = jsonDecode(await file.readAsString());
+-      if (decoded is! Map<String, dynamic>) {
+-        return null;
++      final persisted = await files.temporary.readAsString();
++      if (persisted != payload) {
++        throw const FileSystemException('Pet state verification failed.');
+       }
+-      return PetCompanion.fromJson(decoded);
+-    } on FormatException {
++      _decode(persisted);
++
++      if (await files.primary.exists()) {
++        if (_primaryNeedsRecovery) {
++          await files.primary.delete();
++        } else {
++          if (await files.backup.exists()) {
++            await files.backup.delete();
++          }
++          await files.primary.rename(files.backup.path);
++        }
++      }
++      await files.temporary.rename(files.primary.path);
++      _primaryNeedsRecovery = false;
++    } on Object {
++      try {
++        if (!await files.primary.exists() && await files.backup.exists()) {
++          await files.backup.copy(files.primary.path);
++        }
++      } on FileSystemException {
++        // Recovery from the .bak file remains available on the next load.
++      }
++      if (await files.temporary.exists()) {
++        try {
++          await files.temporary.delete();
++        } on FileSystemException {
++          // Preserve the original write failure.
++        }
++      }
++      rethrow;
++    }
++  }
++
++  Future<PetCompanion?> _recoverTemporary(_PetFiles files) async {
++    if (!await files.temporary.exists()) {
+       return null;
+-    } on FileSystemException {
++    }
++
++    final PetCompanion temporaryCompanion;
++    try {
++      temporaryCompanion = await _read(files.temporary);
++    } on FormatException {
+       return null;
+     }
++
++    if (await files.primary.exists()) {
++      var primaryIsValid = false;
++      try {
++        await _read(files.primary);
++        primaryIsValid = true;
++      } on FormatException {
++        // The valid temporary file supersedes a corrupt primary file.
++      }
++      if (primaryIsValid) {
++        if (await files.backup.exists()) {
++          await files.backup.delete();
++        }
++        await files.primary.rename(files.backup.path);
++      } else {
++        await files.primary.delete();
++      }
++    }
++
++    try {
++      await files.temporary.rename(files.primary.path);
++      _primaryNeedsRecovery = false;
++      return temporaryCompanion;
++    } on Object {
++      try {
++        if (!await files.primary.exists() && await files.backup.exists()) {
++          await files.backup.copy(files.primary.path);
++        }
++      } on FileSystemException {
++        // Recovery from the .bak file remains available on the next load.
++      }
++      rethrow;
++    }
+   }
+ 
+-  @override
+-  Future<void> save(PetCompanion companion) {
+-    final operation = _writeQueue.then((_) async {
+-      final file = await _file(createDirectory: true);
+-      await file.writeAsString(jsonEncode(companion.toJson()), flush: true);
+-    });
+-    _writeQueue = operation.catchError((Object _) {});
+-    return operation;
++  Future<PetCompanion> _read(File file) async {
++    return _decode(await file.readAsString());
+   }
+ 
+-  Future<File> _file({bool createDirectory = false}) async {
++  PetCompanion _decode(String source) {
++    final decoded = jsonDecode(source);
++    if (decoded is! Map<String, dynamic>) {
++      throw const FormatException('Pet companion data must be a JSON object.');
++    }
++    final schemaVersion = decoded['schemaVersion'];
++    if (schemaVersion != null &&
++        (schemaVersion is! int ||
++            schemaVersion < 1 ||
++            schemaVersion > _maximumSchemaVersion)) {
++      throw FormatException(
++        'Unsupported pet companion schema version: $schemaVersion',
++      );
++    }
++    return PetCompanion.fromJson(decoded);
++  }
++
++  Future<_PetFiles> _files({bool createDirectory = false}) async {
+     final root = await _directoryProvider();
+     final directory = Directory(
+       '${root.path}${Platform.pathSeparator}countdown_days',
+@@ -59,10 +191,27 @@ class JsonFilePetRepository implements PetRepository {
+     if (createDirectory) {
+       await directory.create(recursive: true);
+     }
+-    return File('${directory.path}${Platform.pathSeparator}$_fileName');
++    final primaryPath = '${directory.path}${Platform.pathSeparator}$_fileName';
++    return _PetFiles(
++      primary: File(primaryPath),
++      temporary: File('$primaryPath.tmp'),
++      backup: File('$primaryPath.bak'),
++    );
+   }
+ }
+ 
++class _PetFiles {
++  const _PetFiles({
++    required this.primary,
++    required this.temporary,
++    required this.backup,
++  });
++
++  final File primary;
++  final File temporary;
++  final File backup;
++}
++
+ class MemoryPetRepository implements PetRepository {
+   MemoryPetRepository({PetCompanion? initialCompanion})
+     : _companion = initialCompanion;
+diff --git a/lib/features/pet/domain/pet_companion.dart b/lib/features/pet/domain/pet_companion.dart
+index 34f9184..caf8bb1 100644
+--- a/lib/features/pet/domain/pet_companion.dart
++++ b/lib/features/pet/domain/pet_companion.dart
+@@ -151,12 +151,11 @@ class PetCompanion {
+     };
+     var level = current.level;
+     var experience = current.experience + adjustment.experience;
+-    while (experience >= level * 24) {
++    while (level < 999 && experience >= level * 24) {
+       experience -= level * 24;
+       level += 1;
+     }
+-    return PetCompanion(
+-      name: current.name,
++    return current.copyWith(
+       level: level,
+       experience: experience,
+       happiness: (current.happiness + adjustment.happiness)
+diff --git a/lib/features/pet/presentation/pet_companion_sheet.dart b/lib/features/pet/presentation/pet_companion_sheet.dart
+index 982af33..238613c 100644
+--- a/lib/features/pet/presentation/pet_companion_sheet.dart
++++ b/lib/features/pet/presentation/pet_companion_sheet.dart
+@@ -43,7 +43,9 @@ class PetCompanionSheet extends StatelessWidget {
+                         child: TextButton.icon(
+                           key: const ValueKey('rename-pet'),
+                           style: _transparentButtonStyle(),
+-                          onPressed: () => _rename(context, pet.name),
++                          onPressed: controller.canWrite
++                              ? () => _rename(context, pet.name)
++                              : null,
+                           icon: const Icon(Icons.edit_outlined, size: 18),
+                           label: const Text('改名'),
+                         ),
+@@ -59,6 +61,30 @@ class PetCompanionSheet extends StatelessWidget {
+                     color: theme.colorScheme.onSurfaceVariant,
+                   ),
+                 ),
++                if (controller.loadError != null) ...[
++                  const SizedBox(height: 10),
++                  Container(
++                    key: const ValueKey('pet-storage-error'),
++                    padding: const EdgeInsets.symmetric(
++                      horizontal: 12,
++                      vertical: 9,
++                    ),
++                    decoration: BoxDecoration(
++                      color: theme.colorScheme.errorContainer.withValues(
++                        alpha: 0.72,
++                      ),
++                      borderRadius: BorderRadius.circular(14),
++                    ),
++                    child: Text(
++                      controller.loadError!,
++                      textAlign: TextAlign.center,
++                      style: theme.textTheme.bodySmall?.copyWith(
++                        color: theme.colorScheme.onErrorContainer,
++                        fontWeight: FontWeight.w600,
++                      ),
++                    ),
++                  ),
++                ],
+                 const SizedBox(height: 14),
+                 JellyButton(
+                   borderRadius: BorderRadius.circular(999),
+@@ -73,10 +99,10 @@ class PetCompanionSheet extends StatelessWidget {
+                         splashColor: Colors.transparent,
+                         highlightColor: Colors.transparent,
+                         onTap:
+-                            controller.isLoading ||
++                            !controller.canWrite ||
+                                 !controller.canAfford(PetAction.play)
+                             ? null
+-                            : () => controller.careFor(PetAction.play),
++                            : () => _runCare(context, PetAction.play),
+                         child: SizedBox.square(
+                           dimension: 126,
+                           child: Center(
+@@ -153,10 +179,10 @@ class PetCompanionSheet extends StatelessWidget {
+                               key: ValueKey('pet-action-${action.name}'),
+                               style: _transparentButtonStyle(),
+                               onPressed:
+-                                  controller.isLoading ||
++                                  !controller.canWrite ||
+                                       !controller.canAfford(action)
+                                   ? null
+-                                  : () => controller.careFor(action),
++                                  : () => _runCare(context, action),
+                               icon: Icon(switch (action) {
+                                 PetAction.feed => Icons.restaurant_rounded,
+                                 PetAction.play => Icons.toys_rounded,
+@@ -184,7 +210,7 @@ class PetCompanionSheet extends StatelessWidget {
+                         child: TextButton.icon(
+                           key: const ValueKey('pet-check-in'),
+                           onPressed:
+-                              controller.isLoading || !controller.canCheckIn
++                              !controller.canWrite || !controller.canCheckIn
+                               ? null
+                               : () => _checkIn(context),
+                           icon: const Icon(
+@@ -202,7 +228,7 @@ class PetCompanionSheet extends StatelessWidget {
+                         child: TextButton.icon(
+                           key: const ValueKey('pet-invite-friend'),
+                           onPressed:
+-                              controller.isLoading || !controller.canClaimInvite
++                              !controller.canWrite || !controller.canClaimInvite
+                               ? null
+                               : () => _invite(context),
+                           icon: const Icon(
+@@ -299,32 +325,71 @@ class PetCompanionSheet extends StatelessWidget {
+       ),
+     );
+     nameController.dispose();
+-    if (result != null) {
++    if (result == null) {
++      return;
++    }
++    try {
+       await controller.rename(result);
++    } on Object catch (error) {
++      if (context.mounted) {
++        _showError(context, error);
++      }
++    }
++  }
++
++  Future<void> _runCare(BuildContext context, PetAction action) async {
++    try {
++      await controller.careFor(action);
++    } on Object catch (error) {
++      if (context.mounted) {
++        _showError(context, error);
++      }
+     }
+   }
+ 
+   Future<void> _checkIn(BuildContext context) async {
+-    final awarded = await controller.checkIn();
+-    if (context.mounted) {
+-      ScaffoldMessenger.of(context).showSnackBar(
+-        SnackBar(content: Text(awarded ? '签到成功，获得 10 积分。' : '今天已经签到过了。')),
+-      );
++    try {
++      final awarded = await controller.checkIn();
++      if (context.mounted) {
++        ScaffoldMessenger.of(context).showSnackBar(
++          SnackBar(content: Text(awarded ? '签到成功，获得 10 积分。' : '今天已经签到过了。')),
++        );
++      }
++    } on Object catch (error) {
++      if (context.mounted) {
++        _showError(context, error);
++      }
+     }
+   }
+ 
+   Future<void> _invite(BuildContext context) async {
+-    await Clipboard.setData(
+-      const ClipboardData(text: '来和我一起使用倒数日，陪电子宠物一起等待重要时刻。'),
+-    );
+-    final awarded = await controller.claimInviteReward();
+-    if (context.mounted) {
+-      ScaffoldMessenger.of(context).showSnackBar(
+-        SnackBar(content: Text(awarded ? '邀请文案已复制，获得 30 积分。' : '今天已经领取过邀请奖励。')),
++    try {
++      await Clipboard.setData(
++        const ClipboardData(text: '来和我一起使用倒数日，陪电子宠物一起等待重要时刻。'),
+       );
++      final awarded = await controller.claimInviteReward();
++      if (context.mounted) {
++        ScaffoldMessenger.of(context).showSnackBar(
++          SnackBar(
++            content: Text(awarded ? '邀请文案已复制，获得 30 积分。' : '今天已经领取过邀请奖励。'),
++          ),
++        );
++      }
++    } on Object catch (error) {
++      if (context.mounted) {
++        _showError(context, error);
++      }
+     }
+   }
+ 
++  void _showError(BuildContext context, Object error) {
++    final message = error is PetStorageUnavailableException
++        ? controller.loadError ?? '宠物数据暂时无法保存，请稍后重试。'
++        : '操作未保存，请稍后重试。';
++    ScaffoldMessenger.of(context)
++        .showSnackBar(SnackBar(content: Text(message)));
++  }
++
+   static ButtonStyle _transparentButtonStyle() {
+     return ButtonStyle(
+       backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+diff --git a/lib/features/pet/presentation/pet_desktop_overlay.dart b/lib/features/pet/presentation/pet_desktop_overlay.dart
+index 4c146f2..9b327a9 100644
+--- a/lib/features/pet/presentation/pet_desktop_overlay.dart
++++ b/lib/features/pet/presentation/pet_desktop_overlay.dart
+@@ -124,6 +124,30 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
+                 ),
+                 const SizedBox(height: 8),
+                 _CoinPill(coins: pet.coins, level: pet.level),
++                if (widget.controller.loadError != null) ...[
++                  const SizedBox(height: 8),
++                  Container(
++                    key: const ValueKey('pet-storage-error-desktop'),
++                    padding: const EdgeInsets.symmetric(
++                      horizontal: 10,
++                      vertical: 8,
++                    ),
++                    decoration: BoxDecoration(
++                      color: theme.colorScheme.errorContainer.withValues(
++                        alpha: 0.72,
++                      ),
++                      borderRadius: BorderRadius.circular(12),
++                    ),
++                    child: Text(
++                      widget.controller.loadError!,
++                      textAlign: TextAlign.center,
++                      style: theme.textTheme.bodySmall?.copyWith(
++                        color: theme.colorScheme.onErrorContainer,
++                        fontWeight: FontWeight.w600,
++                      ),
++                    ),
++                  ),
++                ],
+                 const SizedBox(height: 10),
+                 JellyButton(
+                   borderRadius: BorderRadius.circular(999),
+@@ -134,7 +158,7 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
+                       key: const ValueKey('pet-face'),
+                       customBorder: const CircleBorder(),
+                       onTap:
+-                          widget.controller.isLoading ||
++                          !widget.controller.canWrite ||
+                               !widget.controller.canAfford(PetAction.play)
+                           ? null
+                           : () => _care(PetAction.play),
+@@ -169,7 +193,9 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
+                     IconButton(
+                       key: const ValueKey('rename-pet-desktop'),
+                       tooltip: '改名',
+-                      onPressed: () => _rename(context, pet.name),
++                      onPressed: widget.controller.canWrite
++                          ? () => _rename(context, pet.name)
++                          : null,
+                       icon: const Icon(Icons.edit_outlined, size: 17),
+                     ),
+                   ],
+@@ -217,7 +243,9 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
+                         label: widget.controller.canCheckIn
+                             ? '签到 +10'
+                             : '今日已签到',
+-                        enabled: widget.controller.canCheckIn,
++                        enabled:
++                            widget.controller.canWrite &&
++                            widget.controller.canCheckIn,
+                         onPressed: _checkIn,
+                       ),
+                     ),
+@@ -229,7 +257,9 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
+                         label: widget.controller.canClaimInvite
+                             ? '邀请 +30'
+                             : '邀请已达上限',
+-                        enabled: widget.controller.canClaimInvite,
++                        enabled:
++                            widget.controller.canWrite &&
++                            widget.controller.canClaimInvite,
+                         onPressed: _invite,
+                       ),
+                     ),
+@@ -244,13 +274,14 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
+   }
+ 
+   Widget _actionButton(PetAction action, PetCompanion pet) {
+-    final affordable = widget.controller.canAfford(action);
++    final enabled =
++        widget.controller.canWrite && widget.controller.canAfford(action);
+     final cost = action.coinCost == 0 ? '免费' : '${action.coinCost}积分';
+     return JellyButton(
+       child: LiquidGlassCapsule(
+         child: TextButton.icon(
+           key: ValueKey('pet-action-${action.name}'),
+-          onPressed: affordable ? () => _care(action) : null,
++          onPressed: enabled ? () => _care(action) : null,
+           icon: Icon(switch (action) {
+             PetAction.feed => Icons.restaurant_rounded,
+             PetAction.play => Icons.toys_rounded,
+@@ -286,22 +317,32 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
+       await widget.controller.careFor(action);
+     } on PetInsufficientCoinsException {
+       _message('积分不足：请先签到、邀请好友或创建倒数日。');
++    } on PetStorageUnavailableException {
++      _message(widget.controller.loadError ?? '宠物数据暂时无法保存，请稍后重试。');
+     } on Object {
+       _message('宠物操作没有保存成功，请重试。');
+     }
+   }
+ 
+   Future<void> _checkIn() async {
+-    final awarded = await widget.controller.checkIn();
+-    _message(awarded ? '签到成功，获得 10 积分。' : '今天已经签到过了。');
++    try {
++      final awarded = await widget.controller.checkIn();
++      _message(awarded ? '签到成功，获得 10 积分。' : '今天已经签到过了。');
++    } on Object catch (error) {
++      _message(_errorMessage(error));
++    }
+   }
+ 
+   Future<void> _invite() async {
+-    await Clipboard.setData(
+-      const ClipboardData(text: '来和我一起使用倒数日，陪电子宠物一起等待重要时刻。'),
+-    );
+-    final awarded = await widget.controller.claimInviteReward();
+-    _message(awarded ? '邀请文案已复制，获得 30 积分。' : '今天已经领取过邀请奖励。');
++    try {
++      await Clipboard.setData(
++        const ClipboardData(text: '来和我一起使用倒数日，陪电子宠物一起等待重要时刻。'),
++      );
++      final awarded = await widget.controller.claimInviteReward();
++      _message(awarded ? '邀请文案已复制，获得 30 积分。' : '今天已经领取过邀请奖励。');
++    } on Object catch (error) {
++      _message(_errorMessage(error));
++    }
+   }
+ 
+   Future<void> _rename(BuildContext context, String currentName) async {
+@@ -330,11 +371,22 @@ class _PetDesktopOverlayState extends State<PetDesktopOverlay> {
+       ),
+     );
+     input.dispose();
+-    if (result != null) {
++    if (result == null) {
++      return;
++    }
++    try {
+       await widget.controller.rename(result);
++    } on Object catch (error) {
++      _message(_errorMessage(error));
+     }
+   }
+ 
++  String _errorMessage(Object error) {
++    return error is PetStorageUnavailableException
++        ? widget.controller.loadError ?? '宠物数据暂时无法保存，请稍后重试。'
++        : '宠物操作没有保存成功，请重试。';
++  }
++
+   void _message(String message) {
+     if (!mounted) {
+       return;
+diff --git a/test/features/pet/application/pet_controller_test.dart b/test/features/pet/application/pet_controller_test.dart
+index 831a043..c4252c9 100644
+--- a/test/features/pet/application/pet_controller_test.dart
++++ b/test/features/pet/application/pet_controller_test.dart
+@@ -1,3 +1,6 @@
++import 'dart:async';
++import 'dart:io';
++
+ import 'package:countdown_days/features/pet/application/pet_controller.dart';
+ import 'package:countdown_days/features/pet/data/pet_repository.dart';
+ import 'package:countdown_days/features/pet/domain/pet_companion.dart';
+@@ -85,6 +88,114 @@ void main() {
+       expect(repository.saveCount, savesAfterCheckIn);
+     },
+   );
++
++  test('caring for the pet preserves reward and progression fields', () async {
++    final now = DateTime(2026, 8, 21, 9);
++    final lastCheckIn = DateTime(2026, 8, 20, 8);
++    final lastInvite = DateTime(2026, 8, 19, 8);
++    final repository = MemoryPetRepository(
++      initialCompanion: PetCompanion.starter(now).copyWith(
++        coins: 80,
++        createdCountdownRewards: 4,
++        completedCountdownIds: const ['done-1', 'done-2'],
++        inviteRewardCount: 3,
++        lastCheckInAt: lastCheckIn,
++        lastInviteAt: lastInvite,
++      ),
++    );
++    final controller = PetController(repository: repository, clock: () => now);
++    await controller.initialize();
++
++    await controller.careFor(PetAction.play);
++
++    final pet = controller.companion;
++    expect(pet.createdCountdownRewards, 4);
++    expect(pet.completedCountdownIds, const ['done-1', 'done-2']);
++    expect(pet.inviteRewardCount, 3);
++    expect(pet.lastCheckInAt, lastCheckIn);
++    expect(pet.lastInviteAt, lastInvite);
++    final restored = await repository.load();
++    expect(restored!.createdCountdownRewards, 4);
++    expect(restored.completedCountdownIds, const ['done-1', 'done-2']);
++    expect(restored.inviteRewardCount, 3);
++  });
++
++  test('failed save keeps the previous pet state and retries safely', () async {
++    var now = DateTime(2026, 8, 21, 9);
++    final repository = _FlakyPetRepository(failNextSaves: 2);
++    final controller = PetController(repository: repository, clock: () => now);
++    await controller.initialize();
++
++    final before = controller.companion;
++    await expectLater(
++      controller.checkIn(),
++      throwsA(isA<FileSystemException>()),
++    );
++    expect(controller.companion.coins, before.coins);
++    expect(controller.companion.lastCheckInAt, before.lastCheckInAt);
++    expect(await repository.load(), isNull);
++
++    await expectLater(
++      controller.rewardForCountdownCompletion('done-1'),
++      throwsA(isA<FileSystemException>()),
++    );
++    expect(controller.companion.completedCountdownIds, isEmpty);
++    expect(controller.companion.coins, before.coins);
++
++    expect(await controller.checkIn(), isTrue);
++    expect(controller.companion.coins, before.coins + 10);
++    expect(controller.companion.lastCheckInAt, now);
++  });
++
++  test('load failure blocks writes instead of overwriting the file', () async {
++    final repository = _FailingLoadPetRepository();
++    final controller = PetController(
++      repository: repository,
++      clock: () => DateTime(2026, 8, 21, 9),
++    );
++
++    await controller.initialize();
++
++    expect(controller.isLoading, isFalse);
++    expect(controller.canWrite, isFalse);
++    expect(controller.loadError, isNotNull);
++    await expectLater(
++      controller.checkIn(),
++      throwsA(isA<PetStorageUnavailableException>()),
++    );
++    await expectLater(
++      controller.careFor(PetAction.play),
++      throwsA(isA<PetStorageUnavailableException>()),
++    );
++    expect(repository.saveCount, 0);
++  });
++
++  test('mutations wait for an in-flight startup load', () async {
++    final now = DateTime(2026, 8, 21, 9);
++    final loadCompleter = Completer<PetCompanion?>();
++    final repository = _ManualLoadPetRepository(loadCompleter.future);
++    final controller = PetController(repository: repository, clock: () => now);
++
++    final initialization = controller.initialize();
++    final checkIn = controller.checkIn();
++    await Future<void>.delayed(Duration.zero);
++    expect(repository.saveCount, 0);
++    expect(controller.isLoading, isTrue);
++
++    loadCompleter.complete(
++      PetCompanion.starter(now).copyWith(coins: 100, name: '旧宠物'),
++    );
++    await initialization;
++    expect(await checkIn, isTrue);
++    expect(controller.companion.name, '旧宠物');
++    expect(controller.companion.coins, 110);
++    expect(repository.saveCount, 1);
++
++    final secondInitialize = controller.initialize();
++    final concurrentInitialize = controller.initialize();
++    await Future.wait([secondInitialize, concurrentInitialize]);
++    expect(controller.companion.coins, 110);
++  });
+ }
+ 
+ class _CountingPetRepository implements PetRepository {
+@@ -100,3 +211,60 @@ class _CountingPetRepository implements PetRepository {
+     _companion = companion;
+   }
+ }
++
++class _FlakyPetRepository implements PetRepository {
++  _FlakyPetRepository({required this.failNextSaves});
++
++  int failNextSaves;
++  PetCompanion? _companion;
++
++  @override
++  Future<PetCompanion?> load() async => _companion;
++
++  @override
++  Future<void> save(PetCompanion companion) async {
++    if (failNextSaves > 0) {
++      failNextSaves--;
++      throw const FileSystemException('simulated pet save failure');
++    }
++    _companion = companion;
++  }
++}
++
++class _FailingLoadPetRepository implements PetRepository {
++  int saveCount = 0;
++
++  @override
++  Future<PetCompanion?> load() async {
++    throw const FormatException('corrupt pet data');
++  }
++
++  @override
++  Future<void> save(PetCompanion companion) async {
++    saveCount++;
++  }
++}
++
++class _ManualLoadPetRepository implements PetRepository {
++  _ManualLoadPetRepository(this._firstLoad);
++
++  final Future<PetCompanion?> _firstLoad;
++  bool _firstLoadConsumed = false;
++  int saveCount = 0;
++  PetCompanion? _saved;
++
++  @override
++  Future<PetCompanion?> load() {
++    if (!_firstLoadConsumed) {
++      _firstLoadConsumed = true;
++      return _firstLoad;
++    }
++    return Future<PetCompanion?>.value(_saved);
++  }
++
++  @override
++  Future<void> save(PetCompanion companion) async {
++    saveCount++;
++    _saved = companion;
++  }
++}
+diff --git a/test/features/pet/data/pet_repository_test.dart b/test/features/pet/data/pet_repository_test.dart
+index 6703868..8dbf876 100644
+--- a/test/features/pet/data/pet_repository_test.dart
++++ b/test/features/pet/data/pet_repository_test.dart
+@@ -1,3 +1,4 @@
++import 'dart:convert';
+ import 'dart:io';
+ 
+ import 'package:countdown_days/features/pet/data/pet_repository.dart';
+@@ -5,29 +6,128 @@ import 'package:countdown_days/features/pet/domain/pet_companion.dart';
+ import 'package:flutter_test/flutter_test.dart';
+ 
+ void main() {
++  late Directory root;
++
++  setUp(() async {
++    root = await Directory.systemTemp.createTemp('countdown-pet-test-');
++  });
++
++  tearDown(() async {
++    if (await root.exists()) {
++      await root.delete(recursive: true);
++    }
++  });
++
++  JsonFilePetRepository newRepository() {
++    return JsonFilePetRepository(directoryProvider: () async => root);
++  }
++
++  File primaryFile() => File(
++    '${root.path}${Platform.pathSeparator}countdown_days'
++    '${Platform.pathSeparator}pet-companion.v1.json',
++  );
++
++  File backupFile() => File('${primaryFile().path}.bak');
++
++  File temporaryFile() => File('${primaryFile().path}.tmp');
++
+   test('persists and reloads the pet companion', () async {
+-    final root = await Directory.systemTemp.createTemp('countdown-pet-test-');
+-    addTearDown(() async {
+-      if (await root.exists()) {
+-        await root.delete(recursive: true);
+-      }
+-    });
+-    final repository = JsonFilePetRepository(
+-      directoryProvider: () async => root,
+-    );
++    final repository = newRepository();
+     final companion = PetCompanion.starter(DateTime(2026, 8, 21))
+         .caredFor(PetAction.feed, DateTime(2026, 8, 21, 9));
+ 
+     expect(await repository.load(), isNull);
+     await repository.save(companion);
+ 
+-    final restored = await JsonFilePetRepository(
+-      directoryProvider: () async => root,
+-    ).load();
++    final restored = await newRepository().load();
+     expect(restored, isNotNull);
+     expect(restored!.name, companion.name);
+     expect(restored.level, companion.level);
+     expect(restored.energy, companion.energy);
+     expect(restored.lastAction, PetAction.feed);
++    expect(await temporaryFile().exists(), isFalse);
++  });
++
++  test('keeps a backup and recovers it when primary json is corrupt', () async {
++    final repository = newRepository();
++    final first = PetCompanion.starter(DateTime(2026, 8, 21))
++        .copyWith(name: '第一版', coins: 120);
++    final second = first.copyWith(name: '第二版', coins: 240);
++
++    await repository.save(first);
++    await repository.save(second);
++    expect(await backupFile().exists(), isTrue);
++    expect(jsonDecode(await backupFile().readAsString())['name'], '第一版');
++
++    await primaryFile().writeAsString('{broken json', flush: true);
++
++    final recovered = await newRepository().load();
++    expect(recovered, isNotNull);
++    expect(recovered!.name, '第一版');
++    expect(recovered.coins, 120);
++
++    final third = first.copyWith(name: '恢复后的第三版', coins: 360);
++    await repository.save(third);
++    final reloaded = await newRepository().load();
++    expect(reloaded!.name, '恢复后的第三版');
++    expect(reloaded.coins, 360);
+   });
++
++  test('recovers a valid temporary file after an abrupt exit', () async {
++    final repository = newRepository();
++    final primary = PetCompanion.starter(DateTime(2026, 8, 21))
++        .copyWith(name: '落盘版本', coins: 50);
++    final pending = primary.copyWith(name: '崩溃前临时版本', coins: 321);
++    await repository.save(primary);
++    await primaryFile().parent.create(recursive: true);
++    await temporaryFile().writeAsString(jsonEncode(pending.toJson()));
++
++    final recovered = await newRepository().load();
++
++    expect(recovered, isNotNull);
++    expect(recovered!.name, '崩溃前临时版本');
++    expect(recovered.coins, 321);
++    expect(await temporaryFile().exists(), isFalse);
++    expect(await primaryFile().exists(), isTrue);
++    expect(jsonDecode(await backupFile().readAsString())['name'], '落盘版本');
++  });
++
++  test('accepts legacy versions and rejects unknown schema versions', () async {
++    final repository = newRepository();
++    final companion = PetCompanion.starter(DateTime(2026, 8, 21));
++    await primaryFile().parent.create(recursive: true);
++
++    final schemaV1 = companion.toJson()..['schemaVersion'] = 1;
++    await primaryFile().writeAsString(jsonEncode(schemaV1));
++    expect((await repository.load())!.name, companion.name);
++
++    final legacyWithoutVersion = companion.toJson()..remove('schemaVersion');
++    await primaryFile().writeAsString(jsonEncode(legacyWithoutVersion));
++    expect((await repository.load())!.name, companion.name);
++
++    final futureVersion = companion.toJson()..['schemaVersion'] = 99;
++    await primaryFile().writeAsString(jsonEncode(futureVersion));
++    await expectLater(repository.load(), throwsA(isA<FormatException>()));
++  });
++
++  test(
++    'serializes concurrent loads and saves without corrupting state',
++    () async {
++      final repository = newRepository();
++      final companion = PetCompanion.starter(DateTime(2026, 8, 21))
++          .copyWith(coins: 10);
++
++      final results = await Future.wait<Object?>([
++        for (var index = 0; index < 5; index++) ...[
++          repository.save(companion.copyWith(coins: index * 10)),
++          repository.load(),
++        ],
++      ]);
++      expect(results.whereType<PetCompanion>(), isNotEmpty);
++      final restored = await newRepository().load();
++      expect(restored, isNotNull);
++      expect(restored!.coins, 40);
++      expect(await temporaryFile().exists(), isFalse);
++    },
++  );
+ }
+diff --git a/test/features/pet/presentation/pet_error_handling_test.dart b/test/features/pet/presentation/pet_error_handling_test.dart
+new file mode 100644
+index 0000000..b45a888
+--- /dev/null
++++ b/test/features/pet/presentation/pet_error_handling_test.dart
+@@ -0,0 +1,235 @@
++import 'dart:async';
++import 'dart:io';
++
++import 'package:countdown_days/app/app.dart';
++import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
++import 'package:countdown_days/features/pet/application/pet_controller.dart';
++import 'package:countdown_days/features/pet/data/pet_repository.dart';
++import 'package:countdown_days/features/pet/domain/pet_companion.dart';
++import 'package:countdown_days/features/pet/presentation/pet_companion_sheet.dart';
++import 'package:countdown_days/features/pet/presentation/pet_desktop_overlay.dart';
++import 'package:flutter/material.dart';
++import 'package:flutter_test/flutter_test.dart';
++
++void main() {
++  testWidgets('companion sheet shows load errors and disables mutations', (
++    tester,
++  ) async {
++    final controller = PetController(
++      repository: _LoadFailingPetRepository(),
++      clock: () => DateTime(2026, 8, 21, 9),
++    );
++    await controller.initialize();
++
++    await tester.pumpWidget(
++      MaterialApp(
++        home: Scaffold(body: PetCompanionSheet(controller: controller)),
++      ),
++    );
++    await tester.pump();
++
++    expect(find.byKey(const ValueKey('pet-storage-error')), findsOneWidget);
++    expect(find.text(controller.loadError!), findsOneWidget);
++    expect(
++      tester
++          .widget<TextButton>(find.byKey(const ValueKey('pet-check-in')))
++          .onPressed,
++      isNull,
++    );
++    expect(
++      tester
++          .widget<TextButton>(find.byKey(const ValueKey('pet-invite-friend')))
++          .onPressed,
++      isNull,
++    );
++    expect(
++      tester
++          .widget<FilledButton>(find.byKey(const ValueKey('pet-action-feed')))
++          .onPressed,
++      isNull,
++    );
++    expect(tester.takeException(), isNull);
++  });
++
++  testWidgets('companion sheet reports save failures without changing coins', (
++    tester,
++  ) async {
++    final repository = _SaveFailingPetRepository();
++    final controller = PetController(
++      repository: repository,
++      clock: () => DateTime(2026, 8, 21, 9),
++    );
++    await controller.initialize();
++
++    await tester.pumpWidget(
++      MaterialApp(
++        home: Scaffold(body: PetCompanionSheet(controller: controller)),
++      ),
++    );
++    await tester.pump();
++
++    final coinsBefore = controller.companion.coins;
++    await tester.tap(find.byKey(const ValueKey('pet-check-in')));
++    await tester.pumpAndSettle();
++
++    expect(repository.saves, 1);
++    expect(controller.companion.coins, coinsBefore);
++    expect(find.text('操作未保存，请稍后重试。'), findsOneWidget);
++    expect(tester.takeException(), isNull);
++  });
++
++  testWidgets('desktop overlay reports save failures and keeps old state', (
++    tester,
++  ) async {
++    await tester.binding.setSurfaceSize(const Size(1000, 900));
++    addTearDown(() => tester.binding.setSurfaceSize(null));
++    final repository = _SaveFailingPetRepository();
++    final controller = PetController(
++      repository: repository,
++      clock: () => DateTime(2026, 8, 21, 9),
++    );
++    await controller.initialize();
++
++    await tester.pumpWidget(
++      MaterialApp(
++        home: Scaffold(
++          body: PetDesktopOverlay(controller: controller, onClose: () {}),
++        ),
++      ),
++    );
++    await tester.pump();
++
++    final coinsBefore = controller.companion.coins;
++    await tester.tap(find.byKey(const ValueKey('pet-check-in')));
++    await tester.pumpAndSettle();
++
++    expect(repository.saves, 1);
++    expect(controller.companion.coins, coinsBefore);
++    expect(find.text('宠物操作没有保存成功，请重试。'), findsOneWidget);
++    expect(tester.takeException(), isNull);
++  });
++
++  testWidgets('desktop overlay disables actions while pet data is loading', (
++    tester,
++  ) async {
++    await tester.binding.setSurfaceSize(const Size(1000, 900));
++    addTearDown(() => tester.binding.setSurfaceSize(null));
++    final loadCompleter = Completer<PetCompanion?>();
++    final repository = _PendingLoadPetRepository(loadCompleter.future);
++    final controller = PetController(
++      repository: repository,
++      clock: () => DateTime(2026, 8, 21, 9),
++    );
++    unawaited(controller.initialize());
++
++    await tester.pumpWidget(
++      MaterialApp(
++        home: Scaffold(
++          body: PetDesktopOverlay(controller: controller, onClose: () {}),
++        ),
++      ),
++    );
++    await tester.pump();
++
++    expect(
++      tester
++          .widget<TextButton>(find.byKey(const ValueKey('pet-action-feed')))
++          .onPressed,
++      isNull,
++    );
++    expect(
++      tester
++          .widget<TextButton>(find.byKey(const ValueKey('pet-check-in')))
++          .onPressed,
++      isNull,
++    );
++    expect(
++      tester
++          .widget<IconButton>(find.byKey(const ValueKey('rename-pet-desktop')))
++          .onPressed,
++      isNull,
++    );
++
++    loadCompleter.complete(null);
++    await tester.pumpAndSettle();
++
++    expect(
++      tester
++          .widget<TextButton>(find.byKey(const ValueKey('pet-action-feed')))
++          .onPressed,
++      isNotNull,
++    );
++    expect(controller.isLoading, isFalse);
++    controller.dispose();
++    await tester.pumpWidget(const SizedBox.shrink());
++  });
++
++  testWidgets('countdown creation succeeds when the pet reward cannot save', (
++    tester,
++  ) async {
++    final events = MemoryCountdownRepository(initialEvents: const []);
++    final pets = _SaveFailingPetRepository();
++
++    await tester.pumpWidget(
++      App(
++        now: DateTime(2026, 8, 21, 9),
++        repository: events,
++        petRepository: pets,
++      ),
++    );
++    await tester.pumpAndSettle();
++
++    await tester.tap(find.byKey(const ValueKey('create-countdown')));
++    await tester.pumpAndSettle();
++    await tester.enterText(
++      find.byKey(const ValueKey('countdown-title')),
++      '宠物奖励失败仍创建',
++    );
++    await tester.tap(find.byKey(const ValueKey('save-countdown')));
++    await tester.pumpAndSettle();
++
++    final stored = await events.load();
++    expect(stored, hasLength(1));
++    expect(stored!.single.title, '宠物奖励失败仍创建');
++    expect(pets.saves, 1);
++    expect(find.text('倒数日已创建'), findsOneWidget);
++    expect(find.text('操作失败，请重试'), findsNothing);
++    expect(tester.takeException(), isNull);
++    await tester.pumpWidget(const SizedBox.shrink());
++  });
++}
++
++class _LoadFailingPetRepository implements PetRepository {
++  @override
++  Future<PetCompanion?> load() async {
++    throw const FormatException('corrupt pet data');
++  }
++
++  @override
++  Future<void> save(PetCompanion companion) async {}
++}
++
++class _SaveFailingPetRepository implements PetRepository {
++  int saves = 0;
++
++  @override
++  Future<PetCompanion?> load() async => null;
++
++  @override
++  Future<void> save(PetCompanion companion) async {
++    saves++;
++    throw const FileSystemException('simulated pet save failure');
++  }
++}
++
++class _PendingLoadPetRepository implements PetRepository {
++  _PendingLoadPetRepository(this._loadResult);
++
++  final Future<PetCompanion?> _loadResult;
++
++  @override
++  Future<PetCompanion?> load() => _loadResult;
++
++  @override
++  Future<void> save(PetCompanion companion) async {}
++}
+-- 
+2.34.1
+
+
+From 7699470f1c86cfefdd56e2adcd7d9e7d99603a42 Mon Sep 17 00:00:00 2001
+From: hailingudhhd-arch <hailingudhhd-arch@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 00:29:44 +0800
+Subject: [PATCH 2/3] Harden import timezone handling, media IDs, and staging
+ cleanup
+
+---
+ .../application/countdown_controller.dart     |  16 +-
+ .../countdowns/data/countdown_exchange.dart   |   2 +-
+ .../countdowns/data/cover_image_store.dart    |   4 +
+ lib/features/countdowns/data/full_backup.dart | 193 ++++++++++--------
+ .../countdowns/domain/countdown_event.dart    | 141 +++++++++++--
+ macos/Runner/DebugProfile.entitlements        |   2 +-
+ macos/Runner/Release.entitlements             |   2 +-
+ .../countdown_controller_test.dart            |  57 ++++++
+ .../data/countdown_exchange_test.dart         |  32 +++
+ .../data/cover_image_store_test.dart          |  38 ++++
+ .../countdowns/data/full_backup_test.dart     |  44 ++++
+ .../domain/countdown_event_test.dart          |  78 +++++++
+ 12 files changed, 493 insertions(+), 116 deletions(-)
+
+diff --git a/lib/features/countdowns/application/countdown_controller.dart b/lib/features/countdowns/application/countdown_controller.dart
+index 80d6bed..4ddd047 100644
+--- a/lib/features/countdowns/application/countdown_controller.dart
++++ b/lib/features/countdowns/application/countdown_controller.dart
+@@ -160,14 +160,14 @@ class CountdownController extends ChangeNotifier {
+         final id = _nextId(createdAt);
+         if (coverBytes != null) {
+           newCoverPath = await coverImageStore.save(
+-            eventId: _nextCoverStorageId(id),
++            eventId: _nextCoverStorageId(),
+             bytes: coverBytes,
+             extension: coverExtension!,
+           );
+         }
+         if (soundBytes != null) {
+           newSoundPath = await audioFileStore.save(
+-            eventId: _nextSoundStorageId(id),
++            eventId: _nextSoundStorageId(),
+             bytes: soundBytes,
+             extension: soundExtension!,
+           );
+@@ -235,14 +235,14 @@ class CountdownController extends ChangeNotifier {
+         oldSoundPath = events[index].soundPath;
+         if (coverBytes != null) {
+           newCoverPath = await coverImageStore.save(
+-            eventId: _nextCoverStorageId(event.id),
++            eventId: _nextCoverStorageId(),
+             bytes: coverBytes,
+             extension: coverExtension!,
+           );
+         }
+         if (soundBytes != null) {
+           newSoundPath = await audioFileStore.save(
+-            eventId: _nextSoundStorageId(event.id),
++            eventId: _nextSoundStorageId(),
+             bytes: soundBytes,
+             extension: soundExtension!,
+           );
+@@ -625,16 +625,16 @@ class CountdownController extends ChangeNotifier {
+     return candidate;
+   }
+ 
+-  String _nextCoverStorageId(String eventId) {
++  String _nextCoverStorageId() {
+     _coverSequence += 1;
+     final timestamp = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+-    return '${eventId}_cover_${timestamp}_$_coverSequence';
++    return 'media_${timestamp}_cover_$_coverSequence';
+   }
+ 
+-  String _nextSoundStorageId(String eventId) {
++  String _nextSoundStorageId() {
+     _coverSequence += 1;
+     final timestamp = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+-    return '${eventId}_sound_${timestamp}_$_coverSequence';
++    return 'media_${timestamp}_sound_$_coverSequence';
+   }
+ 
+   static void _validateCoverInput({
+diff --git a/lib/features/countdowns/data/countdown_exchange.dart b/lib/features/countdowns/data/countdown_exchange.dart
+index 9a9cba3..e5f390f 100644
+--- a/lib/features/countdowns/data/countdown_exchange.dart
++++ b/lib/features/countdowns/data/countdown_exchange.dart
+@@ -290,7 +290,7 @@ class CountdownExchange {
+ 
+       final CountdownEvent parsed;
+       try {
+-        parsed = CountdownEvent.fromJson(rawEvent);
++        parsed = CountdownEvent.fromImportedJson(rawEvent);
+       } on FormatException catch (error) {
+         errors.add(
+           CountdownImportIssue(
+diff --git a/lib/features/countdowns/data/cover_image_store.dart b/lib/features/countdowns/data/cover_image_store.dart
+index 9cfa1e2..0529d1f 100644
+--- a/lib/features/countdowns/data/cover_image_store.dart
++++ b/lib/features/countdowns/data/cover_image_store.dart
+@@ -29,6 +29,8 @@ const Set<String> allowedCoverImageExtensions = <String>{
+   'bmp',
+ };
+ 
++const int maximumCoverBytes = 10 * 1024 * 1024;
++
+ class FileCoverImageStore implements CoverImageStore {
+   FileCoverImageStore({CoverImageDirectoryProvider? directoryProvider})
+     : _store = ManagedFileStore(
+@@ -37,6 +39,7 @@ class FileCoverImageStore implements CoverImageStore {
+         subdirectory: 'covers',
+         allowedExtensions: allowedCoverImageExtensions,
+         label: 'Cover',
++        maximumBytes: maximumCoverBytes,
+       );
+ 
+   final ManagedFileStore _store;
+@@ -68,6 +71,7 @@ class MemoryCoverImageStore implements CoverImageStore {
+     root: _root,
+     allowedExtensions: allowedCoverImageExtensions,
+     label: 'Cover',
++    maximumBytes: maximumCoverBytes,
+   );
+ 
+   Map<String, Uint8List> get images => _store.bytesByPath;
+diff --git a/lib/features/countdowns/data/full_backup.dart b/lib/features/countdowns/data/full_backup.dart
+index 0cad7e3..331cc5f 100644
+--- a/lib/features/countdowns/data/full_backup.dart
++++ b/lib/features/countdowns/data/full_backup.dart
+@@ -1230,105 +1230,118 @@ class FullBackupService {
+     );
+     await stagingDirectory.create(recursive: true);
+ 
+-    final coverAssets =
+-        '${stagingDirectory.path}${Platform.pathSeparator}assets'
+-        '${Platform.pathSeparator}covers';
+-    final audioAssets =
+-        '${stagingDirectory.path}${Platform.pathSeparator}assets'
+-        '${Platform.pathSeparator}audio';
+-    await Directory(coverAssets).create(recursive: true);
+-    await Directory(audioAssets).create(recursive: true);
+-
+-    final stagedCoverPaths = <String, String>{};
+-    for (final entry in archive.coverFiles.entries) {
+-      final fileName = entry.key.substring('assets/covers/'.length);
+-      final stagedPath = '$coverAssets${Platform.pathSeparator}$fileName';
+-      final file = File(stagedPath);
+-      await file.writeAsBytes(entry.value, flush: true);
+-      if ((await file.length()) != entry.value.length) {
+-        throw FullBackupException('写入封面暂存文件失败：${entry.key}');
++    try {
++      final coverAssets =
++          '${stagingDirectory.path}${Platform.pathSeparator}assets'
++          '${Platform.pathSeparator}covers';
++      final audioAssets =
++          '${stagingDirectory.path}${Platform.pathSeparator}assets'
++          '${Platform.pathSeparator}audio';
++      await Directory(coverAssets).create(recursive: true);
++      await Directory(audioAssets).create(recursive: true);
++
++      final stagedCoverPaths = <String, String>{};
++      for (final entry in archive.coverFiles.entries) {
++        final fileName = entry.key.substring('assets/covers/'.length);
++        final stagedPath = '$coverAssets${Platform.pathSeparator}$fileName';
++        final file = File(stagedPath);
++        await file.writeAsBytes(entry.value, flush: true);
++        if ((await file.length()) != entry.value.length) {
++          throw FullBackupException('写入封面暂存文件失败：${entry.key}');
++        }
++        stagedCoverPaths[entry.key] = stagedPath;
+       }
+-      stagedCoverPaths[entry.key] = stagedPath;
+-    }
+-    final stagedAudioPaths = <String, String>{};
+-    for (final entry in archive.audioFiles.entries) {
+-      final fileName = entry.key.substring('assets/audio/'.length);
+-      final stagedPath = '$audioAssets${Platform.pathSeparator}$fileName';
+-      final file = File(stagedPath);
+-      await file.writeAsBytes(entry.value, flush: true);
+-      if ((await file.length()) != entry.value.length) {
+-        throw FullBackupException('写入音频暂存文件失败：${entry.key}');
++      final stagedAudioPaths = <String, String>{};
++      for (final entry in archive.audioFiles.entries) {
++        final fileName = entry.key.substring('assets/audio/'.length);
++        final stagedPath = '$audioAssets${Platform.pathSeparator}$fileName';
++        final file = File(stagedPath);
++        await file.writeAsBytes(entry.value, flush: true);
++        if ((await file.length()) != entry.value.length) {
++          throw FullBackupException('写入音频暂存文件失败：${entry.key}');
++        }
++        stagedAudioPaths[entry.key] = stagedPath;
+       }
+-      stagedAudioPaths[entry.key] = stagedPath;
+-    }
+ 
+-    final referencedCoverPaths = <String>{};
+-    final referencedAudioPaths = <String>{};
+-    for (final event in eventsToImport) {
+-      final coverPath = event.coverImagePath;
+-      if (coverPath != null && coverPath.isNotEmpty) {
+-        referencedCoverPaths.add(coverPath);
++      final referencedCoverPaths = <String>{};
++      final referencedAudioPaths = <String>{};
++      for (final event in eventsToImport) {
++        final coverPath = event.coverImagePath;
++        if (coverPath != null && coverPath.isNotEmpty) {
++          referencedCoverPaths.add(coverPath);
++        }
++        final soundPath = event.soundPath;
++        if (soundPath != null && soundPath.isNotEmpty) {
++          referencedAudioPaths.add(soundPath);
++        }
+       }
+-      final soundPath = event.soundPath;
+-      if (soundPath != null && soundPath.isNotEmpty) {
+-        referencedAudioPaths.add(soundPath);
++      final sortedCoverRefs = referencedCoverPaths.toList()..sort();
++      final sortedAudioRefs = referencedAudioPaths.toList()..sort();
++      final coversDirectory =
++          '${workspace.path}${Platform.pathSeparator}covers';
++      final soundsDirectory =
++          '${workspace.path}${Platform.pathSeparator}sounds';
++
++      final resources = <_PlannedResource>[];
++      var coverIndex = 0;
++      for (final archivePath in sortedCoverRefs) {
++        coverIndex += 1;
++        final stagedPath = stagedCoverPaths[archivePath];
++        if (stagedPath == null) {
++          throw FullBackupException('备份包缺少引用的封面资源：$archivePath');
++        }
++        final extension = _archiveExtension(archivePath);
++        final storageId = 'full_${transactionId}_cover_$coverIndex';
++        resources.add(
++          _PlannedResource(
++            kind: _ArchiveEntryKind.cover,
++            archivePath: archivePath,
++            storageId: storageId,
++            extension: extension,
++            stagedPath: stagedPath,
++            expectedManagedPath:
++                '$coversDirectory${Platform.pathSeparator}'
++                '$storageId.$extension',
++          ),
++        );
+       }
+-    }
+-    final sortedCoverRefs = referencedCoverPaths.toList()..sort();
+-    final sortedAudioRefs = referencedAudioPaths.toList()..sort();
+-    final coversDirectory = '${workspace.path}${Platform.pathSeparator}covers';
+-    final soundsDirectory = '${workspace.path}${Platform.pathSeparator}sounds';
+-
+-    final resources = <_PlannedResource>[];
+-    var coverIndex = 0;
+-    for (final archivePath in sortedCoverRefs) {
+-      coverIndex += 1;
+-      final stagedPath = stagedCoverPaths[archivePath];
+-      if (stagedPath == null) {
+-        throw FullBackupException('备份包缺少引用的封面资源：$archivePath');
++      var audioIndex = 0;
++      for (final archivePath in sortedAudioRefs) {
++        audioIndex += 1;
++        final stagedPath = stagedAudioPaths[archivePath];
++        if (stagedPath == null) {
++          throw FullBackupException('备份包缺少引用的音频资源：$archivePath');
++        }
++        final extension = _archiveExtension(archivePath);
++        final storageId = 'full_${transactionId}_sound_$audioIndex';
++        resources.add(
++          _PlannedResource(
++            kind: _ArchiveEntryKind.audio,
++            archivePath: archivePath,
++            storageId: storageId,
++            extension: extension,
++            stagedPath: stagedPath,
++            expectedManagedPath:
++                '$soundsDirectory${Platform.pathSeparator}'
++                '$storageId.$extension',
++          ),
++        );
+       }
+-      final extension = _archiveExtension(archivePath);
+-      final storageId = 'full_${transactionId}_cover_$coverIndex';
+-      resources.add(
+-        _PlannedResource(
+-          kind: _ArchiveEntryKind.cover,
+-          archivePath: archivePath,
+-          storageId: storageId,
+-          extension: extension,
+-          stagedPath: stagedPath,
+-          expectedManagedPath:
+-              '$coversDirectory${Platform.pathSeparator}'
+-              '$storageId.$extension',
+-        ),
++      return _PreparedTransaction(
++        transactionId: transactionId,
++        stagingDirectory: stagingDirectory,
++        resources: resources,
+       );
+-    }
+-    var audioIndex = 0;
+-    for (final archivePath in sortedAudioRefs) {
+-      audioIndex += 1;
+-      final stagedPath = stagedAudioPaths[archivePath];
+-      if (stagedPath == null) {
+-        throw FullBackupException('备份包缺少引用的音频资源：$archivePath');
+-      }
+-      final extension = _archiveExtension(archivePath);
+-      final storageId = 'full_${transactionId}_sound_$audioIndex';
+-      resources.add(
+-        _PlannedResource(
+-          kind: _ArchiveEntryKind.audio,
+-          archivePath: archivePath,
+-          storageId: storageId,
+-          extension: extension,
+-          stagedPath: stagedPath,
+-          expectedManagedPath:
+-              '$soundsDirectory${Platform.pathSeparator}'
+-              '$storageId.$extension',
+-        ),
++    } on Object {
++      // The staging directory was created before it could be returned to the
++      // caller. Clean it up here so a failed preparation never leaves an
++      // untracked staging folder behind.
++      await _cleanupStagingDirectory(
++        stagingDirectory,
++        stagingRootPath: stagingRoot.path,
+       );
++      rethrow;
+     }
+-    return _PreparedTransaction(
+-      transactionId: transactionId,
+-      stagingDirectory: stagingDirectory,
+-      resources: resources,
+-    );
+   }
+ 
+   Future<String> _readResourceForExport({
+diff --git a/lib/features/countdowns/domain/countdown_event.dart b/lib/features/countdowns/domain/countdown_event.dart
+index eb84ab0..247f8fc 100644
+--- a/lib/features/countdowns/domain/countdown_event.dart
++++ b/lib/features/countdowns/domain/countdown_event.dart
+@@ -13,7 +13,11 @@ const Object _milestonesNotProvided = Object();
+ class CountdownMilestone {
+   const CountdownMilestone({required this.label, required this.targetAt});
+ 
+-  factory CountdownMilestone.fromJson(Map<String, dynamic> json) {
++  factory CountdownMilestone.fromJson(
++    Map<String, dynamic> json, {
++    bool allDay = false,
++    bool normalizeTimeZone = false,
++  }) {
+     final rawLabel = json['label'];
+     if (rawLabel is! String) {
+       throw const FormatException('milestone label must be a string');
+@@ -26,12 +30,17 @@ class CountdownMilestone {
+     final parsedTarget = rawTarget is String
+         ? DateTime.tryParse(rawTarget)
+         : null;
+-    if (parsedTarget == null) {
++    if (parsedTarget == null || rawTarget is! String) {
+       throw const FormatException(
+         'milestone targetAt must be an ISO-8601 date-time',
+       );
+     }
+-    return CountdownMilestone(label: label, targetAt: parsedTarget);
++    return CountdownMilestone(
++      label: label,
++      targetAt: normalizeTimeZone
++          ? _normalizeImportedDateTime(rawTarget, parsedTarget, allDay: allDay)
++          : parsedTarget,
++    );
+   }
+ 
+   final String label;
+@@ -74,7 +83,11 @@ bool _sameMilestones(
+   return true;
+ }
+ 
+-List<CountdownMilestone> _readMilestones(Map<String, dynamic> json) {
++List<CountdownMilestone> _readMilestones(
++  Map<String, dynamic> json, {
++  required bool allDay,
++  required bool normalizeTimeZone,
++}) {
+   final raw = json['milestones'];
+   if (raw == null) {
+     return const <CountdownMilestone>[];
+@@ -87,11 +100,46 @@ List<CountdownMilestone> _readMilestones(Map<String, dynamic> json) {
+         if (item is! Map) {
+           throw const FormatException('milestone must be an object');
+         }
+-        return CountdownMilestone.fromJson(Map<String, dynamic>.from(item));
++        return CountdownMilestone.fromJson(
++          Map<String, dynamic>.from(item),
++          allDay: allDay,
++          normalizeTimeZone: normalizeTimeZone,
++        );
+       })
+       .toList(growable: false);
+ }
+ 
++final RegExp _writtenLocalDateTimePattern = RegExp(
++  r'^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?',
++);
++
++/// Converts imported ISO-8601 values with `Z` or numeric offsets into the
++/// device's local time so display and calendar calculations stay aligned.
++///
++/// All-day events are calendar dates rather than instants: their written local
++/// date/time is preserved regardless of the device time zone, matching the
++/// existing behavior for local all-day timestamps without offsets.
++DateTime _normalizeImportedDateTime(
++  String raw,
++  DateTime parsed, {
++  required bool allDay,
++}) {
++  if (allDay) {
++    final match = _writtenLocalDateTimePattern.firstMatch(raw);
++    if (match != null) {
++      return DateTime(
++        int.parse(match[1]!),
++        int.parse(match[2]!),
++        int.parse(match[3]!),
++        int.parse(match[4] ?? '0'),
++        int.parse(match[5] ?? '0'),
++        int.parse(match[6] ?? '0'),
++      );
++    }
++  }
++  return parsed.isUtc ? parsed.toLocal() : parsed;
++}
++
+ /// A user-facing snapshot of an event relative to a point in time.
+ class CountdownStatus {
+   const CountdownStatus({
+@@ -152,6 +200,24 @@ class CountdownEvent {
+   });
+ 
+   factory CountdownEvent.fromJson(Map<String, dynamic> json) {
++    return CountdownEvent._fromJson(json, normalizeTimeZone: false);
++  }
++
++  /// Decodes a JSON event that is being imported from another device or file.
++  ///
++  /// Timed values carrying `Z` or numeric timezone offsets are converted to the
++  /// local time zone so previews, calendars and card labels show the intended
++  /// local instant instead of raw UTC fields. All-day values keep the calendar
++  /// date written in the import file. Persistent repository loads continue to
++  /// use [fromJson] so existing stored payloads round-trip byte-for-byte.
++  factory CountdownEvent.fromImportedJson(Map<String, dynamic> json) {
++    return CountdownEvent._fromJson(json, normalizeTimeZone: true);
++  }
++
++  static CountdownEvent _fromJson(
++    Map<String, dynamic> json, {
++    required bool normalizeTimeZone,
++  }) {
+     final repeatRuleName = _readString(json, 'repeatRule');
+     final RepeatRule repeatRule;
+     try {
+@@ -160,22 +226,41 @@ class CountdownEvent {
+       throw FormatException('Unknown repeatRule: $repeatRuleName');
+     }
+ 
++    final allDay = _readBool(json, 'allDay');
+     return CountdownEvent(
+       id: _readString(json, 'id'),
+       title: _readString(json, 'title'),
+-      targetAt: _readDateTime(json, 'targetAt'),
+-      createdAt: _readDateTime(json, 'createdAt'),
+-      allDay: _readBool(json, 'allDay'),
++      targetAt: _readTargetAt(
++        json,
++        'targetAt',
++        allDay: allDay,
++        normalizeTimeZone: normalizeTimeZone,
++      ),
++      createdAt: _readDateTime(
++        json,
++        'createdAt',
++        normalizeTimeZone: normalizeTimeZone,
++      ),
++      allDay: allDay,
+       repeatRule: repeatRule,
+       emoji: _readString(json, 'emoji'),
+       colorValue: _readInt(json, 'colorValue'),
+       isPinned: _readBool(json, 'isPinned'),
+       note: _readNullableString(json, 'note') ?? '',
+-      startAt: _readNullableDateTime(json, 'startAt'),
++      startAt: _readNullableDateTime(
++        json,
++        'startAt',
++        allDay: allDay,
++        normalizeTimeZone: normalizeTimeZone,
++      ),
+       coverImagePath: _readNullableString(json, 'coverImagePath'),
+       soundPath: _readNullableString(json, 'soundPath'),
+       soundName: _readNullableString(json, 'soundName'),
+-      milestones: _readMilestones(json),
++      milestones: _readMilestones(
++        json,
++        allDay: allDay,
++        normalizeTimeZone: normalizeTimeZone,
++      ),
+     );
+   }
+ 
+@@ -624,19 +709,43 @@ class CountdownEvent {
+     throw FormatException('$key must be an integer');
+   }
+ 
+-  static DateTime _readDateTime(Map<String, dynamic> json, String key) {
++  static DateTime _readDateTime(
++    Map<String, dynamic> json,
++    String key, {
++    required bool normalizeTimeZone,
++  }) {
++    final value = _readString(json, key);
++    final parsed = DateTime.tryParse(value);
++    if (parsed == null) {
++      throw FormatException('$key must be an ISO-8601 date-time');
++    }
++    return normalizeTimeZone
++        ? _normalizeImportedDateTime(value, parsed, allDay: false)
++        : parsed;
++  }
++
++  static DateTime _readTargetAt(
++    Map<String, dynamic> json,
++    String key, {
++    required bool allDay,
++    required bool normalizeTimeZone,
++  }) {
+     final value = _readString(json, key);
+     final parsed = DateTime.tryParse(value);
+     if (parsed == null) {
+       throw FormatException('$key must be an ISO-8601 date-time');
+     }
+-    return parsed;
++    return normalizeTimeZone
++        ? _normalizeImportedDateTime(value, parsed, allDay: allDay)
++        : parsed;
+   }
+ 
+   static DateTime? _readNullableDateTime(
+     Map<String, dynamic> json,
+-    String key,
+-  ) {
++    String key, {
++    bool allDay = false,
++    required bool normalizeTimeZone,
++  }) {
+     final value = _readNullableString(json, key);
+     if (value == null) {
+       return null;
+@@ -645,7 +754,9 @@ class CountdownEvent {
+     if (parsed == null) {
+       throw FormatException('$key must be an ISO-8601 date-time or null');
+     }
+-    return parsed;
++    return normalizeTimeZone
++        ? _normalizeImportedDateTime(value, parsed, allDay: allDay)
++        : parsed;
+   }
+ 
+   @override
+diff --git a/macos/Runner/DebugProfile.entitlements b/macos/Runner/DebugProfile.entitlements
+index 0ceee8d..d138bd5 100644
+--- a/macos/Runner/DebugProfile.entitlements
++++ b/macos/Runner/DebugProfile.entitlements
+@@ -8,7 +8,7 @@
+ 	<true/>
+ 	<key>com.apple.security.network.server</key>
+ 	<true/>
+-	<key>com.apple.security.files.user-selected.read-only</key>
++	<key>com.apple.security.files.user-selected.read-write</key>
+ 	<true/>
+ </dict>
+ </plist>
+diff --git a/macos/Runner/Release.entitlements b/macos/Runner/Release.entitlements
+index 18aff0c..19afff1 100644
+--- a/macos/Runner/Release.entitlements
++++ b/macos/Runner/Release.entitlements
+@@ -4,7 +4,7 @@
+ <dict>
+ 	<key>com.apple.security.app-sandbox</key>
+ 	<true/>
+-	<key>com.apple.security.files.user-selected.read-only</key>
++	<key>com.apple.security.files.user-selected.read-write</key>
+ 	<true/>
+ </dict>
+ </plist>
+diff --git a/test/features/countdowns/application/countdown_controller_test.dart b/test/features/countdowns/application/countdown_controller_test.dart
+index a993ecd..09d7446 100644
+--- a/test/features/countdowns/application/countdown_controller_test.dart
++++ b/test/features/countdowns/application/countdown_controller_test.dart
+@@ -2,6 +2,7 @@ import 'dart:async';
+ 
+ import 'package:countdown_days/features/countdowns/application/countdown_controller.dart';
+ import 'package:countdown_days/features/countdowns/data/audio_file_store.dart';
++import 'package:countdown_days/features/countdowns/data/countdown_exchange.dart';
+ import 'package:countdown_days/features/countdowns/data/countdown_repository.dart';
+ import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
+ import 'package:countdown_days/features/countdowns/domain/countdown_event.dart';
+@@ -455,6 +456,62 @@ void main() {
+ 
+     await expectLater(initialization, completes);
+   });
++
++  test('imported events with non-ASCII IDs can save managed media', () async {
++    final repository = MemoryCountdownRepository(initialEvents: const []);
++    final coverImageStore = MemoryCoverImageStore();
++    final audioFileStore = MemoryAudioFileStore();
++    final controller = CountdownController(
++      repository: repository,
++      coverImageStore: coverImageStore,
++      audioFileStore: audioFileStore,
++      clock: () => DateTime(2026, 8, 21, 8),
++    );
++    await controller.initialize();
++
++    final imported = CountdownEvent(
++      id: '生日/2027 🎂',
++      title: '生日',
++      targetAt: DateTime(2027, 1, 1),
++      allDay: true,
++      repeatRule: RepeatRule.none,
++      emoji: '🎂',
++      colorValue: 0xFFE91E63,
++      isPinned: false,
++      createdAt: DateTime(2026, 8, 1),
++    );
++    await controller.importEvents(<CountdownEvent>[
++      imported,
++    ], mode: CountdownImportMode.replace);
++    final saved = controller.events.single;
++    expect(saved.id, '生日/2027 🎂');
++
++    await controller.update(
++      saved,
++      coverBytes: const <int>[0x89, 0x50, 0x4E, 0x47],
++      coverExtension: 'png',
++      soundBytes: const <int>[1, 2, 3],
++      soundExtension: 'ogg',
++      soundName: '提醒.ogg',
++    );
++
++    final updated = controller.events.single;
++    expect(controller.errorMessage, isNull);
++    expect(updated.coverImagePath, isNotNull);
++    expect(updated.soundPath, isNotNull);
++    expect(
++      coverImageStore.images[updated.coverImagePath],
++      orderedEquals(<int>[0x89, 0x50, 0x4E, 0x47]),
++    );
++    expect(
++      audioFileStore.sounds[updated.soundPath],
++      orderedEquals(<int>[1, 2, 3]),
++    );
++    expect(
++      (await repository.load())!.single.coverImagePath,
++      updated.coverImagePath,
++    );
++  });
+ }
+ 
+ CountdownEvent _event({
+diff --git a/test/features/countdowns/data/countdown_exchange_test.dart b/test/features/countdowns/data/countdown_exchange_test.dart
+index c2a44b6..2c25652 100644
+--- a/test/features/countdowns/data/countdown_exchange_test.dart
++++ b/test/features/countdowns/data/countdown_exchange_test.dart
+@@ -478,6 +478,38 @@ void main() {
+       expect(plan.result, hasLength(1500));
+       expect(plan.result.toSet(), hasLength(1500));
+     });
++
++    test('normalizes timezone offsets when previewing imported events', () {
++      const targetAt = '2026-12-31T23:30:00+08:00';
++      final rawEvents = <Object>[
++        <String, Object>{
++          'id': 'offset-1',
++          'title': '跨时区导入',
++          'targetAt': targetAt,
++          'createdAt': '2026-12-01T08:00:00+08:00',
++          'allDay': false,
++          'repeatRule': 'none',
++          'emoji': '⏰',
++          'colorValue': 0xFF6750A4,
++          'isPinned': false,
++        },
++      ];
++      final source = jsonEncode(<String, Object>{
++        'schemaVersion': 2,
++        'integrity': <String, Object>{
++          'algorithm': 'sha256',
++          'digest': CountdownStoreCodec.digestFor(rawEvents),
++        },
++        'events': rawEvents,
++      });
++
++      final preview = CountdownExchange.inspect(source, existing: const []);
++
++      expect(preview.canImport, isTrue);
++      final imported = preview.events.single;
++      expect(imported.targetAt.isUtc, isFalse);
++      expect(imported.targetAt, DateTime.parse(targetAt).toLocal());
++    });
+   });
+ }
+ 
+diff --git a/test/features/countdowns/data/cover_image_store_test.dart b/test/features/countdowns/data/cover_image_store_test.dart
+index 501335f..ba74fdb 100644
+--- a/test/features/countdowns/data/cover_image_store_test.dart
++++ b/test/features/countdowns/data/cover_image_store_test.dart
+@@ -1,4 +1,5 @@
+ import 'dart:io';
++import 'dart:typed_data';
+ 
+ import 'package:countdown_days/features/countdowns/data/cover_image_store.dart';
+ import 'package:flutter_test/flutter_test.dart';
+@@ -137,6 +138,43 @@ void main() {
+     },
+   );
+ 
++  test('rejects covers larger than the shared 10 MB limit', () async {
++    expect(maximumCoverBytes, 10 * 1024 * 1024);
++    final oversized = Uint8List(maximumCoverBytes + 1);
++
++    await expectLater(
++      Future.sync(
++        () => store.save(
++          eventId: 'oversized',
++          bytes: oversized,
++          extension: 'png',
++        ),
++      ),
++      throwsArgumentError,
++    );
++    final coverDirectory = Directory(
++      '${temporaryRoot.path}${Platform.pathSeparator}countdown_days'
++      '${Platform.pathSeparator}covers',
++    );
++    final leftovers = await coverDirectory.exists()
++        ? await coverDirectory.list().toList()
++        : const <FileSystemEntity>[];
++    expect(leftovers, isEmpty);
++
++    final memoryStore = MemoryCoverImageStore();
++    await expectLater(
++      Future.sync(
++        () => memoryStore.save(
++          eventId: 'oversized',
++          bytes: oversized,
++          extension: 'png',
++        ),
++      ),
++      throwsArgumentError,
++    );
++    expect(memoryStore.images, isEmpty);
++  });
++
+   test(
+     'memory store snapshots bytes, overwrites, and guards deletion',
+     () async {
+diff --git a/test/features/countdowns/data/full_backup_test.dart b/test/features/countdowns/data/full_backup_test.dart
+index 22377ff..adf6d5a 100644
+--- a/test/features/countdowns/data/full_backup_test.dart
++++ b/test/features/countdowns/data/full_backup_test.dart
+@@ -763,6 +763,50 @@ void main() {
+     );
+     expect(error.message, contains('日期格式无效'));
+   });
++
++  test('准备阶段暂存失败会清理暂存目录且不修改现有数据', () async {
++    final env = createEnvironment('staging-failure');
++    final existingEvent = _event('existing', title: '保留事件');
++    await env.repository.save(<CountdownEvent>[existingEvent]);
++
++    final oversizedFileName = '${'a' * 300}.png';
++    final archiveCoverPath = 'assets/covers/$oversizedFileName';
++    final incoming = _event(
++      'incoming',
++      title: '无法写入暂存的事件',
++      coverImagePath: archiveCoverPath,
++    );
++    final countdownsBytes = _encodeV2Events(<CountdownEvent>[incoming]);
++    final bytes = _zipBackup(
++      manifest: _manifestJson(eventCount: 1, coverCount: 1, audioCount: 0),
++      countdownsBytes: countdownsBytes,
++      covers: <String, List<int>>{archiveCoverPath: _pngBytes},
++      audio: const <String, List<int>>{},
++      eventDigest: _sha256Hex(countdownsBytes),
++    );
++
++    final error = await _captureBackupError(
++      () => env.service.importArchive(
++        repository: env.repository,
++        bytes: bytes,
++        existing: <CountdownEvent>[existingEvent],
++        mode: CountdownImportMode.replace,
++      ),
++    );
++
++    expect(error.message, contains('无法将完整备份资源写入暂存区'));
++    final stagingRoot = Directory(
++      '${env.workspacePath}${Platform.pathSeparator}staging',
++    );
++    final stagingEntries = await stagingRoot.exists()
++        ? await stagingRoot.list().toList()
++        : const <FileSystemEntity>[];
++    expect(stagingEntries, isEmpty);
++    expect(await env.journalFile.exists(), isFalse);
++    final stored = await env.repository.load();
++    expect(stored, hasLength(1));
++    expect(stored!.single.id, 'existing');
++  });
+ }
+ 
+ class _FullBackupTestEnvironment {
+diff --git a/test/features/countdowns/domain/countdown_event_test.dart b/test/features/countdowns/domain/countdown_event_test.dart
+index 3125ea2..7cbab16 100644
+--- a/test/features/countdowns/domain/countdown_event_test.dart
++++ b/test/features/countdowns/domain/countdown_event_test.dart
+@@ -283,6 +283,84 @@ void main() {
+     expect(withoutSound.soundPath, isNull);
+     expect(withoutSound.soundName, isNull);
+   });
++
++  test('normalizes imported timezone offsets for timed events', () {
++    const targetAt = '2026-12-31T23:30:00+08:00';
++    const createdAt = '2026-12-01T08:00:00+08:00';
++    const startAt = '2026-12-01T09:00:00+08:00';
++    const milestoneAt = '2026-12-30T18:00:00+08:00';
++    final event = CountdownEvent.fromImportedJson(<String, dynamic>{
++      'id': 'offset-timed',
++      'title': '带时区的时间',
++      'targetAt': targetAt,
++      'allDay': false,
++      'repeatRule': 'none',
++      'emoji': '⏰',
++      'colorValue': 0xFF6750A4,
++      'isPinned': false,
++      'note': '',
++      'createdAt': createdAt,
++      'startAt': startAt,
++      'milestones': <Object>[
++        <String, Object>{'label': '截止', 'targetAt': milestoneAt},
++      ],
++    });
++
++    final expectedTarget = DateTime.parse(targetAt).toLocal();
++    final expectedCreatedAt = DateTime.parse(createdAt).toLocal();
++    final expectedStartAt = DateTime.parse(startAt).toLocal();
++    final expectedMilestone = DateTime.parse(milestoneAt).toLocal();
++    expect(event.targetAt.isUtc, isFalse);
++    expect(event.targetAt, expectedTarget);
++    expect(event.targetAt.hour, expectedTarget.hour);
++    expect(event.createdAt.isUtc, isFalse);
++    expect(event.createdAt, expectedCreatedAt);
++    expect(event.startAt!.isUtc, isFalse);
++    expect(event.startAt, expectedStartAt);
++    expect(event.milestones.single.targetAt.isUtc, isFalse);
++    expect(event.milestones.single.targetAt, expectedMilestone);
++  });
++
++  test('all-day imports keep written calendar dates across offsets', () {
++    final event = CountdownEvent.fromImportedJson(<String, dynamic>{
++      'id': 'offset-allday',
++      'title': '带时区的全天事件',
++      'targetAt': '2027-01-01T00:15:00+08:00',
++      'allDay': true,
++      'repeatRule': 'none',
++      'emoji': '📅',
++      'colorValue': 0xFF6750A4,
++      'isPinned': false,
++      'note': '',
++      'createdAt': '2026-12-01T08:00:00+08:00',
++      'startAt': '2026-12-01T00:00:00+08:00',
++      'milestones': <Object>[
++        <String, Object>{
++          'label': '准备',
++          'targetAt': '2026-12-15T00:00:00+08:00',
++        },
++      ],
++    });
++
++    expect(
++      (event.targetAt.year, event.targetAt.month, event.targetAt.day),
++      (2027, 1, 1),
++    );
++    expect((event.targetAt.hour, event.targetAt.minute), (0, 15));
++    expect(
++      (event.startAt!.year, event.startAt!.month, event.startAt!.day),
++      (2026, 12, 1),
++    );
++    expect(
++      (
++        event.milestones.single.targetAt.year,
++        event.milestones.single.targetAt.month,
++        event.milestones.single.targetAt.day,
++      ),
++      (2026, 12, 15),
++    );
++    expect(event.createdAt.isUtc, isFalse);
++  });
+ }
+ 
+ CountdownEvent _event({
+-- 
+2.34.1
+
+
+From 18e82aac13bc985c19b832ee4ef4732747f0f9da Mon Sep 17 00:00:00 2001
+From: hailingudhhd-arch <hailingudhhd-arch@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 00:29:57 +0800
+Subject: [PATCH 3/3] Document first audit remediation batch
+
+---
+ CHANGELOG.md | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8add277..af96c74 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -4,6 +4,15 @@
+ 
+ ## [Unreleased]
+ 
++### 全项目审计整改（第一批：宠物持久化、奖励解耦与数据层加固）
++
++- 宠物存档修复：`PetCompanion.caredFor` 改用 `copyWith`，照料后不再丢失创建/完成奖励、签到、邀请与完成事件记录；`JsonFilePetRepository` 改为 `.tmp → 主文件 → .bak` 原子写入并校验落盘内容，主文件损坏时可回退备份，崩溃后可恢复有效 `.tmp`；继续读取 `pet-companion.v1.json` 中的旧 schemaVersion 1/2（文件名为历史兼容而保留），未知更高版本拒绝解析。
++- 宠物控制器与界面：写盘失败时先在磁盘保存成功后再更新内存并通知监听者，失败保持旧状态可重试；启动加载失败进入只读保护并显示错误提示，不再静默重置为初始宠物覆盖原文件；加载与写队列统一串行；签到、邀请、改名、照料异常均转为用户提示，加载中或存储不可用时禁用桌面/移动端操作。
++- 首页宠物奖励解耦：创建倒数日成功后单独领取宠物创建奖励，宠物存储失败不会再让已保存的倒数日被提示为“操作失败”；完成奖励从 `build` 副作用移到监听/时间刷新后的微任务并单次排队，失败不会成为未捕获异步异常，也不重复写盘。
++- 导入时区与媒体存储：新增 `CountdownEvent.fromImportedJson`，导入预览/完整备份导入把带 `Z` 或数字时区偏移的有时间事件、创建时间、开始时间、里程碑统一转换到本地时区；全天事件保留文件写入的日历日期；普通仓库加载仍用 `fromJson` 保持旧数据往返兼容。封面临时存储 ID 与事件 ID 解耦为 `media_<时间>_cover|sound_<序号>`，导入含任意非 ASCII/斜杠 ID 的事件后仍可正常保存封面和音频。
++- 资源与平台健壮性：`.cdbak` 准备阶段在创建暂存目录后若写入/引用校验失败会立即清理该暂存目录，不留下未跟踪目录且不修改现有数据；封面文件与内存存储统一限制 10 MB；macOS Debug/Release entitlement 改为 `files.user-selected.read-write`，与导出保存面板写入行为匹配。
++- 新增 19 项测试（宠物控制器 4、宠物仓库 4、宠物界面错误处理 5；时区域与导入 3、媒体 ID 1、暂存清理 1、封面上限 1）；本地 `flutter test` 288 项通过、1 项仅 Windows 的测试在 Linux 跳过，`dart format` 与 `flutter analyze --no-pub --fatal-infos --fatal-warnings` 通过。尚未处理需要维护者决策的 P0-01 内置音频分发策略与 P0-02 Android 正式签名，以及 P1-04/P1-07/P1-10 等后续项。
++
+ ### 数据持久化与资源管理（阶段一：错误反馈、缺失资源与并发读写）
+ 
+ - 统一音频播放错误语义：`CountdownAudioPlayer` 新增统一错误流，Android 原生层上报 `code/message`（区分解码失败、播放后端失败等），Dart 桥不再把 `onPlaybackError` 当正常完成；桌面端 MediaKit 在播放中途的错误也进入全局会话，由 App 统一 SnackBar 提示，并区分文件不存在/为空、音频无法解码、播放设备/后端失败三类文案；首页播放失败提示提供“重新导入”入口。
+-- 
+2.34.1
+
